@@ -167,12 +167,16 @@
   (let ((s (reg r m)) (v (reg r n)))
     (set-reg r n (if (= (bit-at s 31) 0)
                      (wrap 32 (ash v (wrap 5 s)))
-                     (wrap 32 (ash (sext 32 v) (- (wrap 5 s) 32)))))))
+                     (if (= (wrap 5 s) 0)
+                         (wrap 32 (ash (sext 32 v) -31))
+                         (wrap 32 (ash (sext 32 v) (- (wrap 5 (- s))))))))))
 (defsh shld.m.n (:doc "SHLD Rm,Rn: dynamic logical shift")
   (let ((s (reg r m)) (v (reg r n)))
     (set-reg r n (if (= (bit-at s 31) 0)
                      (wrap 32 (ash v (wrap 5 s)))
-                     (ash v (- (wrap 5 s) 32))))))
+                     (if (= (wrap 5 s) 0)
+                         0
+                         (ash v (- (wrap 5 (- s)))))))))
 
 ;;; ---- multiply ----------------------------------------------------------------------
 

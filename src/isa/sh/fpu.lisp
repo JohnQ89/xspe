@@ -198,9 +198,11 @@
        (progn (set-reg fr n (rd 32 ,a)) 4)))
 ;; a store of FRm or the pair m at A
 (defmacro fstore (a)
-  `(if (sz-p)
-       (progn (wr 32 ,a (pair-hi m)) (wr 32 (wrap 32 (+ ,a 4)) (pair-lo m)))
-       (wr 32 ,a (reg fr m))))
+  `(progn
+     (if (sz-p)
+         (progn (wr 32 ,a (pair-hi m)) (wr 32 (wrap 32 (+ ,a 4)) (pair-lo m)))
+         (wr 32 ,a (reg fr m)))
+     nil))
 
 (defsh fmov.atm.frn (:doc "FMOV.S @Rm,FRn; FMOV @Rm,DRn/XDn") (:fpu) (fload (reg r m)))
 (defsh fmov.r0m.frn (:doc "FMOV.S @(R0,Rm),FRn; FMOV @(R0,Rm),DRn/XDn") (:fpu)

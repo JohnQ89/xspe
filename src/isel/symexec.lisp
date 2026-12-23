@@ -95,7 +95,8 @@
     ":true, :false or :unknown, with the field assumptions substituted"
     (let ((x (sublis-shared *assume* test)))
       (if (or (free-symbols-p x) (not (consp x)) (not (plain-calls-p x)))
-          (cond ((null x) :false) ((eq x t) :true) ((integerp x) :true) (t :unknown))
+          (let ((s (if (and (consp x) (fboundp 'simp)) (simp x) x)))
+            (cond ((null s) :false) ((eq s t) :true) ((integerp s) :true) (t :unknown)))
           (if (eval x) :true :false))))
 
   (defvar *sx-state-view* nil
@@ -824,6 +825,13 @@
     (cond
       ((and *sx-seeds* (member (car call) '(bit-at bit-field)))
        (seed-fold-rf-call call *sx-seeds* *sx-seeds-used*))
+      ((and *sx-seeds* *sx-field-position* (eq (car call) :flag) (= (length call) 3)
+            (symbolp (second call)) (symbolp (third call)))
+       (multiple-value-bind (w pos) (funcall *sx-field-position* call)
+         (if (and (integerp w) (integerp pos))
+             (let ((r (seed-fold-rf-call `(bit-field (:rf ,(second call)) ,pos ,w) *sx-seeds* *sx-seeds-used*)))
+               (if (integerp r) r call))
+             call)))
       ;; (dpb (wrap w x) (byte w 0) x) or (dpb (bit-field x p w) (byte w p) x) = x
       ((and (eq (car call) 'dpb) (= (length call) 4)
             (consp (third call)) (eq (car (third call)) 'byte)
@@ -1120,6 +1128,8 @@
                   (let ((n (symbol-name (car (second x)))))
                     (and (> (length n) 4) (string= (subseq n (- (length n) 4)) "-EXC"))))
              (instruction-exit-p x)
+             (and (eq (car x) 'if) (= (length x) 4)
+                  (trap-raise-p (third x)) (trap-raise-p (fourth x)))
              (and (eq (car x) 'progn) (cdr x)
                   (trap-raise-p (car (last x)))
                   ;; the writes before: under *SX-STATE-VIEW* any a raise records (TRAP-RECORD-P), else SETFs

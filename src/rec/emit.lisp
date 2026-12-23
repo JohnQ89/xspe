@@ -456,10 +456,13 @@
   "1: the variant an emitter's count pass chose writes npc (a branch: its
    block ends there)")
 (defparameter *rec-npc-set* 0 "1: an instruction of the block set npc natively")
-(declaim (type u8 *rec-no-sync*))
+(declaim (type u8 *rec-no-sync* *rec-slot-exit*))
 (defparameter *rec-no-sync* 0
   "1: the next interpreter call's npc and nnpc are already the guest's (a
    delay slot after its branch, which set them): no rec-npc-sync")
+(defparameter *rec-slot-exit* 0
+  "1: rec-seed-join's slow path runs a delay-slot fallback and exits the block
+   directly instead of falling through to the branch's fast-path epilogue")
 (defparameter *rec-insn-pc* 0 "the guest address of the instruction being translated")
 (declaim (type u8 *rec-pc-exact*))
 (defparameter *rec-pc-exact* 0
@@ -1426,7 +1429,12 @@
           (declare (type u32 done))
           (rec-patch-rel32 slow)
           (setq *rec-fp-cur-word* *rec-fp-chain-word*)
+          (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
           (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+          (when (= *rec-slot-exit* 1)
+            (when (= *rec-chain* 1)
+              (rec-emit-chain-add-native *rec-native-before*))
+            (rec-exit-with (+ *rec-insn-index* 1)))
           (rec-fp-restore-chain)
           (rec-patch-rel32 done))
         nil))))

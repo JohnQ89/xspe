@@ -1031,11 +1031,117 @@
                        (walk (cdr e))))))
         (walk x))))
 
+  (defun fp-default-nan-form (expr q exact-fn)
+    "Rewrite a :default-nan guest float op (if NAN-TEST Q (if (fnan-p FMT OP) Q TAIL)) where TAIL is OP or
+     (fftz FMT OP) into (if (> (logand X MAG) INF) Q [TAIL with X]), where X is the host exact tile of OP."
+    (flet ((same-const-p (v) (or (eql v q) (and (symbolp v) (constantp v) (eql (symbol-value v) q)))))
+      (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (same-const-p (third expr)))
+        (let ((test (second expr)) (inner (fourth expr)))
+          (when (and (consp inner) (eq (car inner) 'if) (= (length inner) 4) (same-const-p (third inner))
+                     (consp (second inner)) (eq (car (second inner)) 'fnan-p) (= (length (second inner)) 3))
+            (let* ((fmt (second (second inner)))
+                   (op (third (second inner)))
+                   (tail (fourth inner))
+                   (flush (and (consp tail) (eq (car tail) 'fftz) (= (length tail) 3)
+                               (eq (second tail) fmt) (equal (third tail) op))))
+              (when (and (member fmt '(:f32 :f64)) (or flush (equal tail op))
+                         (consp op) (member (car op) '(fadd fsub fmul fdiv fsqrt))
+                         (eq (second op) fmt) (keywordp (third op)))
+                (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+                  (let ((args (cdddr op)))
+                    (when (and (eq nfmt fmt) (= (length nops) (length args))
+                               (every (lambda (a) (member a nops :test #'equal)) args))
+                      (let ((x (funcall exact-fn op)))
+                        (when x
+                          (destructuring-bind (mag inf quiet) (fp-fmt-bits fmt)
+                            (declare (ignore quiet))
+                            (list `(if (> (logand ,x ,mag) ,inf)
+                                       ,q
+                                       ,(if flush `(fftz ,fmt ,x) x))))))))))))))))
+
+  (defun float-call-p (x)
+    "Is X a call of one of core's float primitives (second arg a known float format keyword)?"
+    (and (consp x) (symbolp (car x)) (consp (cdr x)) (keywordp (second x))
+         (assoc (second x) *float-formats*) t))
+
+  (defun has-float-call-p (x)
+    "Does X contain a call of one of core's float primitives (possibly inside LET/PROGN/IF)?"
+    (cond ((atom x) nil)
+          ((eq (car x) 'quote) nil)
+          ((float-call-p x) t)
+          ((and (member (car x) '(let let*)) (consp (cdr x)) (listp (second x)))
+           (or (some (lambda (b) (and (consp b) (has-float-call-p (second b)))) (second x))
+               (some #'has-float-call-p (cddr x))))
+          ((member (car x) '(progn block))
+           (some #'has-float-call-p (if (eq (car x) 'block) (cddr x) (cdr x))))
+          ((and (eq (car x) 'if) (consp (cdr x)))
+           (or (has-float-call-p (third x)) (and (cdddr x) (has-float-call-p (fourth x)))))
+          (t nil)))
+
+  (defun fp-mode-operands (form)
+    "The operands of FORM, (OP FMT MODE . ARGS) of fadd fsub fmul fdiv (two) or fsqrt (one) in :f32 or
+     :f64 with a constant MODE; nil for another form."
+    (when (and (consp form) (member (second form) '(:f32 :f64)) (keywordp (third form)))
+      (let ((args (cdddr form)))
+        (case (car form)
+          ((fadd fsub fmul fdiv) (and (= (length args) 2) args))
+          (fsqrt (and (= (length args) 1) args))
+          (t nil)))))
+
+  (defun fp-snan-first-arm-p (fmt test nan ops simp-fn)
+    "Are TEST and NAN the :snan-first rule of OPS (one or two operands of FMT)?"
+    (let ((a (first ops)) (b (second ops)) (w (if (eq fmt :f32) 32 64)))
+      (flet ((same (x forms) (member (funcall simp-fn x) (mapcar simp-fn forms) :test #'equal)))
+        (if b
+            (let ((q `(fquiet ,fmt (if (fsnan-p ,fmt ,a) ,a (if (fsnan-p ,fmt ,b) ,b (if (fnan-p ,fmt ,a) ,a ,b))))))
+              (and (same test (list `(if (fnan-p ,fmt ,a) (fnan-p ,fmt ,a) (fnan-p ,fmt ,b))))
+                   (same nan (list q `(wrap ,w ,q)))
+                   t))
+            (and (same test (list `(fnan-p ,fmt ,a)))
+                 (same nan (list `(fquiet ,fmt ,a) `(wrap ,w (fquiet ,fmt ,a))))
+                 t)))))
+
+  (defun fp-mode-nan-dispatch (expr isa exact-fn simp-fn &optional lane-w)
+    "Match a guest's binary32/binary64 NaN-rule form under ISA's declared float mode (:default or :snan-first)
+     against host exact tile callback EXACT-FN (op -> values x ind own). When LANE-W is non-nil, operates
+     on a vector lane of width LANE-W."
+    (let ((rule (and isa (float-mode-key isa :nan-rule))))
+      (cond
+        ((and (null lane-w) (eq rule :default) (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+              (consp (fourth expr)) (eq (car (fourth expr)) 'if)
+              (consp (second (fourth expr))) (eq (car (second (fourth expr))) 'fnan-p))
+         (let ((q (float-mode-default-nan isa (second (second (fourth expr))))))
+           (when q
+             (mapcar simp-fn (fp-default-nan-form expr q (lambda (op) (values (funcall exact-fn op))))))))
+        ((and (eq rule :snan-first) (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+         (destructuring-bind (test nan raw-tail) (cdr expr)
+           (let* ((tail (if (and lane-w (consp raw-tail) (eq (car raw-tail) 'wrap) (eql (second raw-tail) lane-w))
+                            (third raw-tail) raw-tail))
+                  (ops (fp-mode-operands tail))
+                  (fmt (and ops (second tail)))
+                  (q (and fmt (or (null lane-w) (= lane-w (if (eq fmt :f32) 32 64)))
+                          (float-mode-default-nan isa fmt))))
+             (cond
+               ((and ops q (fp-snan-first-arm-p fmt test nan ops simp-fn))
+                (multiple-value-bind (x ind own) (funcall exact-fn tail)
+                  (when (and x (or (null lane-w) (not own)))
+                    (let ((rep (fp-snan-first-repair-form fmt ops x ind q (not (null lane-w)))))
+                      (list (if lane-w rep (funcall simp-fn rep)))))))
+               ((and (consp tail) (eq (car tail) 'if))
+                (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+                  (when (and nfmt (or (null lane-w) (= lane-w (if (eq nfmt :f32) 32 64)))
+                             (= (length nops) 2) (fp-snan-first-arm-p nfmt test nan nops simp-fn))
+                    (let ((res (fp-guarded-nan-tree expr nfmt (first nops) (second nops)
+                                                    (lambda (leaf) (values (funcall exact-fn leaf)))
+                                                    lane-w)))
+                      (if lane-w res (mapcar simp-fn res)))))))))))))
+
   ;; Pre-export core RVSDG (grv) and float-lowering symbols before src/isel/package.lisp loads.
   (export '(*grv-float-model* defgrv-kind grv-kind-list grv-kind-number grv-kind-prop
             grv-reset grv grv-root +grv-none+
+            float-call-p has-float-call-p fp-mode-operands fp-snan-first-arm-p fp-mode-nan-dispatch
             fp-fmt-bits fp-and-parts fp-or-parts fp-not-arg fp-nan-disjunction-ops
-            fp-fma-qnan-addend-inf0-p fp-snan-first-repair-form fp-unwrap-abs-if
+            fp-fma-qnan-addend-inf0-p fp-snan-first-repair-form fp-default-nan-form fp-unwrap-abs-if
             fp-round-away-form fp-cvt-rna-form fp-bit-class-rewrite fp-guarded-nan-tree
             fp-fcvt-overflow-test fp-fcvt-tiny-before-test fp-fcvt-alternatives fp-scalar-table-alternatives
             byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives

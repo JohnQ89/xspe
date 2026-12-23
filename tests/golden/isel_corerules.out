@@ -29,6 +29,7 @@ logxor-wrap-sext-r: :proved
 logior-wrap-sext-both: :proved
 logxor-wrap-sext-both: :proved
 wrap-add-wrap-l: :proved
+sub-three-is-sub-sum: :proved
 wrap-sub-add-r: :proved
 wrap-sub-add-rc: :proved
 if-and-both-zero: :proved

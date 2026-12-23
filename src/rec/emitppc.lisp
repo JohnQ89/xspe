@@ -692,18 +692,18 @@
   (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
 (define-rec-block-exit 3 ppc-skip)
 
-(defun rec-seed-check (off mask set)
-  "test masked field at [context + OFF]; branch (+/-32 MiB via branch-around-B) if not equal to seed
-   (SET 1: all ones, SET 0: all zeros) -> patch pos"
-  (declare (type u32 off mask) (type u8 set))
+(defun rec-seed-check (off mask expect)
+  "test masked field at [context + OFF] equals EXPECT; branch (+/-32 MiB) if not -> patch pos"
+  (declare (type u32 off mask expect))
   (rec-flush-dirty)
   (rec-fp-restore-chain)
   (rec-ppc-ctx 4 1 +ppc-ip1+ off)
   (rec-mov-imm +ppc-ip0+ mask)
   (rec-ppc (ppcw and :rs +ppc-ip1+ :ra +ppc-ip1+ :rb +ppc-ip0+))
-  (if (= set 1)
-      (rec-ppc (ppcw cmp :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-ip0+))
-      (rec-ppc (ppcw cmpi :bf 0 :l 0 :ra +ppc-ip1+ :si 0)))
+  (if (= expect 0)
+      (rec-ppc (ppcw cmpi :bf 0 :l 0 :ra +ppc-ip1+ :si 0))
+      (progn (when (/= expect mask) (rec-mov-imm +ppc-ip0+ expect))
+             (rec-ppc (ppcw cmp :bf 0 :l 0 :ra +ppc-ip1+ :rb +ppc-ip0+))))
   (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
 
 (defun rec-trap-check (r)

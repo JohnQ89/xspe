@@ -1588,18 +1588,25 @@
 ;; (REC-EMIT-FALLBACK). Both ways start and end with every alias stored (REC-FLUSH-DIRTY; the fallback reloads
 ;; them), so the code after them sees the guest registers alike.
 
-(defun rec-seed-check (off mask set)
-  "the test of a seed: TEST dword [context + OFF], MASK (the field's bits),
-   then a jump to the interpreter's way where the field is not the seed's:
-   JNZ for a seed of 0, JZ for one whose field is all ones (SET 1) -> where
-   that jump's rel32 ends (REC-SEED-JOIN patches it)"
-  (declare (type u32 off mask) (type u8 set))
+(defun rec-seed-check (off mask expect)
+  "the test of a seed: ((dword [context + OFF]) & MASK) == EXPECT, else jump to interpreter -> rel32 end"
+  (declare (type u32 off mask expect))
   (rec-flush-dirty)
   (rec-fp-restore-chain)
-  (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
-  (if (= set 1)
-      (rec-x86 (rec-form je.rel32) 0 0 0 0)
-      (rec-x86 (rec-form jne.rel32) 0 0 0 0))
+  (cond ((= expect 0)
+         (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
+         (rec-x86 (rec-form jne.rel32) 0 0 0 0))
+        ((and (= expect mask) (= (logcount mask) 1))
+         (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
+         (rec-x86 (rec-form je.rel32) 0 0 0 0))
+        (t
+         (let ((r (rec-temp)))
+           (declare (type u8 r))
+           (rec-x86-ctx (rec-form mov.r32.r/m32) r off)
+           (rec-x86 (rec-form and.r/m32.imm32) 0 r 0 mask)
+           (rec-x86 (rec-form cmp.r/m32.imm32) 0 r 0 expect)
+           (rec-temp-free r 255)
+           (rec-x86 (rec-form jne.rel32) 0 0 0 0))))
   *rec-pos*)
 
 (defmacro rec-x86-extra-arg-case (k)

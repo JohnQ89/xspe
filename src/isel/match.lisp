@@ -56,7 +56,7 @@
   (defparameter *canon-expand*
     '("MODEL-CASE" "FEATURE-CASE" "MODEL-VALUE" "MODEL-HAS" "BUILD-CASE" "BUILD-HAS" "BUILD-VALUE"
       "MEM" "SET-MEM" "EA" "MEM-ORDER" "INSN-PC" "PC-REL" "LINK-ADDRESS" "SET-REG-EXT"
-      "SET-REG-FIELD" "BRANCH-TO" "SET-REG-LOAD"
+      "SET-REG-FIELD" "BRANCH-TO" "BRANCH-NOW" "SET-REG-LOAD"
       ;; arithmetic helpers no host tile names yet: their definitions
       "MULH" "AS-INT")
     "core forms CANON expands (those that depend on it, for the ISA in scope)")
@@ -1048,6 +1048,11 @@
                                (return-from simp-hit (values (apply op (cdr x)))))
                              (cond ((and (eq op 'ash) (= (length x) 3) (or (eql (second x) 0) (eql (third x) 0)))
                                     (return-from simp-hit (if (eql (second x) 0) 0 (second x))))
+                                   ((and (eq op 'logand) (= (length x) 3) (integerp (third x))
+                                         (consp (second x)) (eq (car (second x)) 'logand)
+                                         (= (length (second x)) 3) (integerp (third (second x))))
+                                    (let ((m (logand (third (second x)) (third x))))
+                                      (return-from simp-hit (if (= m 0) 0 (simp (list 'logand (second (second x)) m))))))
                                    ((and (eq op 'logand) (= (length x) 3) (integerp (third x)) (> (third x) 0)
                                          (< (integer-length (third x)) +simp-fold-bits+)
                                          (= (logand (third x) (1+ (third x))) 0)

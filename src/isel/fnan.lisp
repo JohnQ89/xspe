@@ -26,16 +26,6 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defun fp-mode-operands (form)
-    "the operands of FORM, (OP FMT MODE . ARGS) of fadd fsub fmul fdiv (two) or fsqrt (one) in :f32 or
-     :f64 with a constant MODE; nil for another form"
-    (when (and (consp form) (member (second form) '(:f32 :f64)) (keywordp (third form)))
-      (let ((args (cdddr form)))
-        (case (car form)
-          ((fadd fsub fmul fdiv) (and (= (length args) 2) args))
-          (fsqrt (and (= (length args) 1) args))
-          (t nil)))))
-
   (defvar *host-exact-single-cache* nil "(tiles . hash-table): HOST-EXACT-SINGLE-TABLE's")
 
   (defun host-exact-single-entry (tl)
@@ -94,22 +84,9 @@
                      (d (and near (member (third form) '(:rtz :rup :rdn)) (host-directed-inst form))))
                 (when d (values d (getf near :ind))))))))
 
-  (defun fp-snan-first-arm-p (fmt test nan ops)
-    "are TEST and NAN the :snan-first rule of OPS (one or two operands of FMT)?"
-    (let ((a (first ops)) (b (second ops)) (w (if (eq fmt :f32) 32 64)))
-      (flet ((same (x forms) (member (simp x) (mapcar #'simp forms) :test #'equal)))
-        (if b
-            (let ((q `(fquiet ,fmt (if (fsnan-p ,fmt ,a) ,a (if (fsnan-p ,fmt ,b) ,b (if (fnan-p ,fmt ,a) ,a ,b))))))
-              (and (same test (list `(if (fnan-p ,fmt ,a) (fnan-p ,fmt ,a) (fnan-p ,fmt ,b))))
-                   (same nan (list q `(wrap ,w ,q)))
-                   t))
-            (and (same test (list `(fnan-p ,fmt ,a)))
-                 (same nan (list `(fquiet ,fmt ,a) `(wrap ,w (fquiet ,fmt ,a))))
-                 t)))))
-
   (defun fp-mode-nan-alternatives (expr)
     "a guest's binary32 or binary64 operation (if NAN-TEST NAN-ARM OP) whose float mode (*PROVE-ISA*'s,
-     DEFFLOAT-MODE) declares the :snan-first NaN rule and a default NaN, as the host's exact tile value
+     DEFFLOAT-MODE) declares the :snan-first or :default NaN rule, as the host's exact tile value
      repaired (the header); also arch-neutral :rna round/convert and abs-wrapped / guarded trees; nil otherwise"
     (let ((rna (or (fp-round-away-form expr) (fp-cvt-rna-form expr)
                    (fp-fcvt-alternatives expr #'host-exact-fcvt-inst)
@@ -121,23 +98,7 @@
           (when alts
             (return-from fp-mode-nan-alternatives
               (mapcar (lambda (r) (simp `(wrap ,abs-k (logand ,r ,abs-mag)))) alts))))))
-    (let* ((isa *prove-isa*)
-           (rule (and isa (float-mode-key isa :nan-rule))))
-      (when (and (eq rule :snan-first) (consp expr) (eq (car expr) 'if) (= (length expr) 4))
-        (destructuring-bind (test nan tail) (cdr expr)
-          (let* ((ops (fp-mode-operands tail))
-                 (fmt (and ops (second tail)))
-                 (q (and fmt (float-mode-default-nan isa fmt))))
-            (cond ((and ops q (fp-snan-first-arm-p fmt test nan ops))
-                   (multiple-value-bind (x ind) (host-exact-fmt-inst tail)
-                     (when x
-                       (list (simp (fp-snan-first-repair-form fmt ops x ind q))))))
-                  ((and (consp tail) (eq (car tail) 'if))
-                   (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
-                     (when (and nfmt (= (length nops) 2) (fp-snan-first-arm-p nfmt test nan nops))
-                       (mapcar #'simp
-                               (fp-guarded-nan-tree expr nfmt (first nops) (second nops)
-                                                    (lambda (leaf) (values (host-exact-fmt-inst leaf))))))))))))))
+    (fp-mode-nan-dispatch expr *prove-isa* #'host-exact-fmt-inst #'simp))
 
   (defun fp-lane-mode-nan-alternatives (expr w)
     "FP-MODE-NAN-ALTERNATIVES for a lane of W bits: a guest's binary32 or binary64 lane operation under the
@@ -151,24 +112,6 @@
           (when alts
             (return-from fp-lane-mode-nan-alternatives
               (mapcar (lambda (r) `(logand ,r ,abs-mag)) alts))))))
-    (let* ((isa *prove-isa*)
-           (rule (and isa (float-mode-key isa :nan-rule))))
-      (when (and (eq rule :snan-first) (consp expr) (eq (car expr) 'if) (= (length expr) 4))
-        (destructuring-bind (test nan tail) (cdr expr)
-          (let* ((tail (if (and (consp tail) (eq (car tail) 'wrap) (eql (second tail) w)) (third tail) tail))
-                 (ops (fp-mode-operands tail))
-                 (fmt (and ops (second tail)))
-                 (q (and fmt (= w (if (eq fmt :f32) 32 64)) (float-mode-default-nan isa fmt))))
-            (cond ((and ops q (fp-snan-first-arm-p fmt test nan ops))
-                   (multiple-value-bind (x ind own) (host-exact-lane-inst (car tail) fmt (third tail) ops)
-                     ;; the repair is of a host that quiets its first NaN operand
-                     (when (and x (not own))
-                       (list (fp-snan-first-repair-form fmt ops x ind q t)))))
-                  ((and (consp tail) (eq (car tail) 'if))
-                   (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
-                     (when (and nfmt (= w (if (eq nfmt :f32) 32 64)) (= (length nops) 2)
-                                (fp-snan-first-arm-p nfmt test nan nops))
-                       (fp-guarded-nan-tree expr nfmt (first nops) (second nops)
-                                            (lambda (leaf)
-                                              (values (host-exact-lane-inst (car leaf) nfmt (third leaf) (cdddr leaf))))
-                                            w)))))))))))
+    (fp-mode-nan-dispatch expr *prove-isa*
+                          (lambda (op) (host-exact-lane-inst (car op) (second op) (third op) (cdddr op)))
+                          #'simp w)))

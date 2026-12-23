@@ -59,13 +59,15 @@
         ;; an address of the pc and the fields alone (a branch's target) is the translator's: the call stays,
         ;; and the translator runs it (frontflow.lisp)
         (when (and va (or (null size) (integerp bytes))
-                   (flow-reads-state-p (sublis env va) (flow-control-names (find-control isa nil))))
+                   (or size (flow-reads-state-p (sublis env va) (flow-control-names (find-control isa nil)))))
           (let ((in (cons 'or (loop for (lo hi) in ranges collect `(and (<= ,lo ,v) (<= ,v ,hi)))))
-                (phys (let ((x 0))
-                        (dolist (r (reverse ranges) x)
-                          (setq x (if (eq x 0)
-                                      (subst v 'va (third r))
-                                      `(if (and (<= ,(first r) ,v) (<= ,v ,(second r))) ,(subst v 'va (third r)) ,x)))))))
+                (phys (if (every (lambda (r) (equal (third r) (third (first ranges)))) (cdr ranges))
+                          (subst v 'va (third (first ranges)))
+                          (let ((x 0))
+                            (dolist (r (reverse ranges) x)
+                              (setq x (if (eq x 0)
+                                          (subst v 'va (third r))
+                                          `(if (and (<= ,(first r) ,v) (<= ,v ,(second r))) ,(subst v 'va (third r)) ,x))))))))
             (if guard
                 `(let ((,v ,va))
                    (if (not (and ,@(and (not (eq when t)) (list when)) ,in

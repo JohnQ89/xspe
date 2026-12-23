@@ -988,13 +988,25 @@
           (list :share :uses uses :defs nil :temps (shared-temps pwrites kinds uses :i64) :vtemps (shared-temps pwrites kinds uses :v128)
                       :values nvalues :loads loads)))))
 
+  (defvar *rec-gen-store-watch* nil
+    "when non-nil, (base shift lines-sym): every :mem store emits a code-watch check before writing")
+  (defvar *rec-gen-store-slow* nil
+    "patch-pos variable bound during GEN-VARIANT-1 for a :mem store's code-watch jump")
+
+  (defun store-watch-temps (writes base)
+    "Peak general scratch registers for WRITES when *REC-GEN-STORE-WATCH* adds 2 temps around a :mem store:
+     because EARLY tests and frees (:trap) before (:store), the 2 check temps overlap only non-trap writes."
+    (if (and *rec-gen-store-watch* (find :store writes :key #'caar))
+        (max base (+ (writes-temps (remove :trap writes :key #'caar)) 2))
+        base))
+
   (defun variant-share (writes)
     "VARIANT-SHARE-NEED of WRITES when the plans so shared fit the scratch
      registers and an instruction's share of the pool, else nil: the
      variant is then emitted as trees, if those fit"
     (let ((share (variant-share-need writes)))
       (and share
-           (<= (getf (cdr share) :temps) +rec-nscratch+) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
+           (<= (store-watch-temps writes (getf (cdr share) :temps)) +rec-nscratch+) (<= (getf (cdr share) :vtemps) +rec-nvscratch+)
            (<= (getf (cdr share) :values) +rec-pool-insn+) (<= (getf (cdr share) :loads) +rec-pool-insn-loads+)
            share)))
 
@@ -2393,6 +2405,7 @@
            ;; its register class (:i64 or :v128), and where its test's jump to the cold/interpreter way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-kind :i64) (trap-tested nil)
            (slow (and trap (gensym "SLOW")))
+           (slow2 (and trap *rec-gen-store-watch* (find :store writes :key #'caar) (gensym "SLOW2")))
            (use-cold (and trap (gensym "TCOLD")))
            (pre-dirty (and trap (gensym "PD")))
            (pre-vdirty (and trap (gensym "PVD")))
@@ -2403,7 +2416,9 @@
                        (some (lambda (w)
                                (> (plan-count (cdr w) (lambda (p kind)
                                                         (declare (ignore kind))
-                                                        (and (eq (car p) :op) (host-tile-traps-p (second p)))))
+                                                        (and (eq (car p) :op)
+                                                             (or (host-tile-traps-p (second p))
+                                                                 (and (consp (second p)) (eq (car (second p)) :mem))))))
                                   0))
                              writes)))
            (has-gpr-write (and (> (length main) 1) (some (lambda (w) (eq (caar w) :gpr)) main)))
@@ -2542,17 +2557,18 @@
                                    (rec-spill-const ,slot (ldb (byte 64 64) ,c) (ldb (byte 64 0) ,c))
                                    :held ,slot)
                            emit))))
-        (dolist (w (if early (cons (find :trap order :key #'caar) (remove :trap order :key #'caar)) order))
-          ;; the trap conditions are tested once every value is computed, before the first store; first,
-          ;; where a host form would trap itself (EARLY), and their register is free again then
-          (when (and trap (eq (caar w) :store) (not trap-tested))
-            (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
-            (setq trap-tested t))
-          (emit-write w)
-          (when (and early (eq (caar w) :trap))
-            (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
-            (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
-            (setq trap-tested t))))
+        (let ((*rec-gen-store-slow* slow2))
+          (dolist (w (if early (cons (find :trap order :key #'caar) (remove :trap order :key #'caar)) order))
+            ;; the trap conditions are tested once every value is computed, before the first store; first,
+            ;; where a host form would trap itself (EARLY), and their register is free again then
+            (when (and trap (eq (caar w) :store) (not trap-tested))
+              (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
+              (setq trap-tested t))
+            (emit-write w)
+            (when (and early (eq (caar w) :trap))
+              (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
+              (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
+              (setq trap-tested t)))))
       (let* ((gprs (remove-duplicates
                     (append (loop for w in writes
                                   when (and (member (caar w) '(:gpr :gpr-then :gpr-seq)) (eq (plan-kind (car w) (cdr w)) :i64))
@@ -2647,9 +2663,11 @@
           (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit))
         (when trap
           (setq vars (append vars (list (cons slow 'u32) (cons use-cold 'u8)
-                                        (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32)))))
+                                        (cons pre-dirty 'u64) (cons pre-vdirty 'u32) (cons pre-fp 'u32))
+                             (and slow2 (list (cons slow2 'u32))))))
         (values (append (and trap
-                             `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (< *rec-tcold-n* 64)) 1 0))
+                             `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (< *rec-tcold-n* ,(if slow2 63 64))) 1 0))
+                               ,@(and slow2 `((setq ,slow2 0)))
                                (when (= ,use-cold 0) (rec-trap-begin))
                                (setq ,pre-dirty *rec-dirty* ,pre-vdirty *rec-vdirty* ,pre-fp *rec-fp-cur-word*)))
                         (if share (share-settle share (nreverse emit)) (nreverse emit))
@@ -2661,7 +2679,12 @@
                         (and trap
                              `((if (= ,use-cold 1)
                                    (rec-trap-queue ,slow insn ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
-                                   (rec-trap-join ,slow insn)))))
+                                   (rec-trap-join ,slow insn))
+                               ,@(and slow2
+                                      `((when (/= ,slow2 0)
+                                          (if (= ,use-cold 1)
+                                              (rec-trap-queue ,slow2 insn ,pre-dirty ,pre-vdirty ,pre-fp ,(if cold-exact-p 1 0))
+                                              (progn (rec-trap-begin) (rec-trap-join ,slow2 insn)))))))))
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(and (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (eq kind :v256))) 0)) writes)
                          '((setq *rec-wide* 1)))
@@ -2684,7 +2707,7 @@
                                             (t note))))
                   ,@(mapcar (lambda (s) `(rec-note-slot-read (rec-state-off ,s)))
                             (intersection (writes-slot-reads writes) *rec-note-slots*))
-                  (rec-need-temps ,(+ (if share (getf (cdr share) :temps) (writes-temps writes))
+                  (rec-need-temps ,(+ (store-watch-temps writes (if share (getf (cdr share) :temps) (writes-temps writes)))
                                       ;; a field's commit copies an alias to a temporary
                                       (if (find :field writes :key #'caar) 1 0)
                                       staged))
@@ -2956,7 +2979,7 @@
      general one), and the static 128-bit values they load in an
      instruction's share of the pool, reading no guest memory twice?"
     (let ((writes (writes-pool-operands writes)))
-      (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
+      (and (<= (+ (store-watch-temps writes (writes-temps writes)) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
            (<= (writes-temps writes :v128) +rec-nvscratch+)
            (<= (writes-temps writes :k64) 7)
            ;; as trees every read may be of a value of its own
@@ -2992,28 +3015,22 @@
 
   (defun seeded-emit (seeds emit)
     "EMIT, a seeded variant's forms, behind the test of its seeds (emit.lisp,
-     REC-SEED-CHECK and REC-SEED-JOIN): one seed, of value 0 (FPSCR[RN]'s, the
-     SPU's FPSCR rounding modes) or, of one bit, 1 (VSCR[NJ]'s), its field
-     within one dword of its slot (the slot's bits 32k to 32k + 31 at its
-     offset + 4k: a little-endian host); or seeds of value 0 all in one dword
-     of one slot (A64's FPCR fields), tested as one field, their bits'"
+     REC-SEED-CHECK and REC-SEED-JOIN): one or more fields within one dword
+     of one slot, tested as ((dword & mask) == expect)"
     (let ((sds (mapcar #'cdr seeds)))
       (dolist (sd sds)
         (destructuring-bind (slot pos width value) sd
-          (declare (ignore slot))
-          (unless (or (eql value 0) (and (= width 1) (eql value 1) (= (length sds) 1)))
-            (error "the seed ~S: the emitter tests fields for 0, or one bit for 1; this one is ~S of ~D bits"
-                   sd value width))
+          (declare (ignore slot value))
           (unless (<= (+ (mod pos 32) width) 32)
-            (error "the seed ~S: its bits ~D to ~D cross a dword, which one TEST does not read"
+            (error "the seed ~S: its bits ~D to ~D cross a dword, which one check does not read"
                    sd pos (+ pos width -1)))))
       (let ((slot (first (first sds))) (dword (floor (second (first sds)) 32)))
         (unless (every (lambda (sd) (and (eq (first sd) slot) (= (floor (second sd) 32) dword))) sds)
           (error "the seeds ~S: the emitter tests one dword of one slot" sds))
         (let ((slow (gensym "SLOW"))
-              (mask (reduce #'logior (mapcar (lambda (sd) (ash (- (ash 1 (third sd)) 1) (mod (second sd) 32))) sds))))
-          `((let ((,slow (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword))
-                                         ,mask ,(if (eql (fourth (first sds)) 0) 0 1))))
+              (mask (reduce #'logior (mapcar (lambda (sd) (ash (- (ash 1 (third sd)) 1) (mod (second sd) 32))) sds)))
+              (expect (reduce #'logior (mapcar (lambda (sd) (ash (fourth sd) (mod (second sd) 32))) sds))))
+          `((let ((,slow (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
               (declare (type u32 ,slow))
               ,@emit
               (rec-seed-join ,slow insn)))))))

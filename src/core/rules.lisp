@@ -224,6 +224,7 @@
 ;; modular addition and subtraction: wrap the inner pair at width W so narrow-width
 ;; immediate forms (e.g. 32-bit unsigned imm32) match directly without a wider load
 (defidentity wrap-add-wrap-l (w a b c) (wrap w (+ (+ a b) c)) (wrap w (+ (wrap w (+ a b)) c)) :cover t)
+(defidentity sub-three-is-sub-sum (a b c) (- a b c) (- a (+ b c)) :cover t)
 (defidentity wrap-sub-add-r (w a b c) (wrap w (- a (+ b c))) (wrap w (- (wrap w (- a b)) c)) :cover t)
 (defidentity wrap-sub-add-rc (w a b c) (wrap w (- a (+ b c))) (wrap w (- (wrap w (- a c)) b)) :cover t)
 

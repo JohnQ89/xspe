@@ -20,9 +20,10 @@ function(xspe_sh_files var models)
         list(APPEND l ${d}/bus.lisp)
     endif()
     list(APPEND l ${d}/defsh.lisp ${d}/gen/opcodes.lisp ${d}/alu.lisp ${d}/move.lisp
-        ${d}/flow.lisp ${d}/fpu.lisp ${d}/mmu.lisp ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp
+        ${d}/flow.lisp ${d}/fpmode.lisp ${d}/fpu.lisp ${d}/mmu.lisp ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp
         ${d}/enc.lisp ${d}/cost.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_sh_files(xspe_sh_l "${XSPE_SH_MODELS}")
+xspe_sh_files(XSPE_SH_FLAT "${XSPE_SH_MODELS}" OFF)
 list(APPEND XSPE_LISP ${xspe_sh_l})

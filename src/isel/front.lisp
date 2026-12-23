@@ -134,7 +134,10 @@
         (dolist (k '(:pc :npc :nnpc :taken))
           (let ((place (getf ctrl k)))
             (when (and (consp place) (symbolp (car place)))
-              (pushnew (car place) out)))))
+              (pushnew (car place) out))))
+        (let ((flag (getf (getf ctrl :delay-state) :flag)))
+          (when (and (consp flag) (symbolp (car flag)))
+            (pushnew (car flag) out))))
       (when exc
         (let ((place (core::exct-place exc)))
           (when (and (consp place) (symbolp (car place)))

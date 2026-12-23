@@ -383,6 +383,21 @@
        ((p4-array-p ,a) (mcall p4-array-write ,a ,v))
        (t (set-mem ,n ,a ,v)))))
 
+;; Translate a logical data address A for access ACC (0 load, 1 store) of BYTES (1, 2, 4):
+;; returns the 29-bit physical address (< #x20000000) for normal P0/P1/P2/P3 memory,
+;; or #xFFFFFFFF when A must go through P4 or OCRAM slow path (or raised an exception).
+(defshfn data-xlate (a (acc (unsigned-byte 8)) (bytes (unsigned-byte 8)))
+  (prop-case :level
+    ((1 2) (bus-address a))
+    (t
+     (when (and (> bytes 1) (/= (logand a (- bytes 1)) 0))
+       (build-case (:hle nil)
+                   (t (raise-acc :address-error acc a))))
+     (if (= acc 0) (user-check a :load) (user-check a :store))
+     (cond
+       ((or (>= a #xE0000000) (ocram-p a)) #xFFFFFFFF)
+       (t (mcall xlate a acc))))))
+
 (defmacro define-access (n)
   (let ((rd (intern (format nil "READ~D" n) :isa.sh))
         (wr (intern (format nil "WRITE~D" n) :isa.sh)))

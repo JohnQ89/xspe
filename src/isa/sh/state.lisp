@@ -158,7 +158,9 @@
   (fr :count 16 :width 32) (xf :count 16 :width 32)
   (fpscr :width 32 :fields ((rm 0 2) (flags 2 5) (enables 7 5) (cause 12 6) (dn 18) (prbit 19)
                             (szbit 20) (frbit 21)))
-  (fpul :width 32))
+  (fpul :width 32)
+  (mmucr :width 32)
+  (slot :width 8))
 
 ;; T as a value 0 or 1, and its write
 (defmacro tbit () `(reg-field sr tbit))
@@ -176,7 +178,8 @@
 ;;; ---- control flow ------------------------------------------------------------------
 
 (defcontrol sh :pc (sh-pc cpu) :npc (sh-npc cpu) :nnpc (sh-nnpc cpu) :taken (sh-taken cpu)
-  :delay 1 :addr-width 32 :insn-bytes 2 :rel-base :npc)
+  :delay 1 :delay-state (:flag (sh-slot cpu)) :addr-width 32 :insn-bytes 2 :rel-base :npc
+  :carried ((sh-slot cpu)))
 
 ;; the operand PC of the manuals: the instruction's address + 4 (header)
 (defmacro op-pc () `(pc-rel 2))
@@ -242,24 +245,35 @@
         `(if (< ,a #x40000000) (logand ,a ,mask) ,a))))
 
 (defmacro rd (n a &environment env)
-  (let ((g (gensym "A")))
+  (let ((g (gensym "A")) (p (gensym "P")) (v (gensym "V")))
     (if (<= (static-value '(model-value :level) env) 2)
         `(let ((,g (wrap 32 ,a)))
            (align-check ,n ,g :load)
            (mem ,n (bus-address ,g)))
-        (let ((v (gensym "V")))
-          `(let ((,v (mcall ,(intern (format nil "READ~D" n) :isa.sh) (wrap 32 ,a))))
-             (exit-if-raised)
-             ,v)))))
+        `(let* ((,g (wrap 32 ,a))
+                (,p (mcall data-xlate ,g 0 ,(/ n 8))))
+           (exit-if-raised)
+           (if (= (logand ,p #xE0000000) 0)
+               (mem ,n ,p)
+               (let ((,v (mcall ,(intern (format nil "READ~D" n) :isa.sh) ,g)))
+                 (exit-if-raised)
+                 ,v))))))
 
 (defmacro wr (n a v &environment env)
-  (let ((g (gensym "A")))
+  (let ((g (gensym "A")) (val (gensym "V")) (p (gensym "P")))
     (if (<= (static-value '(model-value :level) env) 2)
         `(let ((,g (wrap 32 ,a)))
            (align-check ,n ,g :store)
            (set-mem ,n (bus-address ,g) (wrap ,n ,v)))
-        `(progn (mcall ,(intern (format nil "WRITE~D" n) :isa.sh) (wrap 32 ,a) (wrap ,n ,v))
-                (exit-if-raised)))))
+        `(let* ((,g (wrap 32 ,a))
+                (,val (wrap ,n ,v))
+                (,p (mcall data-xlate ,g 1 ,(/ n 8))))
+           (exit-if-raised)
+           (if (= (logand ,p #xE0000000) 0)
+               (set-mem ,n ,p ,val)
+               (progn
+                 (mcall ,(intern (format nil "WRITE~D" n) :isa.sh) ,g ,val)
+                 (exit-if-raised)))))))
 
 ;;; ---- the status register --------------------------------------------------------
 ;;;

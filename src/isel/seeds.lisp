@@ -99,11 +99,6 @@
       (fflags (and (consp (cdr x)) (symbolp (second x)) (seed-rounding-operand (cdr x))))
       (t nil)))
 
-  (defun seed-float-call-p (x)
-    "is X a call of one of core's float primitives on a format, (op :f32 ...)?"
-    (and (consp x) (symbolp (car x)) (consp (cdr x)) (keywordp (second x))
-         (assoc (second x) core::*float-formats*) t))
-
   (defun seed-field-of (isa x env)
     "(register pos width) when X, a canonical form, reads a field of a mode register of ISA
      (SEED-MODE-REGISTER): (bit-field (:rf R) POS WIDTH), (bit-at (:rf R) POS), (:flag R F); else nil"
@@ -143,7 +138,7 @@
                        (unless (or (null rm) (keywordp rm) (integerp rm))
                          (reads rm env nil)))
                      (when (and (eq (car x) 'if) (consp (cdr x))
-                                (or (seed-float-call-p (third x)) (seed-float-call-p (fourth x))
+                                (or (core:has-float-call-p (third x)) (core:has-float-call-p (fourth x))
                                     (mentions-p (third x) '(core:host-tsc)) (mentions-p (fourth x) '(core:host-tsc))))
                        (reads (second x) env nil)))))
       out))
@@ -204,7 +199,16 @@
                              (reset (seed-start-value isa reg)))
                         (dolist (fw (seed-fields-read body mark))
                           (let ((s (list reg (first fw) (second fw) (ldb (byte (second fw) (first fw)) reset))))
-                            (pushnew s seeds :test #'equal))))))))
+                            (pushnew s seeds :test #'equal))))))
+                  ;; Mode control fields declared in DEFFLOAT-MODE (:control (slot (name pos width) ...))
+                  (let ((ctrl (core:float-mode-key isa :control)))
+                    (when (and (consp ctrl) (symbolp (car ctrl)))
+                      (let* ((reg (guest-slot-sym (car ctrl)))
+                             (reset (seed-start-value isa reg)))
+                        (dolist (f (cdr ctrl))
+                          (when (and (consp f) (integerp (second f)) (integerp (third f)))
+                            (pushnew (list reg (second f) (third f) (ldb (byte (third f) (second f)) reset))
+                                     seeds :test #'equal))))))))
             (let ((sorted (sort seeds (lambda (a b) (or (string< (symbol-name (first a)) (symbol-name (first b)))
                                                         (and (string= (symbol-name (first a)) (symbol-name (first b)))
                                                              (< (second a) (second b))))))))

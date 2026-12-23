@@ -104,6 +104,21 @@
              (conditional (and (consp v) (eq (car v) 'if) (= (length v) 4) (equal (fourth v) nnpc-place)))
              (c (if conditional (second v) t))
              (target (if conditional (third v) v))
+             ;; BRANCH-NOW in a delay-slot ISA (SH-4's BT/BF): writes npc = to and nnpc = to + ib without taken
+             (npc-entry (assoc (list :place npc-place) w :test #'equal))
+             (now-target (and npc-entry (not (equal (cdr npc-entry) def-npc))
+                              (null (and taken-place (assoc (list :place taken-place) w :test #'equal)))
+                              (let ((nv (cdr npc-entry)))
+                                (if conditional
+                                    (and (consp nv) (eq (car nv) 'if) (= (length nv) 4)
+                                         (equal (second nv) c) (equal (fourth nv) def-npc)
+                                         (third nv))
+                                    nv))))
+             (now-ok (and now-target
+                          (let ((aw (getf ctrl :addr-width)) (ib (getf ctrl :insn-bytes)))
+                            (equal (simp target) (simp `(wrap ,aw (+ ,now-target ,ib)))))))
+             (delay (if now-ok 0 1))
+             (target (if now-ok now-target target))
              (calls (flow-calls target))
              (likely nil)
              (out nil))
@@ -121,9 +136,9 @@
                    (unless (or (and (eq c t) (eql x 1))
                                (equal x `(if ,c 1 ,taken-place)))
                      (return-from guest-branch-fold "a taken flag that is not the branch's condition")))
-                  ;; the next pc: the step's default
+                  ;; the next pc: the step's default (or branch-now's target when NOW-OK)
                   ((equal place (list :place npc-place))
-                   (unless (equal x def-npc)
+                   (unless (or now-ok (equal x def-npc))
                      (return-from guest-branch-fold "a next pc other than the step's")))
                   ((and (consp place) (eq (car place) :effect) (symbolp (second place)))
                    (let ((n (symbol-name (second place))))
@@ -147,8 +162,8 @@
                   (t (push p out)))))
         (cons (if (flow-reads-state-p target names)
                   ;; a register jump (MIPS's jr, jalr): the target is the plan's value, the jump the glue's
-                  (cons (list :jump-reg 1) target)
-                  (cons (list :branch target 1 likely) (if (eq c t) 1 `(b2i ,c))))
+                  (cons (list :jump-reg delay) target)
+                  (cons (list :branch target delay likely) (if (eq c t) 1 `(b2i ,c))))
               (nreverse out)))))
 
   (defun guest-branch-clobbered (targets)

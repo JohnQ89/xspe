@@ -965,20 +965,19 @@
 
 ;;; ---- seeds and traps: the interpreter's way beside the native one ------------------------------------
 
-(defun rec-seed-check (off mask set)
-  "the test of a seed: the field's bits of the word at [context + OFF] (MASK), then a branch to the
-   interpreter's way where the field is not the seed's (SET 1: all ones) -> where that branch ends"
-  (declare (type u32 off mask) (type u8 set))
+(defun rec-seed-check (off mask expect)
+  "the test of a seed: ((word at [context + OFF]) & MASK) == EXPECT, else branch to interpreter -> patch pos"
+  (declare (type u32 off mask expect))
   (rec-flush-dirty)
   (rec-fp-restore-chain)
   (rec-a64-ctx 4 1 +a64-ip1+ off)
   (rec-mov-imm +a64-ip0+ mask)
-  (if (= set 1)
-      ;; all ones: (w & mask) == mask
-      (progn (rec-a64 (a64w and-log-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-             (a64-branch-if :eq 32 +a64-ip1+ +a64-ip0+ t))
+  (if (= expect 0)
       (progn (rec-a64 (a64w ands-log-shift-32 :rd +a64-zr+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
-             (rec-a64-bcond 1))))                         ; b.ne: some bit set
+             (rec-a64-bcond 1))
+      (progn (rec-a64 (a64w and-log-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
+             (when (/= expect mask) (rec-mov-imm +a64-ip0+ expect))
+             (a64-branch-if :eq 32 +a64-ip1+ +a64-ip0+ t))))
 
 (defun rec-trap-check (r)
   "the test of the trap conditions' value in register R (its low 32 bits): a branch to the interpreter's way

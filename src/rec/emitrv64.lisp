@@ -520,17 +520,18 @@
 (define-rec-scalar-host)
 (define-rec-block-exit 10 rv64-skip)
 
-(defun rec-seed-check (off mask set)
-  "test masked field at [context + OFF]; branch if not equal to seed (SET 1: all ones, SET 0: all zeros) -> patch pos"
-  (declare (type u32 off mask) (type u8 set))
+(defun rec-seed-check (off mask expect)
+  "test masked field at [context + OFF] equals EXPECT, else branch to interpreter -> patch pos"
+  (declare (type u32 off mask expect))
   (rec-flush-dirty)
   (rec-fp-restore-chain)
   (rec-rv64-ctx 4 1 +rv64-ip1+ off)
   (rec-mov-imm +rv64-ip0+ mask)
   (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
-  (if (= set 1)
-      (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-ip0+ 0))
-      (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0)))
+  (if (= expect 0)
+      (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0))
+      (progn (when (/= expect mask) (rec-mov-imm +rv64-ip0+ expect))
+             (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-ip0+ 0))))
   *rec-pos*)
 
 (defun rec-trap-check (r)
