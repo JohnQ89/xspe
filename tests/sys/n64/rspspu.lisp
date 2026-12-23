@@ -109,7 +109,7 @@
            (loop for w in o for i from 0 do (mem-write 32 (+ at (* 4 i)) w)))
   (rsp-imem-changed 0 4096)
   (rsp-set-pc *rsp* 0)
-  (sp-reg-write #x10 1)                               ; SP_STATUS: run
+  (sp-write #x10 1)                                   ; SP_STATUS: run
   nil)
 
 (defparameter *link-wait*
@@ -131,7 +131,7 @@
 (defun link-look ()
   "what anybody may see of the RSP between two of its runs"
   (list (link-digest (isa.mips::rsp-state-page *rsp*)) (link-digest (isa.mips::rsp-dmem-page))
-        (loop for r below 7 collect (sp-reg-read (* 4 r))) *rsp-insns* *rsp-budget*
+        (loop for r below 7 collect (sp-read (* 4 r))) *rsp-insns* *rsp-budget*
         (let ((h 0)) (dotimes (i 256 h) (setq h (logxor (* 3 h) (mem-read 32 (+ #x3000 (* 4 i)))) h (ldb (byte 60 0) h))))))
 (defun link-run () (loop for w in *link-windows* collect (progn (rsp-run-cycles w) (link-look))))
 
