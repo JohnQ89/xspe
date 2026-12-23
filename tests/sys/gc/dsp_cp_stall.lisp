@@ -17,6 +17,18 @@
 (defun pi-bit (b) (ldb (byte 1 b) (r32 #x0C003000)))
 (defun pass (cycles) (setq *now* (+ *now* cycles)) (run-events))
 (defun rd-cp32 (lo) (logior (ash (r16 (+ lo 2)) 16) (r16 lo)))
+(defun craft-iram (addr len target-crc &optional tag16)
+  (dotimes (i len) (gc-write8 (+ addr i) 0))
+  (when tag16
+    (gc-write8 (+ addr #x10) (logand (ash tag16 -8) #xFF))
+    (gc-write8 (+ addr #x11) (logand tag16 #xFF)))
+  (let* ((diff (logxor target-crc (dsp-iram-crc32 addr len)))
+         (tail (+ addr (- len 11))))
+    (gc-write8 tail (logand (ash diff -1) 3))
+    (gc-write8 (+ tail 1) (logior (logand (ash diff -30) 3) (ash (logand diff 1) 2)))
+    (loop for k from 2 to 10
+          for pos = (* 3 (- 11 k))
+          do (gc-write8 (+ tail k) (logand (ash diff (- pos)) 7)))))
 
 (gc-reset)
 (w32 #x0C003000 #xFFFFFFFF)
@@ -24,9 +36,10 @@
 (r16 #x0C005004) (r16 #x0C005006) ; drain silent reset init mail #x80544348
 
 ;; 1. INIT 2-word loader captures all 6 params without misparsing #xF3550000 as a ucode command,
-;;    then boots CARD ucode (small IRAM-only) and handles #xFF000000 -> #x00000001
+;;    then boots CARD ucode (by HashEctor CRC) and handles #xFF000000 -> #x00000001
+(craft-iram #x00020000 #x00C0 #x65D6CC6F)
 (send-mail #x80F3A001) (send-mail #x00020000) ; IRAM MM addr
-(send-mail #x80F3A002) (send-mail #x000000C0) ; IRAM len (192 bytes -> CARD)
+(send-mail #x80F3A002) (send-mail #x000000C0) ; IRAM len (192 bytes)
 (send-mail #x80F3C002) (send-mail #x00000000) ; IRAM dst
 (send-mail #x80F3C001) (send-mail #x00021000) ; DRAM MM addr
 (send-mail #x80F3B002) (send-mail #x00000000) ; DRAM len
@@ -44,8 +57,9 @@
         (format t "init-card: cnt=~D kind=~D boot=~4,'0X~4,'0X card=~4,'0X~4,'0X dsp=~D halt=~4,'0X~4,'0X kind2=~D~%"
                 cnt k1 bh bl ch cl cdsp hh hl k2)))))
 
-;; 2. INIT loader boots GBA ucode (#x01A0 IRAM-only) and handles #x00000000 -> #xDCD10003
+;; 2. INIT loader boots GBA ucode (by HashEctor CRC) and handles #x00000000 -> #xDCD10003
 (w16 #x0C00500A #x0180)
+(craft-iram #x00020000 #x01A0 #xDD7E72D5)
 (send-mail #x80F3A001) (send-mail #x00020000)
 (send-mail #x80F3A002) (send-mail #x000001A0)
 (send-mail #x80F3B002) (send-mail #x00000000)
@@ -58,9 +72,9 @@
     (format t "gba: kind=~D boot=~4,'0X~4,'0X reply=~4,'0X~4,'0X dsp=~D kind2=~D~%"
             k1 bh bl rh rl gdsp k2)))
 
-;; 2b. INIT loader boots Zelda/JAudio ucode -> #xDCD10000; ready mail (#x88881111 or #xF3551111)
+;; 2b. INIT loader boots Zelda/JAudio ucode (by HashEctor CRC) -> #xDCD10000; ready mail (#x88881111 or #xF3551111)
 ;;     stays hidden until #xDCD10000 is popped and ev-dsp-mail fires 4000 cycles later
-(gc-write8 #x00040010 #x88) (gc-write8 #x00040011 #x88)
+(craft-iram #x00040000 #x1CE0 #x24B22038 #x8888)
 (w16 #x0C00500A #x0180)
 (send-mail #x80F3A001) (send-mail #x00040000)
 (send-mail #x80F3A002) (send-mail #x00001CE0)
@@ -75,7 +89,7 @@
     (let ((d1 (pi-bit 6)) (r1h (r16 #x0C005004)) (r1l (r16 #x0C005006)))
       (w16 #x0C00500A #x0180)
       (let ((d1e (pi-bit 6)))
-        (gc-write8 #x00042020 #xF3) (gc-write8 #x00042021 #x55)
+        (craft-iram #x00042000 #x1CE0 #x4BE6A5CB #xF355)
         (send-mail #x80F3A001) (send-mail #x00042000)
         (send-mail #x80F3A002) (send-mail #x00001CE0)
         (send-mail #x80F3B002) (send-mail #x00000000)

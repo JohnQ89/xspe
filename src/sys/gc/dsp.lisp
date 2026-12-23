@@ -43,6 +43,7 @@
 (declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
          (type (simple-array u16 (16)) *dsp-ac-coef*)
          (type gcdsp *dsp*)
+         (type (simple-array u32 (8)) *dsp-unknown-crcs*)
          (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-pending-mail* *dsp-mails-sent* *dsp-said*
                *dsp-acsa* *dsp-acea* *dsp-acca*)
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*
@@ -53,7 +54,7 @@
                *dsp-dram-mm* *dsp-dram-len* *dsp-dram-dst*
                *dsp-zelda-mm* *dsp-zelda-ar*)
          (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
-               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active*)
+               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active* *dsp-unknown-said*)
          (type u64 *dsp-initcode-until*))
 (defparameter *dsp* (make-gcdsp))
 (defparameter *dsp-lle-active* 0)       ; 1: run isa.gcdsp guest instructions via dsp-lle-step
@@ -92,6 +93,8 @@
 (defparameter *dsp-zelda-ar* 0)
 (defparameter *dsp-mails-sent* 0)
 (defparameter *dsp-said* 0)
+(defparameter *dsp-unknown-crcs* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dsp-unknown-said* 0)
 (defparameter *dspcr* 0)
 (defparameter *dsp-initcode-until* 0)  ; the time base tick DSPInitCode clears at
 (defparameter *ar-info* 0)
@@ -108,13 +111,14 @@
   "the interface after power on: the DSP halted, DSPInit set ([DOLPHIN] DSPHLE::Initialize)"
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
   (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
+  (dotimes (i 8) (setf (aref *dsp-unknown-crcs* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-pending-mail* 0
         *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
         *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
-        *dsp-mails-sent* 0 *dsp-said* 0
+        *dsp-mails-sent* 0 *dsp-said* 0 *dsp-unknown-said* 0
         *dsp-lle-active* 0 *dsp-out-hi* 0
         *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
         *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
@@ -506,30 +510,38 @@
       #xF3551111
       #x88881111))
 
-(defun dsp-identify-ucode ()
-  "classify the DSP ucode being booted from INIT loader parameters (HashEctor + size/signature fallback);
+(defun dsp-identify-ucode (crc)
+  "classify a DSP ucode by its HashEctor CRC (0 = unknown);
    table from [DOLPHIN] Source/Core/Core/HW/DSPHLE/UCodes/UCodes.cpp (UCodeFactory)"
+  (declare (type u32 crc))
   (if (= *dsp-iram-len* 0)
       0
-      (let ((crc (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*)))
-        (declare (type u32 crc))
-        (cond
-          ((= crc #x65D6CC6F) 3) ; CARD
-          ((= crc #xDD7E72D5) 4) ; GBA
-          ((or (= crc #x86840740) (= crc #x6CA33A6D) (= crc #xD643001F) (= crc #x6BA3B3EA)
-               (= crc #x24B22038) (= crc #x2FCDF1EC) (= crc #xDF059F68) (= crc #x4BE6A5CB)
-               (= crc #x267FD05A) (= crc #x42F64AC4) (= crc #x56D36052) (= crc #x6C3F6F94)
-               (= crc #xB7EB9A9C) (= crc #xEAEB38CC)) 2) ; Zelda / JAudio
-          ((or (= crc #x3AD3B7AC) (= crc #x3DAF59B9) (= crc #x4E8A8B21) (= crc #x07F88145)
-               (= crc #xE2136399) (= crc #x3389A79E)
-               (= crc #x2EA36CE6) (= crc #x5EF56DA3) (= crc #x347112BA) (= crc #xFA450138)
-               (= crc #xADBC06BD) (= crc #x4CC52064) (= crc #xD9C4BF34) (= crc #x7699AF32)) 1) ; AX / AXWii
-          ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0140)) 3)
-          ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0300)) 4)
-          ((and (= *dsp-dram-len* 0) (>= *dsp-iram-len* #x1000)
-                (or (/= (dsp-iram-has-word16 #x8888) 0)
-                    (/= (dsp-iram-has-word16 #xF355) 0))) 2)
-          (t 0)))))
+      (cond
+        ((= crc #x65D6CC6F) 3) ; CARD
+        ((= crc #xDD7E72D5) 4) ; GBA
+        ((or (= crc #x86840740) (= crc #x6CA33A6D) (= crc #xD643001F) (= crc #x6BA3B3EA)
+             (= crc #x24B22038) (= crc #x2FCDF1EC) (= crc #xDF059F68) (= crc #x4BE6A5CB)
+             (= crc #x267FD05A) (= crc #x42F64AC4) (= crc #x56D36052) (= crc #x6C3F6F94)
+             (= crc #xB7EB9A9C) (= crc #xEAEB38CC)) 2) ; Zelda / JAudio
+        ((or (= crc #x3AD3B7AC) (= crc #x3DAF59B9) (= crc #x4E8A8B21) (= crc #x07F88145)
+             (= crc #xE2136399) (= crc #x3389A79E)
+             (= crc #x2EA36CE6) (= crc #x5EF56DA3) (= crc #x347112BA) (= crc #xFA450138)
+             (= crc #xADBC06BD) (= crc #x4CC52064) (= crc #xD9C4BF34) (= crc #x7699AF32)) 1) ; AX / AXWii
+        (t 0))))
+
+(defun dsp-note-unknown-ucode (crc iram-len dram-len)
+  "report an unknown DSP ucode CRC and length once per program (up to 8 distinct CRCs) at level 1"
+  (declare (type u32 crc iram-len dram-len))
+  (dotimes (i *dsp-unknown-said*)
+    (when (= (aref *dsp-unknown-crcs* i) crc)
+      (return-from dsp-note-unknown-ucode nil)))
+  (when (< *dsp-unknown-said* 8)
+    (setf (aref *dsp-unknown-crcs* *dsp-unknown-said*) crc
+          *dsp-unknown-said* (+ *dsp-unknown-said* 1))
+    (say 1 "dsp: unknown ucode crc=" (hex crc 8)
+         " iram=" (hex iram-len 4)
+         " dram=" (hex dram-len 4)))
+  nil)
 
 (defun dsp-read16 (off)
   (declare (type u32 off))
@@ -586,7 +598,9 @@
                   (declare (type u32 crc))
                   (setq *dsp-mail-state* 0
                         *dsp-zelda-left* 0
-                        *dsp-ucode-kind* (dsp-identify-ucode))
+                        *dsp-ucode-kind* (dsp-identify-ucode crc))
+                  (when (and (= *dsp-ucode-kind* 0) (/= *dsp-iram-len* 0))
+                    (dsp-note-unknown-ucode crc *dsp-iram-len* *dsp-dram-len*))
                   (say 2 "dsp: boot ucode kind=" (udec *dsp-ucode-kind*)
                        " crc=" (hex crc 8)
                        " iram=" (hex *dsp-iram-len* 4)

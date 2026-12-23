@@ -1,33 +1,19 @@
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
+all-table-crcs: 30/30 passed
 card (65D6CC6F): kind=3 boot=5CD10000 ready=00000000 probe=00000001
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
 gba (DD7E72D5): kind=4 boot=5CD10000 ready=00000000 probe=5CD10003
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
 ax-1 (3AD3B7AC): kind=1 boot=5CD10000 ready=00000000 probe=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-ax-2 (E2136399): kind=1 boot=5CD10000 ready=00000000 probe=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
 axwii-1 (347112BA): kind=1 boot=5CD10000 ready=00000000 probe=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-zelda-1 (24B22038): kind=2 boot=5CD10000 ready=08881111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-zelda-2 (4BE6A5CB): kind=2 boot=5CD10000 ready=08881111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
 zelda-f355 (4BE6A5CB): kind=2 boot=5CD10000 ready=73551111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-ax-3 (3DAF59B9): kind=1 boot=5CD10000 ready=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-ax-4 (3389A79E): kind=1 boot=5CD10000 ready=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-axwii-2 (D9C4BF34): kind=1 boot=5CD10000 ready=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-zelda-3 (86840740): kind=2 boot=5CD10000 ready=08881111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-zelda-4 (DF059F68): kind=2 boot=5CD10000 ready=08881111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-zelda-5 (B7EB9A9C): kind=2 boot=5CD10000 ready=08881111
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
-unknown (12345678): kind=0 boot=5CD10000 ready=00000000
-dsp: the mail 00F3A001 goes to no microcode (the DSP's are not run): taken at once, each counted
+dsp: unknown ucode crc=11111111 iram=00C0 dram=0000
+unk-small-card-sz (11111111): kind=0 boot=5CD10000 ready=00000000
+unk-small-card-dup (11111111): kind=0 boot=5CD10000 ready=00000000
+dsp: unknown ucode crc=22222222 iram=01A0 dram=0000
+unk-gba-sz (22222222): kind=0 boot=5CD10000 ready=00000000
+dsp: unknown ucode crc=33333333 iram=1CE0 dram=0000
+unk-zelda-sig-8888 (33333333): kind=0 boot=5CD10000 ready=00000000
+dsp: unknown ucode crc=44444444 iram=1CE0 dram=0000
+unk-zelda-sig-f355 (44444444): kind=0 boot=5CD10000 ready=00000000
+dsp: unknown ucode crc=97A779C2 iram=0400 dram=0000
 dropped-old (97A779C2): kind=0 boot=5CD10000 ready=00000000
+unknown-said: 5
 [exit 0]
