@@ -216,6 +216,8 @@
                (hi ,(ash selfmod -16))
                (lo ,(logand selfmod #xFFFF)))
            (declare (type u32 a dst) (type u16 hi lo))
+           ;; MOVEQ #0, D2: the stub's one native instruction, so a block of ROM is there
+           (diff-write-rom16 a #x7400) (setq a (+ a 2))
            ;; Copy 5-word loop into Work RAM and jump to it:
            ;;   +0: 7001        MOVEQ #1, D0        (native, overwritten each iteration)
            ;;   +2: D280        ADD.L D0, D1        (native)

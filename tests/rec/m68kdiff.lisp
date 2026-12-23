@@ -221,10 +221,11 @@
     (diff-write-rom16 a (logior #x6000 (logand (- #x200 (+ a 2)) #xFF))))
   nil)
 
-(declaim (type (simple-array u16 (17)) *selfmod-words*))
+(declaim (type (simple-array u16 (18)) *selfmod-words*))
 (defparameter *selfmod-words*
-  (make-array 17 :element-type '(unsigned-byte 16)
-              :initial-contents '(#x31FC #x7001 #x8400
+  (make-array 18 :element-type '(unsigned-byte 16)
+              :initial-contents '(#x7400                 ; MOVEQ #0, D2: the stub's one native instruction
+                                  #x31FC #x7001 #x8400
                                   #x31FC #xD280 #x8402
                                   #x31FC #x5278 #x8404
                                   #x31FC #x8400 #x8406
@@ -240,7 +241,7 @@
   ;; FF8402: D280        ADD.L D0, D1        (fallback)
   ;; FF8404: 5278 8400   ADDQ.W #1, ($8400).W -> writes FF8400h (MOVEQ imm += 1)!
   ;; FF8408: 60F6        BRA.S -10 (to FF8400) (native)
-  (dotimes (i 17)
+  (dotimes (i 18)
     (diff-write-rom16 (+ #x200 (* i 2)) (aref *selfmod-words* i)))
   (diff-run-prog 0 999 400)
   (diff-save-ref)
