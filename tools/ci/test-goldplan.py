@@ -193,6 +193,26 @@ for label, got, want_rc, words in (
     if (rc == 0) != (want_rc == 0):
         bad.append('goldcmp, %s: exit %d (want %s), output:\n%s' % (label, rc, want_rc, out))
 
+# VU1 held-register summary line: floor on VI and VF/ACC, small slack on synced calls across host CPU models
+VU_BASE = "held: VI 363, VF and ACC 16; calls synced 228\n[exit 0]\n"
+for label, got, want_rc, words in (
+    ('vu held more vec within sync slack', VU_BASE.replace('16; calls synced 228', '41; calls synced 231'), 0,
+     ['gained', 'held VF and ACC 16 -> 41', 'calls synced 228 -> 231']),
+    ('vu held fewer syncs', VU_BASE.replace('228', '220'), 0, ['cheaper', 'calls synced 228 -> 220']),
+    ('vu held vec below floor', VU_BASE.replace('16;', '15;'), 1, ['FAIL', 'lost', 'held VF and ACC 16 -> 15']),
+    ('vu held vi below floor', VU_BASE.replace('363,', '360,'), 1, ['FAIL', 'lost', 'held VI 363 -> 360']),
+    ('vu held syncs over slack', VU_BASE.replace('16; calls synced 228', '41; calls synced 239'), 1,
+     ['FAIL', 'dearer', 'calls synced 228 -> 239']),
+):
+    d = tempfile.mkdtemp(prefix='goldplan-')
+    rc, out = plan(d, got, base=VU_BASE)
+    if rc != want_rc or any(w not in out for w in words):
+        bad.append('goldplan.py, %s: exit %d (want %d), output:\n%s' % (label, rc, want_rc, out))
+    golden = write(d, 'rec_vu1_fake.out', VU_BASE)
+    rc, out, _ = golden_check(d, golden, got)
+    if (rc == 0) != (want_rc == 0):
+        bad.append('goldcmp, %s: exit %d (want %s), output:\n%s' % (label, rc, want_rc, out))
+
 # a golden file that is not a plan's: any change fails, a cheaper plan too
 d = tempfile.mkdtemp(prefix='goldplan-')
 rc, out, _ = golden_check(d, write(d, 'lower_fake.out', BASE), BASE.replace('slw [6540]', 'slw [6289]'))

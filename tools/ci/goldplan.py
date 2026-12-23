@@ -42,6 +42,9 @@ INSNS_COVERED = re.compile(r'^(.*?): (\d+) of (\d+) instructions covered$')
 # rec differential tests: separate native and fallback counts (higher native, lower fallback = coverage gain)
 REC_NATIVE = re.compile(r'^instructions native (\d+)$')
 REC_FALLBACK = re.compile(r'^instructions fallback (\d+)$')
+# VU1 differential test: held register counts and synced bare calls move across host CPU models (e.g. znver4 vs znver5)
+REC_HELD = re.compile(r'^held: VI (\d+), VF and ACC (\d+); calls synced (\d+)$')
+REC_HELD_SYNC_SLACK = 8
 CLOCK_STOP = re.compile(r'isel: (.+?): the search ran past \d+ s on this machine')
 TIMEOUT = re.compile(r'timed out', re.I)
 TIMEOUT_LINE = re.compile(r'^\s+\d+\s+.*timed out.*:\s*(.+)$', re.I)
@@ -235,6 +238,31 @@ def classify(want, got):
             else:
                 r['equal' if rising_refuted else 'gained'].append(line)
         read |= {l for l in gone + new if rx.search(l)}
+
+    # VU1 held registers and synced bare calls: floor on VI and VF/ACC, small slack on extra syncs when more
+    # vectors stay live across host CPU models
+    ha, hb = counted(wl, REC_HELD, (1, 2, 3)), counted(gl, REC_HELD, (1, 2, 3))
+    for k in sorted(set(ha) & set(hb)):
+        (wa, _), (wb, lb) = ha[k], hb[k]
+        if wa == wb:
+            continue
+        vi_a, vec_a, sync_a = wa
+        vi_b, vec_b, sync_b = wb
+        if vi_b < vi_a:
+            r['lost'].append('held VI %d -> %d: %s' % (vi_a, vi_b, lb))
+        elif vi_b > vi_a:
+            r['gained'].append('held VI %d -> %d: %s' % (vi_a, vi_b, lb))
+        if vec_b < vec_a:
+            r['lost'].append('held VF and ACC %d -> %d: %s' % (vec_a, vec_b, lb))
+        elif vec_b > vec_a:
+            r['gained'].append('held VF and ACC %d -> %d: %s' % (vec_a, vec_b, lb))
+        if sync_b > sync_a + REC_HELD_SYNC_SLACK:
+            r['dearer'].append('calls synced %d -> %d: %s' % (sync_a, sync_b, lb))
+        elif sync_b < sync_a:
+            r['cheaper'].append('calls synced %d -> %d: %s' % (sync_a, sync_b, lb))
+        elif sync_b > sync_a:
+            r['equal'].append('calls synced %d -> %d (within +%d): %s' % (sync_a, sync_b, REC_HELD_SYNC_SLACK, lb))
+    read |= {l for l in gone + new if REC_HELD.search(l)}
 
     # priced records, by section and name, each variant against the one in its place
     wr, gr = records(wl), records(gl)
