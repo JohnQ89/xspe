@@ -39,7 +39,8 @@
 (defun frame ()
   (dotimes (l 263)
     (nds-gpu-line l)
-    (when (= l 192) (nds-gpu-vblank)))
+    (when (= l 192) (nds-gpu-vblank))
+    (when (= l 214) (nds-gpu-draw 0)))
   nil)
 
 (defun px (x y) (declare (type u32 x y)) (aref *nds-frame* (+ (* y 256) x)))
@@ -63,7 +64,7 @@
   (vtx -2048 -2048) (vtx 2048 -2048) (vtx 0 2048)
   (io #x4000540 0)                                       ; SWAP_BUFFERS
   (frame)
-  ;; the picture drawn at the vblank is the next frame's
+  ;; the picture drawn in the vblank is the next frame's
   (put-hex "first frame: A's centre green (3E00) " (px 128 100))
   (frame)
   (put-hex "second frame: the triangle red (3F) " (px 128 100))

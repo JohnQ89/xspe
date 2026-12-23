@@ -12,7 +12,7 @@
     #:gx-gap #:gx-gap-count #:+gap-command+ #:+gap-queue+ #:+gap-antialias+
     ;; the commands and the port (cmd.lisp)
     #:defgx #:gx-params #:gx-execute #:gx-command #:gx-fifo-write #:gx-io-read #:gx-io-write
-    #:gx-vblank #:gx-irq-level #:gx-fifo-level #:gx-wants-dma #:*gx-trace*
+    #:gx-vblank #:gx-draw-frame #:gx-irq-level #:gx-fifo-level #:gx-wants-dma #:*gx-trace*
     ;; the formats and texels (format.lisp)
     #:gx-texel #:+gx-format-base+
     ;; the rendering engine (render.lisp, raster.lisp)

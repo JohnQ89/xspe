@@ -131,11 +131,21 @@
                      (t nil))))))))
   nil)
 
+(declaim (type u8 *textures-changed*))
+(defparameter *textures-changed* 0)     ; 1: a bank became or was the 3D engine's since it last drew
+
+(defmacro bank-textures-p (bank v)
+  "bank A-G by VRAMCNT V the 3D engine's: its textures (A-D) or their palettes (E-G)"
+  `(and (< ,bank 7) (logbitp 7 ,v) (= (logand ,v (if (< ,bank 2) 3 7)) 3)))
+
 (defun vramcnt-write (bank v)
-  "VRAMCNT of BANK (0-8) written: the spaces again when it changed"
+  "VRAMCNT of BANK (0-8) written: the spaces again when it changed. No CPU reaches a bank while it is the 3D
+   engine's, so its textures change only where one is taken or given back"
   (declare (type u8 bank v))
-  (let ((nv (logand v #x9F)))
-    (unless (= (aref *vramcnt* bank) nv)
+  (let ((nv (logand v #x9F)) (old (aref *vramcnt* bank)))
+    (declare (type u8 nv old))
+    (unless (= old nv)
+      (when (or (bank-textures-p bank old) (bank-textures-p bank nv)) (setq *textures-changed* 1))
       (setf (aref *vramcnt* bank) nv)
       (vram-remap)))
   nil)

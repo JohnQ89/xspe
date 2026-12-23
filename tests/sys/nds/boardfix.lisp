@@ -16,7 +16,7 @@
     #:+vram-bgexta+ #:+vram-objexta+ #:+vram-bgextb+ #:+vram-objextb+
     #:nds-vram-read #:nds-vram-write #:nds-pal-read #:nds-oam-read #:board-irq-raise
     ;; the display (gpu.lisp)
-    #:nds-gpu-io-read #:nds-gpu-io-write #:nds-gpu-line #:nds-gpu-vblank #:nds-gx-fifo-wants-dma
+    #:nds-gpu-io-read #:nds-gpu-io-write #:nds-gpu-line #:nds-gpu-vblank #:nds-gpu-draw #:nds-gx-fifo-wants-dma
     #:nds-gpu-reset #:nds-gpu-show #:nds-frame-hash #:*nds-frame* #:*nds-gx* #:*nds-ea* #:*nds-eb*))
 
 (in-package :sys.nds)

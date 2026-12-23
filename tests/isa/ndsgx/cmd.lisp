@@ -112,6 +112,7 @@
     (cmd #x10 1)
     (show "after SWAP_BUFFERS: GXSTAT busy bit 27 (1), FIFO level (1)" (list (bit-at (rd #x600) 27) (bit-field (rd #x600) 16 9)))
     (gx-vblank g)
+    (gx-draw-frame g 0)
     (show "after the vblank: busy (0), level (0), mode (1), frames (1)"
           (list (bit-at (rd #x600) 27) (bit-field (rd #x600) 16 9) (gx-matrix-mode g) (gx-frames g)))
     (show "picture: inside (1F00003F), outside (1F3F0000), its first line y 48 (1F00003F), y 144 (1F3F0000)"
@@ -135,6 +136,7 @@
     (cmd #x22 (ash (ash 8 4) 16)) (vtx -4096 4096 0)
     (cmd #x50 0)
     (gx-vblank g)
+    (gx-draw-frame g 0)
     (show "a textured quad over the screen: x 10 white (1F3F3F3F), x 200 green (1F003F00)" (list (pix 10 100) (pix 200 100)))
     (show "polygons drawn (2), frames (2)" (list (gx-draws g) (gx-frames g)))
     ;; a palette texture: 16 colours, 8 x 8 at 800h, every texel index 1; PLTT_BASE 10h: the palette
@@ -152,7 +154,15 @@
     (cmd #x22 (ash (ash 8 4) 16)) (vtx -4096 4096 0)
     (cmd #x50 0)
     (gx-vblank g)
+    (gx-draw-frame g 0)
     (show "a 16-colour texture, PLTT_BASE 10h: its entry 1 red at byte 102h (1F00003F)" (pix 100 100))
+    ;; no swap: the entry made green shows once the machine says textures changed
+    (setf (aref *pal* #x102) #xE0 (aref *pal* #x103) #x03)
+    (gx-vblank g)
+    (gx-draw-frame g 0)
+    (show "the entry written, no swap, nothing said: still red (1F00003F)" (pix 100 100))
+    (gx-draw-frame g 1)
+    (show "the textures said changed: green (1F003F00)" (pix 100 100))
     ;; translucency: alpha 15 over the quad's white, blending on: (63*16 + 63*16)/32 = 3F red keeps 3F...
     (gx-io-write g 32 #x060 8)               ; blending on, textures off
     (cmd #x29 (logior #xC0 (ash 31 16) (ash 3 24)))
@@ -163,6 +173,7 @@
     (vtx -2048 -2048 -100) (vtx 2048 -2048 -100) (vtx 0 2048 -100)
     (cmd #x50 0)
     (gx-vblank g)
+    (gx-draw-frame g 0)
     ;; red 3F over white: r (3F*16 + 3F*16)/32 = 3F, g b (0 + 3F*16)/32 = 1F, alpha max(15, 31) = 31
     (show "translucent red over white (1F1F1F3F)" (pix 128 100))
     (show "the picture's hash" (gx-picture-hash g))

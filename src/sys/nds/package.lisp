@@ -23,7 +23,7 @@
     #:+vram-bga+ #:+vram-obja+ #:+vram-bgb+ #:+vram-objb+ #:+vram-lcdc+ #:+vram-tex+ #:+vram-texpal+
     #:+vram-bgexta+ #:+vram-objexta+ #:+vram-bgextb+ #:+vram-objextb+
     ;; the GPU's side (gpu.lisp)
-    #:nds-gpu-io-read #:nds-gpu-io-write #:nds-gpu-line #:nds-gpu-vblank #:nds-gx-fifo-wants-dma
+    #:nds-gpu-io-read #:nds-gpu-io-write #:nds-gpu-line #:nds-gpu-vblank #:nds-gpu-draw #:nds-gx-fifo-wants-dma
     ;; the card (card.lisp), the GBA slot's (gbaslot.lisp), the frame (gpu.lisp), the options main.lisp gives, the
     ;; memory the state hash reads
     #:nds-load-card #:nds-load-firmware #:nds-load-gba-card #:nds-frame-hash #:*opt-watch* #:*opt-save-size*

@@ -28,7 +28,7 @@ Package `ISA.NDSGX` (uses `CL` and `CORE`). Pair name: `ndsgx`.
 | `format.lisp` | the seven texture formats (`deftexfmt`, codes #x16000 and up where core has none) and `gx-texel` |
 | `raster.lisp` | the reference rasterizer: spans, perspective-correct interpolation, textures, the texture functions, depth, translucency by polygon ID, shadows, the rear plane, edge marking, fog |
 | `render.lisp` | each polygon said in the abstract state and drawn (`gx-render`); the picture's hash |
-| `cmd.lisp` | `defisa gx`, `defgx`, every command, `gx-execute`, `gx-params`; the FIFO and the ports; the registers (`gx-io-read`, `gx-io-write`); the swap and `gx-vblank` |
+| `cmd.lisp` | `defisa gx`, `defgx`, every command, `gx-execute`, `gx-params`; the FIFO and the ports; the registers (`gx-io-read`, `gx-io-write`); the swap, `gx-vblank` and `gx-draw-frame` |
 | `pixel.lisp` | `defisa px`, `defpx`: the rules of a pixel as instructions, and the program a polygon's registers give |
 | `pass.lisp` | `defisa pass`, `defpass`: the passes over the whole picture as instructions: the rear plane, edge marking, fog |
 
@@ -39,7 +39,8 @@ Package `ISA.NDSGX` (uses `CL` and `CORE`). Pair name: `ndsgx`.
 (gx-io-read g width addr)              ; addr: offset from 4000000h (060h, 320h-6A3h)
 (gx-io-write g width addr value)
 (setf (gx-powcnt g) v)                 ; POWCNT1: bit 2 rendering, bit 3 geometry
-(gx-vblank g)                          ; line 192: the swap, the picture drawn again when it changed
+(gx-vblank g)                          ; line 192: the swap, the rendering registers taken
+(gx-draw-frame g textures)             ; line 214: the picture drawn again when it changed; textures 1: they may have
 (gx-irq-level g)                       ; 1 while GXSTAT's FIFO interrupt condition holds (IRQ 21)
 (gx-wants-dma g)                       ; 1 while a geometry FIFO DMA is to send
 (gx-line-rgba g x y)                   ; the picture's pixel: R G B 6 bits, alpha 5 (byte 3)

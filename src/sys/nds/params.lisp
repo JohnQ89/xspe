@@ -29,6 +29,7 @@
 (defconstant +hblank-cycle+ (+ (* 256 6) 48))
 (defconstant +frame-lines+ 263)
 (defconstant +screen-lines+ 192)
+(defconstant +draw-line+ 214)           ; the 3D engine starts on the next frame ([GBATEK] "RDLINES_COUNT")
 (defconstant +frame-cycles+ (* +line-cycles+ +frame-lines+))
 
 ;;; ---- the memories at their addresses -------------------------------------------------------------

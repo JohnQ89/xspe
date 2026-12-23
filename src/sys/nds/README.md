@@ -33,7 +33,7 @@ A save state of an `lle` run holds the guest's memory, the user's BIOSes and fir
 | | `save.lisp` | the card's save memory: its file (`--saves`), and its chip on AUXSPI ([MELONDS]'s: EEPROMs and flash, their pages, the EEPROMs' block protection; which one by `--save-size`, the game's own request block, or the file's size; a guess writes no file); in `lle` the file of the firmware's settings |
 | | `gbaslot.lisp` | the GBA cartridge of `--gba-card` in the second slot ([MELONDS]'s): its ROM, its SRAM or flash by the image's tag, its save file |
 | | `spu.lisp` | the sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, square, noise), the mixer at 32728.5 Hz, out to the host at 48 kHz (`host-audio-block`); the two capture units, the mixer's sides to memory |
-| | `lcd.lisp` | 2130 cycles a line, 263 lines: DISPSTAT, VCOUNT, their interrupts, the DMA starts, `nds-gpu-line`, `nds-gpu-vblank` |
+| | `lcd.lisp` | 2130 cycles a line, 263 lines: DISPSTAT, VCOUNT, their interrupts, the DMA starts, `nds-gpu-line`, `nds-gpu-vblank`, `nds-gpu-draw` |
 | | `io.lisp` | the registers: keys, the divider, the square root, the IPC sync and FIFO, VRAMCNT, WRAMCNT, POSTFLG, EXMEMCNT; the GPU's ranges go to `nds-gpu-io-read`, `-write`; no$gba's debug port, a line for each CPU |
 | | `ipc.lisp` | the IPC port's two sides for an ARM7 that runs its program ([MELONDS]'s): the sync registers, two FIFOs of 16 words, their interrupts and the error bit |
 | | `dma7.lisp` | the ARM7's four DMA channels, DMA 4-7 ([MELONDS]'s): at once, at the vertical blank and from the card, on the ARM7's bus |

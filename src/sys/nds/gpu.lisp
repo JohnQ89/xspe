@@ -12,6 +12,8 @@
 ;;;;                                       DISPSTAT and VCOUNT (4000004h-4000007h) stay the board's.
 ;;;;   (nds-gpu-line line)                 at the start of each line's HBlank, line 0-262
 ;;;;   (nds-gpu-vblank)                    at line 192, after nds-gpu-line 192
+;;;;   (nds-gpu-draw textures)             at line 214; TEXTURES 1 when the 3D engine's
+;;;;                                       textures or their palettes may have changed
 ;;;;   (nds-gx-fifo-wants-dma)             0 or 1: DMA start mode "geometry FIFO" may send
 ;;;;
 ;;;; and the display calls the board's NDS-VRAM-READ, NDS-VRAM-WRITE,
@@ -24,8 +26,8 @@
 ;;;; puts engine A on the upper screen ([GBATEK] "DS Power Control"
 ;;;; *(unverified)*, as [SCARLETNX-NDSGPU]'s compose.comp). Each line is made
 ;;;; at its HBlank with the registers as they are then. At the vblank the 3D
-;;;; engine swaps and draws its picture, which the next frame's lines show,
-;;;; and the frame goes to NDS-GPU-SHOW, which the binary defines again over
+;;;; engine swaps and takes its registers, at line 214 it draws its picture,
+;;;; which the next frame's lines show, and at the vblank the frame goes to NDS-GPU-SHOW, which the binary defines again over
 ;;;; the presenter (gpushow.lisp).
 
 (in-package :sys.nds)
@@ -150,12 +152,18 @@
   nil)
 
 (defun nds-gpu-vblank ()
-  "line 192: the capture done; the 3D engine's swap and picture; the frame shown"
+  "line 192: the capture done; the 3D engine's swap and registers; the frame shown"
   (isa.nds2d:e2d-vblank *nds-ea*)
   (isa.ndsgx:gx-vblank *nds-gx*)
   (gx-irq-check)
   (setq *gpu-frames* (+ *gpu-frames* 1))
   (nds-gpu-show)
+  nil)
+
+(defun nds-gpu-draw (textures)
+  "line 214: the 3D engine's picture for the next frame; TEXTURES 1: its textures may have changed"
+  (declare (type u8 textures))
+  (isa.ndsgx:gx-draw-frame *nds-gx* textures)
   nil)
 
 ;; the frame's hash (lib/picture.lisp): both screens, 256 x 384, 6 bits a channel
