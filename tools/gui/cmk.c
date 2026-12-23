@@ -3696,8 +3696,9 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			const char *path = getenv("PATH");
 			Strs p = {0};
 			if (path) {
+				const char *list = GUI_PATH_DOS ? ";" : ":";
 				char *pp = xstrdup(path);
-				for (char *s = strtok(pp, ":"); s; s = strtok(NULL, ":"))
+				for (char *s = strtok(pp, list); s; s = strtok(NULL, list))
 					strs_push(&p, s);
 				free(pp);
 			}
@@ -3734,7 +3735,7 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			if (path_is_abs(names.v[i]) && access(names.v[i], X_OK) == 0)
 				found = xstrdup(names.v[i]);
 			else
-				found = search_dirs(&dirs, names.v[i], "");
+				found = search_dirs(&dirs, names.v[i], GUI_PATH_DOS ? ".exe|" : "");
 		} else if (kind == 1) {
 			found = search_dirs(&dirs, names.v[i], "");
 			if (found) {

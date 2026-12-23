@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    front.c: what xmb and the tools (cli.c) share (front.h), so that neither keeps its own copy. */
 #include "port.h"
+#include "prog.h"
 #include "front.h"
 #include "mopts.h"
 #include "build.h"
@@ -190,29 +191,18 @@ void self_path(const char *argv0, char *out, size_t size)
 		out[n] = 0;
 		return;
 	}
+#elif defined(_WIN32)
+	if (win_self(out, size))
+		return;
 #elif defined(__APPLE__)
 	char tmp[PATH_MAX];
 	uint32_t n = (uint32_t)sizeof tmp;
 	if (_NSGetExecutablePath(tmp, &n) == 0 && realpath(tmp, out))
 		return;
 #endif
-	if (strchr(argv0, '/')) {
-		if (!realpath(argv0, out))
-			snprintf(out, size, "%s", argv0);
-		return;
-	}
-	const char *path = getenv("PATH");
-	char *p = xstrdup(path ? path : "/usr/bin:/bin");
-	for (char *d = strtok(p, ":"); d; d = strtok(NULL, ":")) {
-		char t[PATH_MAX];
-		snprintf(t, sizeof t, "%s/%s", d, argv0);
-		if (!access(t, X_OK) && realpath(t, out)) {
-			free(p);
-			return;
-		}
-	}
-	free(p);
-	snprintf(out, size, "%s", argv0);
+	char t[PATH_MAX];
+	if (!prog_find(argv0, getenv("PATH"), GUI_PATH_DOS, prog_runs, t, sizeof t) || !realpath(t, out))
+		snprintf(out, size, "%s", argv0);
 }
 
 int is_tree(const char *dir)

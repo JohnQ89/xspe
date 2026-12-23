@@ -15,6 +15,8 @@
 
 /* the path's absolute form, with / between its names; NULL when it does not exist */
 char *realpath(const char *path, char *resolved);
+/* this program's file, as realpath gives a path -> 0 when Windows does not say it */
+int win_self(char *out, size_t size);
 int setenv(const char *name, const char *value, int overwrite);
 int unsetenv(const char *name);
 char *strndup(const char *s, size_t n);

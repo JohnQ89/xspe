@@ -1157,16 +1157,9 @@ The source
 $src_note
 EOR
 
+# the archive is all of the stage: what a step above put there needs no second list here
 cd "$stage"
-if [ "$bundle_src" = 1 ]; then
-	items="$xcc_name $item src LICENSE README"
-else
-	items="$xcc_name $item LICENSE README"
-fi
-[ -f cbcaot ] && items="$items cbcaot cbcaot_exe libc"
-[ -f cbcaot_a64 ] && items="$items cbcaot_a64 cbcaot_exe_a64 libc"
-[ -f libcbcaot_lib_a64.so ] && items="$items libcbcaot_lib_a64.so"
-[ -f libcbcaot_lib.dylib ] && items="$items libcbcaot_lib.dylib"
+items=$(ls)
 name=xspe-$short-$target
 case $os in
 android | ios | windows | dos)

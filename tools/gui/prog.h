@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   prog.h: a program looked for by its name, on the folders of a PATH or beside another program (build.c, front.c).
+   DOS is port.h's: on Windows and MS-DOS ';' stands between the folders of a PATH, a program's file may be NAME.exe,
+   and what is found has '/' between its names, as the CMake files need it. RUNS says if a path is a program's:
+   prog_runs on this system, a table in tests/pathtest.c. */
+#ifndef GUI_PROG_H
+#define GUI_PROG_H
+#include "port.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef int ProgRuns(const char *path);
+
+static inline int prog_runs(const char *path) { return access(path, X_OK) == 0; }
+
+/* NAME in the folder of DIR's first N letters (none: NAME is a path) -> 1 and its path in OUT, else 0 */
+static inline int prog_at(const char *dir, size_t n, const char *name, int dos, ProgRuns *runs, char *out, size_t size)
+{
+	for (int bare = !dos; bare < 2; bare++) {
+		int k = snprintf(out, size, "%.*s%s%s%s", (int)n, dir, n && !path_sep(dir[n - 1], dos) ? "/" : "", name,
+				 bare ? "" : ".exe");
+		if (k < 0 || (size_t)k >= size)
+			continue;
+		for (char *p = out; dos && *p; p++)
+			if (*p == '\\')
+				*p = '/';
+		if (runs(out))
+			return 1;
+	}
+	out[0] = 0;
+	return 0;
+}
+
+/* NAME in the folders of LIST, a PATH; a NAME with a folder is looked for there alone */
+static inline int prog_find(const char *name, const char *list, int dos, ProgRuns *runs, char *out, size_t size)
+{
+	size_t parent, last;
+	path_split(name, dos, &parent, &last);
+	if (parent)
+		return prog_at("", 0, name, dos, runs, out, size);
+	for (const char *p = list; p && *p;) {
+		size_t n = strcspn(p, dos ? ";" : ":");
+		if (n && prog_at(p, n, name, dos, runs, out, size))
+			return 1;
+		p += n + (p[n] != 0);
+	}
+	out[0] = 0;
+	return 0;
+}
+
+/* xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder, tools/dist/dist.sh), else in LIST */
+static inline int prog_xcc(const char *self, const char *list, int dos, ProgRuns *runs, char *out, size_t size)
+{
+	size_t parent, last;
+	path_split(self, dos, &parent, &last);
+	return (parent && (prog_at(self, parent, "xcc", dos, runs, out, size) ||
+			   prog_at(self, parent, "libxcc.so", 0, runs, out, size))) ||
+	       prog_find("xcc", list, dos, runs, out, size);
+}
+#endif

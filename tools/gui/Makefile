@@ -108,7 +108,7 @@ uihost.o: uihost.c ui/xmbhost.h
 wavetest: tests/wavetest.c wave.o wave.h
 	$(CC) $(CFLAGS) -o wavetest tests/wavetest.c wave.o -lm
 
-pathtest: tests/pathtest.c port.h
+pathtest: tests/pathtest.c port.h prog.h
 	$(CC) $(CFLAGS) -o pathtest tests/pathtest.c
 
 uitest: tests/uitest.c ui.o uihost.o

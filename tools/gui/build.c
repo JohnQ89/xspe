@@ -18,6 +18,7 @@
 #include "cmk.h"
 #include "mach.h"
 #include "proc.h"
+#include "prog.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -898,22 +899,8 @@ static int run_graph(Graph *g, Node *root, int jobs)
 
 static char *which(const char *name)
 {
-	if (strchr(name, '/'))
-		return access(name, X_OK) == 0 ? xstrdup(name) : NULL;
-	const char *path = getenv("PATH");
-	if (!path)
-		return NULL;
-	char *pp = xstrdup(path);
-	char *found = NULL;
-	for (char *s = strtok(pp, ":"); s && !found; s = strtok(NULL, ":")) {
-		char *f = cat(s, "/", name);
-		if (access(f, X_OK) == 0)
-			found = f;
-		else
-			free(f);
-	}
-	free(pp);
-	return found;
+	char out[PATH_MAX];
+	return prog_find(name, getenv("PATH"), GUI_PATH_DOS, prog_runs, out, sizeof out) ? xstrdup(out) : NULL;
 }
 
 /* CMAKE_C_COMPILER_ID and CMAKE_C_COMPILER_VERSION from the compiler's own words */
@@ -1041,27 +1028,10 @@ static int cc_works(const char *cc, const char *out)
 	return rc;
 }
 
-/* the bundled xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder,
-   tools/dist/dist.sh), else xcc on the PATH */
 static char *find_xcc(const char *self)
 {
-	char *cc = NULL;
-	char *dir = xstrdup(self), *slash = strrchr(dir, '/');
-	if (slash) {
-		*slash = 0;
-		char *x = cat(dir, "/", "xcc");
-		cc = which(x);
-		free(x);
-		if (!cc) {
-			x = cat(dir, "/", "libxcc.so");
-			cc = which(x);
-			free(x);
-		}
-	}
-	free(dir);
-	if (!cc)
-		cc = which("xcc");
-	return cc;
+	char out[PATH_MAX];
+	return prog_xcc(self, getenv("PATH"), GUI_PATH_DOS, prog_runs, out, sizeof out) ? xstrdup(out) : NULL;
 }
 
 static Cmk *configure(const BuildOpts *o, char **ccp)

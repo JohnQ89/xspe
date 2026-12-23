@@ -34,6 +34,16 @@ char *realpath(const char *path, char *resolved)
 	return resolved;
 }
 
+int win_self(char *out, size_t size)
+{
+	char t[PATH_MAX], r[PATH_MAX];
+	DWORD n = GetModuleFileNameA(NULL, t, sizeof t);
+	if (!n || n >= sizeof t || !realpath(t, r) || strlen(r) >= size)
+		return 0;
+	strcpy(out, r);
+	return 1;
+}
+
 int setenv(const char *name, const char *value, int overwrite)
 {
 	if (!overwrite && getenv(name))
