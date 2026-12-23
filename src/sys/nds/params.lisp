@@ -67,6 +67,23 @@
 (defconstant +gbasave-store+ #x42000000)    ; its save memory, at most 128 KiB, then what its file has past it
 (defconstant +gbasave-max+ #x100000)        ; the longest such file, 1 MiB
 
+;; what the board keeps for itself above the DS's address space; the 512 MiB card image and the
+;; GBA slot's 32 MiB ROM + 1 MiB save need the whole 4 GiB guest memory (a 1 GiB window puts
+;; staging at 20000000h)
+(own-memory (+itcm-store+ +itcm-size+)
+            (+dtcm-store+ +dtcm-size+)
+            (+arm7-wram-store+ #x10000)
+            (+vram-store+ +vram-size+)
+            (+flash-store+ +flash-size+)
+            (+save-store+ +save-max+)
+            (+debug-store+ #x2000)
+            (+bios9-store+ #x1000)
+            (+bios7-store+ #x4000)
+            (+bands-store+ (+ +vram-size+ +pal-size+ +pal-size+))
+            (+card-base+ +card-max+)
+            (+gbacard-base+ +gbacard-max+)
+            (+gbasave-store+ +gbasave-max+))
+
 ;;; ---- an access of a width known at run time (8, 16 or 32 bits), little-endian ---------------------
 
 ;; where main memory's bus address A (02000000h-02FFFFFFh, 4 MiB mirrored) is in guest memory

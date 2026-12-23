@@ -1,0 +1,2 @@
+ctil: <src>/src/lib/util.lisp:<line>: the machine's own 536870912 bytes at 20000000h (+CARD-BASE+) are staging's too, which has 536870912 bytes at 20000000h in this build: (ERROR "the machine's own ~D bytes at ~8,'0Xh (~S) ~A" LIB::SIZE LIB::BASE (FIRST LIB::A) (IF (EQ LIB::FAULT :STAGING) (FORMAT NIL "are staging's too, which has ~D bytes at ~8,'0Xh in this build" LIB::N LIB::STAGE) (FORMAT NIL "reach past this build's ~D bytes of guest memory" MEM)))
+[exit 1]

@@ -41,6 +41,8 @@
 
 (defconstant +default-stack+ #x10FF0000)
 (defconstant +inflate-scratch+ #x52000000)
+(defconstant +inflate-scratch-size+ #x02000000)
+(own-memory (+inflate-scratch+ +inflate-scratch-size+))
 (defconstant +max-sections+ 64)
 
 (declaim (type u32 *wiiu-entry* *wiiu-image-kind* *wiiu-imports-bound* *inflate-cursor*)
@@ -262,7 +264,7 @@
 (defun wiiu-load-file (path-arg)
   "Read RPX/RPL or ELF32 file from CLI arg PATH-ARG into staging memory and load it."
   (declare (type u32 path-arg))
-  (arg-file-load (size path-arg +stage-base+ 52 #x02000000) "wiiu" "the executable"
+  (arg-file-load (size path-arg +stage-base+ 52 +stage-size+) "wiiu" "the executable"
     (wiiu-load-bytes +stage-base+ size)))
 
 (defun init-espresso-core (cpu pir)

@@ -17,7 +17,9 @@
 (defconstant +thunk-base+ #x0F000000)   ; 64 KiB Symbian HLE thunk area
 (defconstant +code-base+  #x10000000)   ; 16 MiB E32 code / XIP ROM window
 (defconstant +code-size+  #x01000000)
-(defconstant +stage-base+ #x20000000)   ; Loader staging buffer
+(defconstant +stage-base+ #x11000000)   ; 16 MiB loader staging buffer, behind code
+(defconstant +stage-size+ #x01000000)
+(own-memory (+stage-base+ +stage-size+))
 
 (declaim (type arm *cpu*)
          (type u8 *ngage-stop* *frame-done*)

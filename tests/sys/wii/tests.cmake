@@ -15,6 +15,8 @@ if(XSPE_MACHINE STREQUAL "wii")
     xspe_eval_test(wii_dsp_lle ${wii_lisp} ${wii_t}/../gc/dsp_lle.lisp)
     xspe_eval_test(wii_dsp_accel ${wii_lisp} ${wii_t}/../gc/dsp_accel.lisp)
     xspe_eval_test(wii_aram_dma ${wii_lisp} ${wii_t}/../gc/aram_dma.lisp)
+    xspe_eval_test(wii_ownmem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
+        ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII} ${wii_t}/../gc/ownmem.lisp)
     xspe_eval_test(wii_si_exi ${wii_lisp} ${wii_t}/si_exi.lisp)
     xspe_eval_test(wii_si_poll ${wii_lisp} ${wii_t}/../gc/si_poll.lisp)
     xspe_eval_test(wii_pi_fifo ${wii_lisp} ${wii_t}/../gc/pi_fifo.lisp)

@@ -1,0 +1,3 @@
+window: stage=20000000 size=20000000 ng-stage=11000000 ng-size=01000000
+load: rc=0 entry=10000000 w0=E3A0002A w1=EF000000 stage=CAFEBABE
+[exit 0]

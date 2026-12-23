@@ -26,10 +26,16 @@
 (defconstant +mem2-base+ #x10000000)
 (defconstant +mem2-size+ #x40000000)
 (defconstant +stage-base+ #x50000000)
+(defconstant +stage-size+ #x02000000)
 (defconstant +lc-base+ #xE0000000)
 (defconstant +lc-size+ #x00004000)
 (defconstant +mem1-base+ #xF4000000)
 (defconstant +mem1-size+ #x02000000)
+
+;; MEM2 spans 10000000h-4FFFFFFFh, MEM1 lies at F4000000h and the locked cache at E0000000h, so
+;; the Wii U needs the whole 4 GiB guest memory; loader staging is checked here (inflate scratch
+;; in loader.lisp)
+(own-memory (+stage-base+ +stage-size+))
 
 (declaim (type u64 *wiiu-unmapped*))
 (defparameter *wiiu-unmapped* 0)

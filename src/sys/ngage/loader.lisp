@@ -124,5 +124,5 @@
 
 (defun ngage-load-file (path-arg)
   (declare (type u32 path-arg))
-  (arg-file-load (size path-arg +stage-base+ 4 #x01000000) "ngage" "the application"
+  (arg-file-load (size path-arg +stage-base+ 4 +stage-size+) "ngage" "the application"
     (ngage-load-bytes +stage-base+ size)))
