@@ -187,7 +187,7 @@ if(NOT XSPE_MACHINE_INTERP)
     add_test(NAME ctr_svc_info_interp COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --interp
         --frames 30 ${ctr_out}/svcinfo.3dsx)
     set_tests_properties(ctr_svc_info_interp PROPERTIES FIXTURES_REQUIRED ctr_prog
-        PASS_REGULAR_EXPRESSION "^run: machine ctr, mode [a-z]+; cpu interpreted [(]--interp[)];.*ctr: debug: svcinfo: ${ctr_svcinfo_re}[^\n]*\nctr: the program exited\n.*unknown SVCs 0\n.*run: instructions in blocks 0, native 0\n")
+        PASS_REGULAR_EXPRESSION "^run: machine ctr, mode [a-z]+(, plans of the set [^,;]+)?[;] cpu interpreted [(]--interp[)][;].*ctr: debug: svcinfo: ${ctr_svcinfo_re}[^\n]*\nctr: the program exited\n.*unknown SVCs 0\n.*run: instructions in blocks 0, native 0\n")
 endif()
 # soc:U from its IPC (src/sys/ctr/service/soc.lisp, on src/lib/loopnet.lisp): socket.s gets it from srv:, sends a
 # datagram each way and a stream's bytes on 127.0.0.1, waits in a receive until a second thread sends and in a poll

@@ -124,7 +124,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         add_test(NAME kit_nx_heap COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
             --insns 3M --fs-root ${hz_out}/kitfs_heap ${hz_out}/heap.nro)
         set_tests_properties(kit_nx_heap PROPERTIES FIXTURES_REQUIRED horizon_fix TIMEOUT 300 PASS_REGULAR_EXPRESSION
-            "\nnx: the heap the program set: 64 MiB of the 3285 MiB it was told; [0-9]+ MiB( [0-9]+ KiB)? of that total left for its physical memory\nrun: instructions [0-9]+, frames 0\n")
+            "\nnx: the heap the program set: 64 MiB of the 3285 MiB it was told[;] [0-9]+ MiB( [0-9]+ KiB)? of that total left for its physical memory\nrun: instructions [0-9]+, frames 0\n")
     endif()
     # the step that boots the kernel mounts the game folder's RomFS and empties
     # the temporary storage (kitgame.cmake)

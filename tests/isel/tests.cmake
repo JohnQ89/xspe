@@ -718,7 +718,7 @@ set_tests_properties(isel_stoke_elastic PROPERTIES
 add_test(NAME isel_egwidth COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_egwidth.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_ISEL_CORE}
     ${CMAKE_CURRENT_LIST_DIR}/egwidth.lisp)
 set_tests_properties(isel_egwidth PROPERTIES
-    PASS_REGULAR_EXPRESSION "e-graph: class [0-9]+ got a width bound of 1099511627784 bits; the store keeps 0 to 2\\^31 - 2")
+    PASS_REGULAR_EXPRESSION "e-graph: class [0-9]+ got a width bound of 1099511627784 bits[;] the store keeps 0 to 2\\^31 - 2")
 add_test(NAME isel_egfull COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_egfull.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_ISEL_CORE}
     ${CMAKE_CURRENT_LIST_DIR}/egfull.lisp)
 set_tests_properties(isel_egfull PROPERTIES

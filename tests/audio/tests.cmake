@@ -145,7 +145,7 @@ if(XSPE_WINEGCC AND NOT WIN32)
         add_test(NAME audio_asio_refuse COMMAND ${CMAKE_COMMAND} -E env ${asio_env}
             ${XSPE_WINE} ${asio_bin}/asio.exe refuse "no such driver")
         set_tests_properties(audio_asio_refuse PROPERTIES
-            PASS_REGULAR_EXPRESSION "refused: no ASIO driver named \"no such driver\"; there are: .*\"xspe stub Int16LSB\"")
+            PASS_REGULAR_EXPRESSION "refused: no ASIO driver named \"no such driver\"[;] there are: .*\"xspe stub Int16LSB\"")
         set(asio_play ${asio_bin}/asio.exe play)
         foreach(c "Int16LSB" "Int24LSB" "Int32LSB" "Float32LSB" "Int32LSB24" "Float64LSB"
                   "Int32LSB;mono;ASIOSTUB_CHANNELS=1" "Int32LSB;noready;ASIOSTUB_READY=0"

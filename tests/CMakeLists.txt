@@ -440,12 +440,12 @@ xspe_eval_test(core_order ${XSPE_CORE} ${xspe_tests}/core/orderbuild.lisp ${XSPE
 add_test(NAME core_sigisa_err
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_sigisa_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/sigerr.lisp)
 set_tests_properties(core_sigisa_err PROPERTIES WILL_FAIL FALSE
-    PASS_REGULAR_EXPRESSION "ld's field rt is 5 bits; 32 is no value of it \\(an integer from -16 to 31, _ or %NAME\\)")
+    PASS_REGULAR_EXPRESSION "ld's field rt is 5 bits[;] 32 is no value of it \\(an integer from -16 to 31, _ or %NAME\\)")
 # DEFSIGMATCH-ISA refuses an option it does not have, naming it and its options (the :decoder one: core_sigdecode)
 add_test(NAME core_sigdecode_err
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_sigdecode_err.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/sigdecerr.lisp)
 set_tests_properties(core_sigdecode_err PROPERTIES WILL_FAIL FALSE
-    PASS_REGULAR_EXPRESSION "defsigmatch-isa: no option :decode; the options: :decoder")
+    PASS_REGULAR_EXPRESSION "defsigmatch-isa: no option :decode[;] the options: :decoder")
 xspe_eval_test(core_hookclob ${XSPE_CORE} ${xspe_tests}/core/hookclob.lisp)
 add_test(NAME core_hookclob_none
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/core_hookclob_none.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${xspe_tests}/core/hookclob_none.lisp)
@@ -1002,6 +1002,9 @@ add_test(NAME cmake_input_hosts COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE
 # the OLD behaviour of each policy (tests/cmake/script_policy.cmake)
 add_test(NAME cmake_script_policy COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/script_policy.cmake)
+# CTest splits PASS/FAIL/SKIP_REGULAR_EXPRESSION at bare ';' outside [...] (#4252)
+add_test(NAME cmake_regex_semicolon COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/regex_semicolon.cmake)
 set(xspe_test_areas)
 foreach(isa ${XSPE_ISAS})
     list(APPEND xspe_test_areas isa/${isa})
@@ -2173,9 +2176,9 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_NET_HOST_ON)
     add_test(NAME net_refuse COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --no-gpu --deterministic --net host image)
     add_test(NAME net_refuse_lan COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --no-gpu --deterministic --net lan image)
     set_tests_properties(net_refuse PROPERTIES PASS_REGULAR_EXPRESSION
-        "^kit: --net host with --deterministic: the host's network is not deterministic [(]loop or off is[)]; kit --help lists the options\n$")
+        "^kit: --net host with --deterministic: the host's network is not deterministic [(]loop or off is[)][;] kit --help lists the options\n$")
     set_tests_properties(net_refuse_lan PROPERTIES PASS_REGULAR_EXPRESSION
-        "^kit: --net lan with --deterministic: the host's network is not deterministic [(]loop or off is[)]; kit --help lists the options\n$")
+        "^kit: --net lan with --deterministic: the host's network is not deterministic [(]loop or off is[)][;] kit --help lists the options\n$")
 endif()
 
 # a big-endian run (<name>_be) needs what its test needs and passes as it does: properties set after the test was added

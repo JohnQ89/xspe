@@ -85,7 +85,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
         add_test(NAME vita_interp COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --interp
             --insns 1M --peek 0x71001000 ${vt_out}/app/TEST00001)
         set_tests_properties(vita_interp PROPERTIES FIXTURES_REQUIRED vita_fix
-            PASS_REGULAR_EXPRESSION "^run: machine vita, mode [a-z]+; cpu interpreted [(]--interp[)];.*the program exited \\(00011240\\).*run: blocks 0, entered 0, native 0, interpreted 0\nrun: instructions in blocks 0, native 0\n.*peek 71001000 00001234\npeek 71001004 00000007\npeek 71001008 71000005")
+            PASS_REGULAR_EXPRESSION "^run: machine vita, mode [a-z]+(, plans of the set [^,;]+)?[;] cpu interpreted [(]--interp[)][;].*the program exited \\(00011240\\).*run: blocks 0, entered 0, native 0, interpreted 0\nrun: instructions in blocks 0, native 0\n.*peek 71001000 00001234\npeek 71001004 00000007\npeek 71001008 71000005")
     endif()
     # vita_vpk: vita_load's game as a VPK (mkfix.cmake: stored members, a folder, a deflated param.sfo), installed
     # into its memory card's ux0:app/TEST00004 (emptied by vita_fixtures), then run as vita_load is; vita_vpk_again:
