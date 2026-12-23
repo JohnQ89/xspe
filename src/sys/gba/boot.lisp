@@ -54,3 +54,7 @@
   (when (= *opt-saves* 1) (saves-open))
   (bios-reset)
   nil)
+
+(defun board-loaded ()
+  "a state was loaded: nothing here is beside it"
+  nil)

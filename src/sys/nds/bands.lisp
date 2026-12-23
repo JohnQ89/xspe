@@ -16,13 +16,17 @@
 ;;;;               A mark on any other page waits, and is copied with the
 ;;;;               next band's or at the next frame's first line
 ;;;;   a draw      lines of a band whose registers choose the same code
-;;;;               (ROW-KEY): what one pipeline could draw at once
+;;;;               (ROW-KEY), and of which none reads what an earlier one
+;;;;               of them captured: what one pipeline could draw at once
 ;;;;
 ;;;; The second drawing is the engines' own code (E2D-LINE) on engines of its
 ;;;; own: for its time the spaces' pages point into the copy, and the
 ;;;; palettes and OAM hold the copy's bytes. The display capture writes into
 ;;;; the copy then, as a GPU's would stay on the card; the 3D picture and the
 ;;;; main memory display are taken as they are.
+;;;;
+;;;; A state saved with the check on holds the copy's pages, which are guest
+;;;; memory that nothing of the machine reads; its variables are the same.
 
 (in-package :sys.nds)
 
@@ -38,8 +42,8 @@
          (type (simple-array u32 (98304)) *bands-frame*) (type (simple-array u8 (192)) *row-top*)
          (type isa.nds2d:e2d *bands-ea* *bands-eb*) (type u32 *bands-start* *bands-in-frame* *draws-in-frame*)
          (type u8 *bands-ready*) (type (simple-array u64 (6)) *bands-hist* *draws-hist*)
-         (type u64 *bands-frames* *bands-last* *bands-bad-frames* *bands-bad-pixels* *bands-total* *draws-total*
-               *bands-pages* *bands-by-pal* *bands-by-oam* *bands-by-vram* *bands-by-map*))
+         (type u64 *bands-frames* *bands-bad-frames* *bands-bad-pixels* *bands-total* *draws-total*
+               *bands-pages* *bands-by-capture* *lines-captured* *bands-by-pal* *bands-by-oam* *bands-by-vram* *bands-by-map*))
 (defparameter *row-regs* (make-array 43008 :element-type 'u8 :initial-element 0))      ; line, engine, register
 (defparameter *row-points* (make-array 3072 :element-type '(signed-byte 32) :initial-element 0))    ; line, engine, 8 points
 (defparameter *row-on* (make-array 384 :element-type 'u8 :initial-element 0))
@@ -54,7 +58,6 @@
 (defparameter *bands-ready* 0)           ; 1 from a frame's line 0 to its vertical blank
 (defparameter *bands-in-frame* 0)
 (defparameter *draws-in-frame* 0)
-(defparameter *bands-last* #xFFFFFFFFFFFFFFFF)   ; the last frame drawn: after a gap (a state loaded) all is copied
 ;; frames by their count: 1, 2, 3-4, 5-16, 17-64, more
 (defparameter *bands-hist* (make-array 6 :element-type 'u64 :initial-element 0))
 (defparameter *draws-hist* (make-array 6 :element-type 'u64 :initial-element 0))
@@ -68,13 +71,19 @@
 (defparameter *bands-by-oam* 0)
 (defparameter *bands-by-vram* 0)
 (defparameter *bands-by-map* 0)
+(defparameter *bands-by-capture* 0)      ; the draws that begin where a line reads what the draw before it captured
+(defparameter *lines-captured* 0)
+(declaim (type (simple-array u32 (2048)) *captured-by*) (type u32 *draw-number*))
+(defparameter *captured-by* (make-array 2048 :element-type 'u32 :initial-element 0))   ; by 256 bytes of banks A-D
+(defparameter *draw-number* 0)
 
-;; the check's, not the machine's: a state is the same with it and without it
+;; the check's, not the machine's
 (define-run-variables *opt-bands* *row-regs* *row-points* *row-on* *row-capturing* *row-top* *bands-page*
                       *bands-page-kept* *bands-frame* *bands-ea* *bands-eb* *bands-start* *bands-ready*
-                      *bands-in-frame* *draws-in-frame* *bands-last* *bands-hist* *draws-hist* *bands-frames*
+                      *bands-in-frame* *draws-in-frame* *bands-hist* *draws-hist* *bands-frames*
                       *bands-bad-frames* *bands-bad-pixels* *bands-total* *draws-total* *bands-pages* *bands-by-pal*
-                      *bands-by-oam* *bands-by-vram* *bands-by-map* *picture-changed*)
+                      *bands-by-oam* *bands-by-vram* *bands-by-map* *bands-by-capture* *lines-captured* *captured-by*
+                      *draw-number* *picture-changed*)
 
 ;;; ---- the copy ----
 
@@ -176,6 +185,42 @@
 
 ;;; ---- draws ----
 
+;;; A capture writes while the screen is drawn, and a pipeline that draws many lines reads what was there before
+;;; them. Two things read the bank that a capture may write (it is in the LCDC space, so no background and no object
+;;; is there): display mode 2, and the capture's source B. What a line reads and writes is counted in blocks of 256
+;;; bytes, which every offset and width is a multiple of. A line's own capture is no matter: it reads first (cap.lisp).
+
+(defmacro capture-lines (cap) `(case (bit-field ,cap 20 2) (1 64) (3 192) (t 128)))
+(defmacro capture-blocks (cap) "a line's" `(if (= (bit-field ,cap 20 2) 0) 1 2))
+(defun captured-by-draw-p (bank at n)
+  "did the draw *DRAW-NUMBER* capture one of the N blocks from AT on, in the bank whose first block is BANK?"
+  (declare (type u32 bank at n))
+  (dotimes (i n nil)
+    (when (= (aref *captured-by* (+ bank (logand (+ at i) 511))) *draw-number*) (return t))))
+(defun capture-reads-own-p (line)
+  "does LINE read what an earlier line of the draw *DRAW-NUMBER* captured?"
+  (declare (type u32 line))
+  (let* ((e *bands-ea*) (cnt (isa.nds2d:e2d-dispcnt e)) (cap (isa.nds2d:e2d-capcnt e))
+         (bank (* 512 (bit-field cnt 18 2)))
+         (shown (= (bit-field cnt 16 2) 2)))
+    (declare (type u32 cnt cap bank))
+    (or (and shown (captured-by-draw-p bank (* 2 line) 2))
+        ;; source B, from VRAM, unless source A alone is captured
+        (and (= (isa.nds2d::e2d-capturing e) 1) (< line (capture-lines cap)) (= (bit-at cap 25) 0)
+             (/= (bit-field cap 29 2) 0)
+             (captured-by-draw-p bank (+ (if shown 0 (* 128 (bit-field cap 26 2))) (* 2 line)) (capture-blocks cap))))))
+
+(defun capture-note (line)
+  "what LINE captures is the draw's"
+  (declare (type u32 line))
+  (let* ((e *bands-ea*) (cap (isa.nds2d:e2d-capcnt e)) (n (capture-blocks cap)) (bank (* 512 (bit-field cap 16 2)))
+         (at (+ (* 128 (bit-field cap 18 2)) (* n line))))
+    (declare (type u32 cap n bank at))
+    (when (and (= (isa.nds2d:e2d-on e) 1) (= (isa.nds2d::e2d-capturing e) 1) (< line (capture-lines cap)))
+      (setq *lines-captured* (+ *lines-captured* 1))
+      (dotimes (i n) (setf (aref *captured-by* (+ bank (logand (+ at i) 511))) *draw-number*))))
+  nil)
+
 (defun bands-draw (first end)
   "the lines from FIRST to before END from the copy and the rows, into *BANDS-FRAME*"
   (declare (type u32 first end))
@@ -190,15 +235,19 @@
            (dotimes (x 256)
              (let ((i (+ (* line 256) x)))
                (setf (aref (isa.nds2d::e2d-mmem *bands-ea*) i) (aref (isa.nds2d::e2d-mmem *nds-ea*) i))))
+           (let ((own (and (/= line first) (capture-reads-own-p line))))
+             (when own (setq *bands-by-capture* (+ *bands-by-capture* 1)))
+             (when (or (= line first) own (not (row-key-same-p line)))
+               (setq *draws-in-frame* (+ *draws-in-frame* 1) *draw-number* (wrap 32 (+ *draw-number* 1)))))
+           (capture-note line)
            (isa.nds2d:e2d-line *bands-ea* line)
            (isa.nds2d:e2d-line *bands-eb* line)
-           (let* ((top (aref *row-top* line)) (ra (if (= top 1) line (+ line 192))) (rb (if (= top 1) (+ line 192) line)))
+           (let* ((top (aref *row-top* line)) (ra (if (= top 1) line (+ line 192)))
+                  (rb (if (= top 1) (+ line 192) line)))
              (declare (type u32 top ra rb))
              (dotimes (x 256)
                (setf (aref *bands-frame* (+ (* ra 256) x)) (aref (isa.nds2d:e2d-out *bands-ea*) x)
-                     (aref *bands-frame* (+ (* rb 256) x)) (aref (isa.nds2d:e2d-out *bands-eb*) x))))
-           (when (or (= line first) (not (row-key-same-p line)))
-             (setq *draws-in-frame* (+ *draws-in-frame* 1))))
+                     (aref *bands-frame* (+ (* rb 256) x)) (aref (isa.nds2d:e2d-out *bands-eb*) x)))))
   (bands-swap +bands-pal+ +pal-base+ +pal-size+)
   (bands-swap +bands-oam+ +oam-base+ +pal-size+)
   (dotimes (i +vram-pages+) (setf (aref *vram-page* i) (aref *bands-page-kept* i)))
@@ -210,7 +259,6 @@
   (declare (type u32 line))
   (when (= *opt-bands* 1)
     (when (= line 0)
-      (unless (= *gpu-frames* (wrap 64 (+ *bands-last* 1))) (setq *picture-changed* +changed-all+))
       (bands-copy)
       (setq *bands-start* 0 *bands-in-frame* 0 *draws-in-frame* 0 *bands-ready* 1))
     (when (= *bands-ready* 1)
@@ -227,6 +275,11 @@
       (row-put line 0 *nds-ea*)
       (row-put line 1 *nds-eb*)
       (setf (aref *row-top* line) (bit-at *powcnt1* 15))))
+  nil)
+
+(defun board-loaded ()
+  "a state was loaded: its memories are not the copy's, and a frame that had begun is not compared"
+  (setq *picture-changed* +changed-all+ *bands-ready* 0)
   nil)
 
 (defun bands-bucket (n)
@@ -252,7 +305,7 @@
     (setf (aref *bands-hist* (bands-bucket *bands-in-frame*)) (+ (aref *bands-hist* (bands-bucket *bands-in-frame*)) 1)
           (aref *draws-hist* (bands-bucket *draws-in-frame*)) (+ (aref *draws-hist* (bands-bucket *draws-in-frame*)) 1))
     (setq *bands-frames* (+ *bands-frames* 1) *bands-total* (+ *bands-total* *bands-in-frame*)
-          *draws-total* (+ *draws-total* *draws-in-frame*) *bands-last* *gpu-frames* *bands-ready* 0))
+          *draws-total* (+ *draws-total* *draws-in-frame*) *bands-ready* 0))
   nil)
 
 (defmacro bands-hist-say (what h)
@@ -267,5 +320,7 @@
     (bands-hist-say "bands" *bands-hist*)
     (bands-hist-say "draws" *draws-hist*)
     (say 0 "nds: bands: ended by the palettes " (udec *bands-by-pal*) ", OAM " (udec *bands-by-oam*) ", VRAM "
-         (udec *bands-by-vram*) ", the banks' places " (udec *bands-by-map*)))
+         (udec *bands-by-vram*) ", the banks' places " (udec *bands-by-map*)
+         "; draws ended by a line that reads what they captured " (udec *bands-by-capture*) ", of "
+         (udec *lines-captured*) " lines captured"))
   nil)

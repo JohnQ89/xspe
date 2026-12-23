@@ -4,7 +4,8 @@
 ;;;; Loaded with the machine's entry, after its main.lisp (XSPE_MACHINE_MAIN):
 ;;;; that file has the options, the screen's size, what a save state keeps,
 ;;;; +BOARD-HZ+, BOARD-LOAD and BOARD-STATE-HASH; the machine's files have
-;;;; BOARD-POWER-ON, BOARD-LOAD-SAY, BOARD-BOOT, BOARD-KEYS-UPDATE,
+;;;; BOARD-POWER-ON, BOARD-LOAD-SAY, BOARD-BOOT, BOARD-LOADED (a state
+;;;; was loaded), BOARD-KEYS-UPDATE,
 ;;;; BOARD-FRAME-HASH and BOARD-SAY-SUMMARY. The rest of the run interface
 ;;;; (src/run/machine.lisp) is the same for both: a run is frames of the
 ;;;; board's loop (src/sys/gbads/cpu.lisp), each one's hash said with
@@ -19,7 +20,7 @@
   (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0)))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped
-(defun machine-loaded () (apply-options) (rec-reset-if-any) nil)
+(defun machine-loaded () (apply-options) (rec-reset-if-any) (board-loaded) nil)
 (defun machine-frames () *frames*)
 (defun machine-insns () *insns*)
 (defun machine-clock () (floor (* (+ *cycles* *board-slept*) 1000000) +board-hz+))

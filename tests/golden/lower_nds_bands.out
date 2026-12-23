@@ -9,7 +9,17 @@ frame 6: bands 1, draws 1, differ 0
 frame 7: bands 1, draws 1, differ 0
 nds: bands: frame 9: 38912 pixels differ, the first at x 0 line 40: 00003E for 3E0000
 frame 8: bands 1, draws 1, differ 38912
-nds: bands: 10 frames made twice, 1 differ in 38912 pixels; 14 bands, 16 draws, 43 pages of VRAM copied
-nds: bands: frames by their bands: one 7, two 2, 3-4 1, 5-16 0, 17-64 0, more 0
-nds: bands: frames by their draws: one 6, two 2, 3-4 2, 5-16 0, 17-64 0, more 0
-nds: bands: ended by the palettes 1, OAM 0, VRAM 1, the banks' places 2
+frame 9: bands 2, draws 2, differ 0
+frame 10: bands 2, draws 2, differ 0
+frame 11: bands 3, draws 3, differ 0
+frame 12: bands 3, draws 3, differ 0
+frame 13: bands 1, draws 1, differ 0
+frame 13: bands 1, draws 3, differ 0
+frame 14: bands 1, draws 1, differ 0
+frame 14: bands 1, draws 3, differ 0
+frame 15: bands 1, draws 1, differ 0
+frame 15: bands 1, draws 1, differ 0
+nds: bands: 20 frames made twice, 1 differ in 38912 pixels; 30 bands, 36 draws, 90 pages of VRAM copied
+nds: bands: frames by their bands: one 13, two 4, 3-4 3, 5-16 0, 17-64 0, more 0
+nds: bands: frames by their draws: one 10, two 4, 3-4 6, 5-16 0, 17-64 0, more 0
+nds: bands: ended by the palettes 2, OAM 1, VRAM 5, the banks' places 3; draws ended by a line that reads what they captured 4, of 576 lines captured

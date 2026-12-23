@@ -53,5 +53,5 @@
     #:+bios-left-swi+ #:bios-handler-slot #:bios-irq-r0 #:bios-irq-return-at #:bios-swi-return-at #:bios-flags-at
     #:bios-left #:bios-irq-enter #:bios-irq-return #:bios-wait-enter #:bios-wait-return #:intr-check
     ;; what the machine's entry gives runmain.lisp
-    #:*opt-hashes* #:*opt-state-hash* #:board-power-on #:board-load #:board-load-say #:board-boot
+    #:*opt-hashes* #:*opt-state-hash* #:board-power-on #:board-load #:board-load-say #:board-boot #:board-loaded
     #:board-keys-update #:board-frame-hash #:board-say-summary #:board-state-hash))
