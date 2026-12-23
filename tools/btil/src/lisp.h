@@ -401,6 +401,8 @@ int pv_parse_type(L spec);             /* (UNSIGNED-BYTE N), (SIGNED-BYTE N), SI
 L pv_type_spec(int type);              /* the element type as a type specifier */
 int pv_fits(int type, L x);            /* whether X is of the element type */
 L pv_ref(L v, size_t i);               /* element I as a Lisp value */
+iv pv_int(L v, size_t i);              /* element I of a vector of integers, no object made */
+double pv_float(L v, size_t i);        /* element I of a vector of floats, no object made */
 void pv_put(L v, size_t i, L x);       /* element I = X, which pv_fits */
 int pv_zero_at(L v, size_t i);         /* whether element I's bytes are all zero (0, or +0.0) */
 

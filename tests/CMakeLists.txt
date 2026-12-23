@@ -2280,6 +2280,9 @@ if(Python3_Interpreter_FOUND)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
     # ctil's static containers against the largest program that Windows starts, on every host
     if(TARGET ctil)
+        add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+            "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/bigtable.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bigtable
+            -P ${xspe_tests}/ctil/bigtable.cmake)
         add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
     endif()
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)

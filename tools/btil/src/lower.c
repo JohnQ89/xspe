@@ -11130,6 +11130,8 @@ static void emit_struct_init(sbuf *b, L v, L sname, L form)
 	sb_add(b, "}");
 }
 
+static int pv_raw(L v, lt *t);
+
 static void emit_init(sbuf *b, L v, lt *t, L form)
 {
 	switch (t->k) {
@@ -11200,6 +11202,9 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 				sb_add(b, i % 16 ? ", " : ",\n\t");
 			if (KIND(v) == K_STR)
 				sb_printf(b, "%u", (unsigned char)STR_P(v)[i]);
+			/* no object for each element: nothing is collected in here, and a kit's tables have millions */
+			else if (KIND(v) == K_PVEC && pv_raw(v, t->elem))
+				sb_add(b, t->elem->k == LT_INT ? int_lit(pv_int(v, i)).e : flt_lit(pv_float(v, i), t->elem->k == LT_F64));
 			else
 				emit_init(b, arr_ref(v, i), t->elem, form);
 		}

@@ -1075,39 +1075,48 @@ int pv_fits(int type, L x)
 						 iv_to_i64(v) < (INT64_C(1) << (bits - 1))));
 }
 
-L pv_ref(L v, size_t i)
+/* element I of a vector of integers in 64 bits, a signed one with its sign */
+static uint64_t pv_word(L v, size_t i)
 {
 	const void *p = PVEC_P(v);
-	int type = PVEC_TYPE(v), size;
-	switch (type) {
-	case PV_SINGLE:
-		return mk_flt((double)((const float *)p)[i], 0);
-	case PV_DOUBLE:
-		return mk_flt(((const double *)p)[i], 1);
-	default:
-		break;
-	}
-	size = (int)pv_size(type); /* negative: signed */
+	int type = PVEC_TYPE(v), size = (int)pv_size(type);
 	switch (type < 0 ? -size : size) {
 	case 1:
-		return mk_int64(((const uint8_t *)p)[i]);
+		return ((const uint8_t *)p)[i];
 	case 2:
-		return mk_int64(((const uint16_t *)p)[i]);
+		return ((const uint16_t *)p)[i];
 	case 4:
-		return mk_int64(((const uint32_t *)p)[i]);
-	case 8: {
-		uint64_t u = ((const uint64_t *)p)[i];
-		return u <= (uint64_t)INT64_MAX ? mk_int64((int64_t)u) : mk_int(iv_from_u64(u));
-	}
+		return ((const uint32_t *)p)[i];
 	case -1:
-		return mk_int64(((const int8_t *)p)[i]);
+		return (uint64_t)(int64_t)((const int8_t *)p)[i];
 	case -2:
-		return mk_int64(((const int16_t *)p)[i]);
+		return (uint64_t)(int64_t)((const int16_t *)p)[i];
 	case -4:
-		return mk_int64(((const int32_t *)p)[i]);
+		return (uint64_t)(int64_t)((const int32_t *)p)[i];
 	default:
-		return mk_int64(((const int64_t *)p)[i]);
+		return ((const uint64_t *)p)[i];
 	}
+}
+
+iv pv_int(L v, size_t i)
+{
+	uint64_t w = pv_word(v, i);
+	return PVEC_TYPE(v) < 0 ? iv_from_i64((int64_t)w) : iv_from_u64(w);
+}
+
+double pv_float(L v, size_t i)
+{
+	return PVEC_TYPE(v) == PV_SINGLE ? (double)((const float *)PVEC_P(v))[i] : ((const double *)PVEC_P(v))[i];
+}
+
+L pv_ref(L v, size_t i)
+{
+	int type = PVEC_TYPE(v);
+	uint64_t w;
+	if (type == PV_SINGLE || type == PV_DOUBLE)
+		return mk_flt(pv_float(v, i), type == PV_DOUBLE);
+	w = pv_word(v, i);
+	return type < 0 || w <= (uint64_t)INT64_MAX ? mk_int64((int64_t)w) : mk_int(iv_from_u64(w));
 }
 
 void pv_put(L v, size_t i, L x)
