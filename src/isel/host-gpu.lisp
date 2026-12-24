@@ -54,6 +54,7 @@
       (:u32 (or (and (integerp expr) (<= 0 expr #xFFFFFFFF))
                 (and (consp expr) (member (car expr) '(:reg :rf :slot)))
                 (gpu-scalar-array-word-p expr)
+                (gpu-scalar-rf-limb-p expr)
                 ;; a field (a symbol) or a form of fields and constants
                 (and (or (symbolp expr) (consp expr)) *static-p* (funcall *static-p* expr)
                      (not (mentions-p expr '(if))))))
@@ -89,6 +90,20 @@
          (symbolp (second expr)) (boundp (second expr))
          (typep (symbol-value (second expr)) '(simple-array (unsigned-byte 32) (*)))
          *static-p* (funcall *static-p* (third expr))))
+
+  (defun gpu-scalar-rf-shift-p (x)
+    "is X (:rf F n) shifted down by a whole number of 32-bit words?"
+    (and (consp x) (eq (car x) 'ash) (consp (second x)) (eq (car (second x)) :rf)
+         (integerp (third x)) (< (third x) 0) (= (mod (third x) 32) 0)))
+
+  (defun gpu-scalar-rf-limb-p (expr)
+    "is EXPR a 32-bit limb of a register of a file (frontwide.lisp): (wrap 32 (:rf F n)) or that shifted
+     down by whole words? The simplifier drops the wrap where the operation over it reads the low bits
+     alone; a lane reads 32 bits either way, and the proof wraps each operand (GPU-OPERAND-VALUE)"
+    (or (and (consp expr) (eq (car expr) 'wrap) (eql (second expr) 32)
+             (let ((x (third expr)))
+               (or (gpu-scalar-rf-shift-p x) (and (consp x) (eq (car x) :rf)))))
+        (gpu-scalar-rf-shift-p expr)))
 
   (defun gpu-float-form-p (x)
     "does X read a float: its class, a comparison, or a float operation's value?"
@@ -181,6 +196,39 @@
                   (gpu-cmp-form-p (second x))
                   (or (null (fourth x)) (equal (third x) (second x)) (eq (third x) t))))))
 
+  (defun gpu-word-identities (expr kind)
+    "forms of a 32-bit word that a guest spells as a host's shifts and adds do not. A right shift by the
+     constant -k of a value of 32 bits or less, as (- k), the count a shift instruction takes. A sign
+     extension from n < 32 bits, as a left shift then an arithmetic right shift by 32 - n. A sum or
+     difference read as 32 bits, its operands each read as 32 bits (arithmetic modulo 2^32). A signed ordering of
+     sign-extended values of less than 32 bits, as the unsigned ordering of both with their top bit
+     flipped. Each an identity"
+    (cond
+      ((and (eq kind :bool) (consp expr) (eq (car expr) 'b2i) (core:signed-order-p (second expr) 32))
+       (destructuring-bind (op a b) (second expr)
+         (list `(b2i (,op (logxor (wrap 32 ,a) ,(ash 1 31)) (logxor (wrap 32 ,b) ,(ash 1 31)))))))
+      ((and (eq kind :u32) (consp expr))
+      (let ((word (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 32) (consp (third expr))
+                       (third expr)))
+            (out nil))
+        (let ((e (or word expr)))
+          (when (and (eq (car e) 'ash) (= (length e) 3) (integerp (third e)) (< -32 (third e) 0)
+                     (let ((w (uwidth (second e)))) (and w (<= w 32))))
+            (let ((r `(ash ,(second e) (- ,(- (third e))))))
+              (push (if word `(wrap 32 ,r) r) out)))
+          (when (and (eq (car e) 'sext) (= (length e) 3) (integerp (second e)) (< 0 (second e) 32))
+            (let ((k (- 32 (second e))))
+              (push `(wrap 32 (ash (sext 32 (wrap 32 (ash ,(third e) ,k))) (- ,k))) out))))
+        (when (and word (member (car word) '(+ -)) (= (length word) 3))
+          (flet ((low (x)
+                   (if (or (gpu-scalar-leaf-p x :u32 nil) (let ((w (uwidth x))) (and w (<= w 32))))
+                       x
+                       `(wrap 32 ,x))))
+            (let ((a (low (second word))) (b (low (third word))))
+              (unless (and (eq a (second word)) (eq b (third word)))
+                (push `(wrap 32 (,(car word) ,a ,b)) out)))))
+        out))))
+
   (defun gpu-scalar-alternatives (expr kind)
     "the forms the scalar view also covers EXPR as (the host's
      :alternatives): the vocabulary's, and a bit of a value, (bit-at x k), as
@@ -200,6 +248,7 @@
       (when (and (consp expr) (eq (car expr) '-) (= (length expr) 3)
                  (eql (second expr) 1) (eql (uwidth (third expr)) 1))
         (push `(logxor ,(third expr) 1) out))
+      (setq out (append (gpu-word-identities expr kind) out))
       (cond ((and (eq kind :bool) (not (integerp expr)) (not (and (consp expr) (eq (car expr) 'b2i)))
                   (let ((w (uwidth expr))) (and w (<= w 1))))
              (cons `(b2i (/= ,expr 0)) out))
@@ -554,6 +603,19 @@
                (mentions-p target '(fcvt-to-int)))
           :reject
           target)))
+
+  (defun gpu-word-bind-target (tile p k target)
+    "the :bind-target of a host whose lanes are 32-bit words: GPU-SCALAR-BIND-TARGET, and no comparison of
+     an operand as it stands with a value wider than a word (it is read as its low word), nor an unsigned
+     ordering of one that may be below 0 (-1 would order above 1)"
+    (cond ((and (eq k :u32)
+                (or (and (core:compares-bare-p '(= /= < > <= >=) (getf tile :body) p)
+                         (let ((w (uwidth target))) (and w (> w 32))))
+                    (and (core:compares-bare-p '(< > <= >=) (getf tile :body) p)
+                         (tree-has 'sext target)
+                         (multiple-value-bind (lo) (const-range target) (and lo (< lo 0))))))
+           :reject)
+          (t (gpu-scalar-bind-target tile p k target))))
 
   ;; ---- the :any-nan float relaxation policy (shared by SPIR-V and DXIL hosts) ----
 

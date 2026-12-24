@@ -240,12 +240,22 @@
                  (multiple-value-bind (lo hi) (const-range (second k))
                    (and lo (values (- hi) (- lo))))
                  (const-range k)))
+           (limbs-of (xs)
+             (loop for x in xs maximize (let ((bits (uwidth x))) (if bits (ceiling bits l) 0))))
            (bool (c)
              (cond
                ((eq c t) 1)
                ((null c) 0)
                ((static-p c) `(b2i ,c))
                ((atom c) nil)
+               ;; a comparison reads its operands whole: one of values wider than the split's limbs
+               ;; (a 128-bit register in a split of 64 bits) is split by the values' own width
+               ((and (member (car c) '(< > <= >= = /=)) (= (length c) 3) (> (limbs-of (cdr c)) n))
+                (let ((parts (wide-split `(b2i ,c) :limb-width l :limbs (limbs-of (cdr c)) :reg-stride reg-stride
+                                         :reg-limb reg-limb :slot-limbs slot-limbs :rf-limbs rf-limbs :slots slots
+                                         :addr-slots addr-slots :space-read space-read
+                                         :drop-add-zero drop-add-zero :env env)))
+                  (and parts (first parts))))
                ((eq (car c) 'not) (let ((a (bool (second c)))) (and a `(logxor ,a 1))))
                ((and (eq (car c) 'if) (= (length c) 4))
                 (destructuring-bind (p q r) (cdr c)

@@ -1,0 +1,14 @@
+VXOR whole
+VADDUWM whole
+FMR whole
+FABS whole
+VCMPEQUW whole
+VCMPGTUB whole
+VCMPGTSH whole
+VMAXSH whole
+VCMPGTSW whole
+VADDUBM whole
+SUBF whole
+NEG whole
+EXTSB partial
+[exit 0]

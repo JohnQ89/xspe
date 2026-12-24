@@ -80,9 +80,11 @@
     (list :tiles #'rdna-tiles :leaf-p #'gpu-scalar-leaf-p :cost #'rdna-tile-cost :operand #'gpu-operand-value
           :write-kind #'gpu-scalar-write-kind :alternatives #'gpu-scalar-alternatives))
 
+  ;; a lane's register is a VGPR, 32 bits: a wider guest register is its limbs (frontwide.lisp)
   (define-isel-host :rdna-scalar
+    :gpr-width 32 :rf-limbs 32
     :tiles rdna-tiles :leaf-p gpu-scalar-leaf-p :cost rdna-tile-cost :operand gpu-operand-value
-    :write-kind gpu-scalar-write-kind :alternatives gpu-scalar-alternatives)
+    :bind-target gpu-word-bind-target :write-kind gpu-scalar-write-kind :alternatives gpu-scalar-alternatives)
 
   ;; ---- float lane view (:rdna-float, for shader guests such as RSX VP/FP) -------------------------
 

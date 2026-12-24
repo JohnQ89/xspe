@@ -22,6 +22,31 @@
            (w (if m (getf (find-model m) (second wf)) wf)))
       (if (integerp w) w (rf-storage f))))
 
+  (defun static-file-width (isa name)
+    "the width of ISA's register file NAME, nil when it has no static one"
+    (let* ((f (regs-file isa name nil))
+           (w (and f (let ((*isa-context* isa)) (static-value (rf-width f) nil)))))
+      (and (integerp w) w)))
+
+  (defun signed-order-p (c word)
+    "is C an ordering of sign-extended values of less than WORD bits, (sext n x), or of one and a constant
+     that WORD signed bits hold?"
+    (flet ((narrow-p (x)
+             (and (consp x) (eq (car x) 'sext) (= (length x) 3) (integerp (second x)) (< 0 (second x) word))))
+      (and (consp c) (member (car c) '(< > <= >=)) (= (length c) 3)
+           (some #'narrow-p (cdr c))
+           (every (lambda (x)
+                    (or (narrow-p x)
+                        (and (integerp x) (<= (- (ash 1 (1- word))) x (1- (ash 1 (1- word)))))))
+                  (cdr c)))))
+
+  (defun compares-bare-p (ops body p)
+    "does BODY compare P by one of OPS as it stands, not through a form such as (sext w p) that reads its
+     low bits alone?"
+    (and (consp body)
+         (or (and (member (car body) ops) (member p (cdr body)) t)
+             (some (lambda (x) (compares-bare-p ops x p)) (cdr body)))))
+
   (defun narrow-registers (isa)
     "((file . width) ...): ISA's GPR file and its registers of a file of one (DEFREGS) whose width
      (FILE-VALUE-WIDTH) is below their :storage (32 bits in places of 64)"
@@ -795,7 +820,7 @@
             (setf (first fc) model (second fc) bypass (third fc) regs (fourth fc) held-leaves))
           ht))))
 
-  (export '(cover-dag-dp))
+  (export '(cover-dag-dp static-file-width signed-order-p compares-bare-p))
 
   (defun cover-dag-dp (nslots leaves edges &key (max-rounds 64))
     "Solve a flat-array DAG tree-cover DP via native C covercore (CVRC-DP-*).

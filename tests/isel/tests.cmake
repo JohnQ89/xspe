@@ -1483,6 +1483,14 @@ xspe_eval_test(isel_sm53rdna ${sm53rdna_lisp} ${CMAKE_CURRENT_LIST_DIR}/verifyse
 # isel_workers): in ctil alone it sits at the cons container's bound, past it with one more key in the front
 xspe_ctil_opts(TESTS isel_sm53rdna OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53rdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+# PowerPC onto RDNA's scalar lanes by the auto pair: a wide guest's register files as limbs, wide and signed
+# comparisons, constant shifts
+xspe_eval_test(isel_ppcrdna ${XSPE_CORE} ${XSPE_PPC} ${XSPE_RDNA_GFX1103_COMPUTE} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isel/host-gpu.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna3/phoenix.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ppcrdna.lisp)
+xspe_ctil_opts(TESTS isel_ppcrdna OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_ppcrdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # SM53's integer, float and constant-buffer instructions on the DXIL host's scalar/float tiles
 # (src/isel/dxil.lisp: :dxil-gpu, :dxil-float, :dxil-float-any) through host-gpu and the generic front.
 set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL})
