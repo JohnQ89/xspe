@@ -1094,17 +1094,19 @@ when its type is the method's own type parameter, a conditional when one of its 
                 (setf (lv-init v) init (lv-env v) around))))
           (when (and init (not varp)) (attr-value init env tt)))))))
 
-(defun jumps-p (kind s label &optional inner)
-  "whether the statement S has a KIND, :break or :continue, whose target is the statement around it, which LABEL labels
-(NIL: a loop or switch by itself); INNER: in a loop or switch of its own"
+(defvar *labels* (make-hash-table :test 'eq) "the labels of a statement")
+
+(defun jumps-p (kind s labels &optional inner)
+  "whether the statement S has a KIND, :break or :continue, whose target is the statement around it: one that says one of
+LABELS, or that says none in the loop or switch around it; INNER: in a loop or switch of its own, or around none"
   (and (consp s)
        (case (car s)
          ((:break :continue)
-          (and (eq (car s) kind) (if label (equal (cadr s) label) (and (null (cadr s)) (not inner)))))
+          (and (eq (car s) kind) (if (cadr s) (member (cadr s) labels :test #'string=) (not inner))))
          ((:lambda :new :localclass) nil)
          (t (let ((inner (or inner (member (car s) '(:while :do :for :foreach))
                              (and (eq (car s) :switch) (eq kind :break)))))
-              (some (lambda (x) (jumps-p kind x label inner)) s))))))
+              (some (lambda (x) (jumps-p kind x labels inner)) s))))))
 
 (defun stops-p (s env)
   "whether the statement S, its parts attributed, cannot complete normally [JLS21] 14.22"
@@ -1116,9 +1118,9 @@ when its type is the method's own type parameter, a conditional when one of its 
       (:if (and (cadddr s) (stops (caddr s)) (stops (cadddr s))))
       (:while (and (forever (cadr s)) (not (jumps-p :break (caddr s) nil))))
       (:do (and (not (jumps-p :break (cadr s) nil))
-                (or (forever (caddr s)) (and (stops (cadr s)) (not (jumps-p :continue (cadr s) nil))))))
+                (or (forever (caddr s)) (and (stops (cadr s)) (not (jumps-p :continue (cadr s) (gethash s *labels*)))))))
       (:for (and (forever (caddr s)) (not (jumps-p :break (nth 4 s) nil))))
-      (:label (and (stops (caddr s)) (not (jumps-p :break (caddr s) (cadr s)))))
+      (:label (and (stops (caddr s)) (not (jumps-p :break (caddr s) (list (cadr s)) t))))
       (:sync (stops (caddr s)))
       (:switch (and (some (lambda (c) (member :default (cadr c))) (caddr s))
                     (not (jumps-p :break (mapcar #'cadddr (caddr s)) nil))
@@ -1186,7 +1188,10 @@ when its type is the method's own type parameter, a conditional when one of its 
                                  (if (at-p xt) (at-elem xt) (element-type xt))
                                  (resolve-type type env))))
                     (attr-stmt body (declare-var env s name tt) returns))))
-      (:label (setq env (in (caddr s))))
+      (:label (destructuring-bind (label x) (cdr s)
+                (setf (gethash x *labels*) (cons label (gethash s *labels*)))
+                (let ((after (in x)))
+                  (unless (jumps-p :break x (list label) t) (setq env after)))))
       ((:break :continue :empty))
       (:return (when (cadr s)
                  (let* ((m (env-method env))

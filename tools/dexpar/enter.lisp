@@ -104,9 +104,9 @@
   "name the local and anonymous classes written in X, a part of the class ENCL"
   (when (consp x)
     (case (car x)
-      (:class (setq *line* (nth 8 x))
-              (name-inner (nth 7 x) (or (gethash x *decl*)
-                                        (cannot "~A, a member class of a local or anonymous class" (nth 2 x)))))
+      (:class (name-inner (nth 7 x) (or (gethash x *decl*)
+                                        (let ((*line* (nth 8 x)))
+                                          (cannot "~A, a member class of a local or anonymous class" (nth 2 x))))))
       (:new (destructuring-bind (type args body outer line) (cdr x)
               (name-inner type encl)
               (name-inner outer encl)

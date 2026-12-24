@@ -256,6 +256,23 @@ class Boxes {
     "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Byte;\" \"valueOf\" \"(B)Ljava/lang/Byte;\" (if (dex-if-nez z) b k))))"
     "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" (if (dex-if-nez z) b k))))"))
 
+;; a reference that is no box, cast to a primitive type, is cast to its box and unboxed [JLS21] 5.5; each value of a
+;; switch expression is made its type (15.28.1)
+(defparameter *made*
+  "package d;
+class Made {
+    static long unboxed(Object o) { return (long) o; }
+    static <T> int first(T x) { return (int) x; }
+    static double pick(int k) { return switch (k) { case 1 -> 5; case 2 -> { yield k; } default -> 6.5; }; }
+    static Integer box(int k) { return switch (k) { case 1 -> k; default -> null; }; }
+}
+")
+(defparameter *made-say*
+  '("(java-return (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Long;\" o) \"Ljava/lang/Long;\" \"longValue\" \"()J\"))"
+    "(java-return (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Integer;\" x) \"Ljava/lang/Integer;\" \"intValue\" \"()I\"))"
+    "case-3 (return-from switch-1 (dex-int-to-double 5)) case-4 (return-from switch-1 (dex-int-to-double k))"
+    "case-3 (return-from switch-1 (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" k)) case-4 (return-from switch-1 0)"))
+
 ;; a class's own and inherited fields and member classes hide the locals of the method around it [JLS21] 6.4.1
 (defparameter *hidden*
   "package h;
@@ -285,6 +302,7 @@ class Match {
     String broken(Object o) { if (!(o instanceof String s)) { while (true) { if (o == this) break; } } return s; }
     String either(Object o) { return !(o instanceof String s) || s.isEmpty() ? s : s.trim(); }
     String until(Object o) { while (!(o instanceof String s)) o = o.toString(); return s; }
+    String out(Object o) { out: while (!(o instanceof String s)) { if (o == this) break out; } return s; }
 }
 ")
 (defparameter *patterns-say*
@@ -292,7 +310,8 @@ class Match {
     "(dex-invoke-virtual (java-field \"s\" \"Ljava/lang/String;\") \"Ljava/lang/String;\" \"length\" \"()I\"))) (java-return s)"
     "(when (dex-if-eq o this) (return-from break)))) (java-return (java-field \"s\" \"Ljava/lang/String;\"))"
     "(java-field \"s\" \"Ljava/lang/String;\") (dex-invoke-virtual s \"Ljava/lang/String;\" \"trim\" \"()Ljava/lang/String;\"))"
-    "(setq o (dex-invoke-virtual o \"Ljava/lang/Object;\" \"toString\" \"()Ljava/lang/String;\"))) (java-return s)"))
+    "(setq o (dex-invoke-virtual o \"Ljava/lang/Object;\" \"toString\" \"()Ljava/lang/String;\"))) (java-return s)"
+    "(java-loop ((not (java-instance s \"Ljava/lang/String;\" o))) (when (dex-if-eq o this) (return-from break))) (java-return (java-field \"s\" \"Ljava/lang/String;\"))"))
 
 ;; a constructor with no call of another begins with super(): the superclass's constructor that takes no arguments, with
 ;; the instance around it, and an empty array for its variable ones [JLS21] 8.8.7
@@ -448,11 +467,13 @@ class Least {
     ("field" . "class B { void f() { nowhere.length(); } }")
     ("method" . "class B { void f() { toString().nothing(); } }")
     ("type" . "class B { Missing m; }")
-    ;; the line is B's, though Thread's own is read from jdk.lisp to look for the member
+    ;; the line is B's, though Thread's and List's own are read from jdk.lisp to look for the member
     ("line" . "class B {
     int f() { return Thread.NOWHERE; } }")
-    ("member" . "class B { Object f() { return new Object() { class M {} }; } }")
+    ("lines" . "class B {
+    int f(java.util.List<String> l) { return l.nothing(); } }")
     ("infer" . "class B { static <X> X or(X a, X b) { return b; } Object f() { return or(1, \"a\"); } }")
+    ("member" . "class B { Object f() { return new Object() { class M {} }; } }")
     ("mixed" . "class B { long f(int k) { return 1 + switch (k) { case 1 -> 2; default -> { yield 3L; } }; } }")))
 
 (defun refusals-test ()
@@ -470,6 +491,7 @@ class Least {
 (fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
+(fix-test "made" (list (cons "d/Made.java" *made*)) *made-say*)
 (fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
 (fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
 (fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)

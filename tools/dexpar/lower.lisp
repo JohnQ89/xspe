@@ -174,7 +174,7 @@
 (defstruct body ci me static (names (make-hash-table :test 'eq)) (used (list "this"))
   (locals (make-hash-table :test 'eq)) (bindings nil) (loops nil) (n 0) (ret nil))
 
-(defstruct lp label brk cont far)
+(defstruct lp label brk cont far result)
 
 (defun new-body (ci me static &optional params)
   (let ((b (make-body :ci ci :me me :static static)))
@@ -325,7 +325,7 @@
                    (L "dex-assert" c))))
     (:yield (let ((l (find-if (lambda (l) (and (lp-label l) (prefixp "%switch-expr" (lp-label l)))) (body-loops b))))
               (if l
-                  (L "return-from" (lp-brk l) (value b (cadr s) nil))
+                  (L "return-from" (lp-brk l) (value b (cadr s) (lp-result l)))
                   (todo-form "yield"))))
     (:local (progn-form (block-forms b (list s))))
     (:localclass nil)
@@ -495,9 +495,11 @@
           ((fld-p (el x)) (let ((v (fld-constant (el x)))) (and (vectorp v) v)))
           (t nil))))
 
-(defun switch-form (b sel cases exprp)
-  (let ((brk (fresh b (if exprp "switch" "break"))))
-    (push (make-lp :label (if exprp "%switch-expr" "%switch") :brk brk) (body-loops b))
+(defun switch-form (b sel cases result)
+  "RESULT: a switch expression's type, which each of its values is made [JLS21] 15.28.1; NIL for a statement"
+  (let* ((exprp (and result t))
+         (brk (fresh b (if exprp "switch" "break"))))
+    (push (make-lp :label (if exprp "%switch-expr" "%switch") :brk brk :result result) (body-loops b))
     (let* ((st (ty sel))
            (sd (desc st))
            (stringp (string= sd "Ljava/lang/String;"))
@@ -531,7 +533,7 @@
                       (cond ((not arrow) (block-forms b bodyf))
                             ((eq (car bodyf) :block) (block-forms b (cadr bodyf)))
                             ((and exprp (eq (car bodyf) :expr))
-                             (list (L "return-from" brk (value b (cadr bodyf) nil))))
+                             (list (L "return-from" brk (value b (cadr bodyf) result))))
                             (t (let ((x (stmt b bodyf))) (and x (list x)))))))
                 (when (and rules (not exprp)) (setq forms (append forms (list (L "return-from" brk)))))
                 (dolist (f forms) (push f tags))))))
@@ -731,7 +733,7 @@
     (:cast (cast b e))
     (:lambda (lambda-form b e))
     (:mref (method-ref b e))
-    (:switch-expr (switch-form b (cadr e) (caddr e) t))
+    (:switch-expr (switch-form b (cadr e) (caddr e) (ty e)))
     (t (todo-form (format nil "expression ~A" (car e))))))
 
 (defun binary-op (b e)
@@ -805,9 +807,10 @@
          (td (desc to))
          (fd (desc from)))
     (cond ((primitive-p to)
-           (if (primitive-p from)
-               (narrow (value b x nil) fd td)
-               (coerce-form (value b x nil) fd td)))
+           (cond ((primitive-p from) (narrow (value b x nil) fd td))
+                 ((prim-of-box fd) (coerce-form (value b x nil) fd td))
+                 ;; checked, then unboxed [JLS21] 5.5
+                 (t (let ((box (box-desc to))) (coerce-form (L "dex-check-cast" (q box) (value b x nil)) box td)))))
           ((primitive-p from) (coerce-form (value b x nil) fd td))
           ((assignable-p from to) (value b x nil))
           (t (L "dex-check-cast" (q td) (value b x nil))))))
