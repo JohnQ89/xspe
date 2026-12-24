@@ -180,6 +180,15 @@ ti99 --file src/dev/audio/tms5220/tms5220.lisp
     --shake *tms5220-energy*=0,2,b4,7fff --shake *tms5220-pitch*=0,1,f,28,29,a2 --shake *tms5220-pitch-cnt*=0,27,28,29,30
     --shake *tms5220-k*=0,1f4,-1f4,7fff,-8000 --shake *tms5220-x*=0,7fff,-8000 --shake *tms5220-lfsr*=1,1fff,1000
 toaplan1
+# every channel register and an offset of each other region. The clauses before took what is below 1024; freq has 11
+# bits; the noise's register starts at 7FFFh, which its XNOR feedback keeps; the sum of six channels stays within 16
+# bits; the rest are lib's resampler, the same code on both sides
+vb --file src/sys/vb/vsu.lisp
+    --among pa=0,4,84,104,184,204,27c,280,300,580,41f,5c0,400,404,408,40c,410,414,418,41c,440,444,448,44c,450,454,458,45c,480,484,488,48c,490,494,498,49c,4c0,4c4,4c8,4cc,4d0,4d4,4d8,4dc,500,504,508,50c,510,514,518,51c,540,544,548,54c,550,554,558,55c
+     --never '(>= off 1024)' --never '(max 1 (- 2048 (aref *vsu-freq* ch)))' --never '(max 1 (- 2048 (aref *vsu-freq* 5)))'
+     --never '(logbitp 0 *vsu-lfsr*)' --never '(= (logand *vsu-lfsr* 1) 1)' --never '(> #:x 32767)' --never '(< #:x -32768)' --never '(logbitp 31 #:v)'
+     --never '(< #:pos #:out)' --never '(/= #:in #:out)' --never '(= #:in #:out)' --never '(= (aud-rs-interp #:rs) 0)'
+     --never '(= (aout-start 44100) 1)'
 vectrex
 vita --file src/sys/vita/hle/audio.lisp
     --rows 1500 --gpu vk --steps audio-frame --steps mix-flush
