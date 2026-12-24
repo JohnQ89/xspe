@@ -25,8 +25,9 @@
 ;;;;   (unit-get NAME KEY)      what the declaration has for KEY, each PLACE its number
 ;;;;   (unit-words NAME)        the registers that are only words while the unit runs, ((READ (n) ...) (WRITE (n mask) ...)): a read
 ;;;;                            that neither changes anything nor moves with time, a write that keeps bits which a read gives back and
-;;;;                            does no more, by the DEFDEVREGs. So a copy of them made before a run is right until its end, and goes
-;;;;                            back by WRITE whether the unit wrote it or not. Asked after the last DEFDEVREG
+;;;;                            does no more, by the DEFDEVREGs; and no register whose read has another one that is so written. So a
+;;;;                            copy of them made before a run is right until its end, and goes back by WRITE whether the unit wrote
+;;;;                            it or not. Asked after the last DEFDEVREG
 ;;;;
 ;;;; DEFUNIT makes these of the machine's, by its name:
 ;;;;
@@ -63,8 +64,18 @@
       (unless (and (integerp bytes) (>= bytes 16) (= (logcount bytes) 1)) (error "~A: ~S bytes at ~S: no power of two from 16 on" where bytes place))
       (loop for k in kinds by (lambda (l) (if (eq (car l) :new) (cddr l) (cdr l)))
             do (unless (member k known) (error "~A: ~S is not one of ~{~S~^, ~}" where k known)))
+      (let ((new (member :new kinds)))
+        (when (and new (or (null (second new)) (not (symbolp (second new))) (keywordp (second new))))
+          (error "~A: ~S has :new and no variable after it" where place)))
       (unless (intersection '(:read :write) kinds) (error "~A: ~S is neither read nor written" where place))
       (list* at bytes kinds)))
+
+  (defun unit-apart-check (where ranges)
+    "no two of RANGES, ((KEY FROM TO) ...), have a byte in common"
+    (loop for ((key from to) . rest) on ranges
+          do (loop for (other from2 to2) in rest
+                   do (when (and (< from to2) (< from2 to))
+                        (error "~A: ~S, ~X to ~X, and ~S, ~X to ~X, have memory in common" where key from to other from2 to2)))))
 
   (defun unit-left-check (where left)
     "what stands in :LEAVES has a kind that is known, and its arguments"
@@ -79,7 +90,7 @@
   (defun unit-declare (name options)
     (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves) options
       (let ((where (format nil "defunit ~A" name)))
-        (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages))
+        (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages) (:lost ,lost))
               do (unless value (error "~A: ~S is needed" where key)))
         (find-isa isa)
         (unless (and (= (length pages) 2) (every #'integerp pages) (< (first pages) (second pages)) (= 0 (mod (first pages) 65536)))
@@ -93,13 +104,15 @@
                 do (unless value (error "~A: ~S is needed too for a unit in windows of time" where key)))
           (unless (and (integerp window) (<= 1 window #xFFFF)) (error "~A: :window ~S is not from 1 to ~D" where window #xFFFF))
           (dolist (l leaves) (unit-left-check where l)))
-        (setq *units*
-              (append (remove name *units* :key #'car :test #'same-name-p)
-                      (list (list name :package (package-name *package*) :isa isa :cpu cpu :step step
-                                       :code (unit-place where (first code) (second code) (cddr code) '(:read :new))
-                                       :memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))
-                                       :registers registers :ran ran :pages pages :lost lost
-                                       :clock clock :window window :span span :idle idle :apart apart :leaves leaves))))
+        (let ((code (unit-place where (first code) (second code) (cddr code) '(:read :new)))
+              (memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))))
+          (unit-apart-check where (list* (list :code (first code) (+ (first code) (second code))) (cons :pages pages)
+                                         (loop for (at bytes) in memory collect (list :memory at (+ at bytes)))))
+          (setq *units*
+                (append (remove name *units* :key #'car :test #'same-name-p)
+                        (list (list name :package (package-name *package*) :isa isa :cpu cpu :step step :code code :memory memory
+                                         :registers registers :ran ran :pages pages :lost lost
+                                         :clock clock :window window :span span :idle idle :apart apart :leaves leaves)))))
         name)))
 
   (defun unit-entry (name)
@@ -118,20 +131,38 @@
   (defun unit-read-form (device at)
     "what a read of DEVICE at AT gives"
     (let ((r (find-if (lambda (r) (member at (reg-offsets r))) (device-registers device))))
-      (reg-read-form device r (when (getf r :indexed) (floor (- at (getf r :offset)) (getf r :stride))))))
+      (if r
+          (reg-read-form device r (when (getf r :indexed) (floor (- at (getf r :offset)) (getf r :stride))))
+          (getf (cdr (device-entry device)) :rest))))
+
+  (defun unit-reads-place-p (form place)
+    "is the register PLACE (DEVREG-PLACE) in FORM? One of several whose number FORM reckons is taken for each of them. What a
+     function reads that FORM calls is not seen"
+    (cond ((equal form place) t)
+          ((atom form) nil)
+          ((eq (car form) 'devreg) (unit-reads-place-p (apply #'devreg-place (cdr form)) place))
+          ((and (eq (car form) 'aref) (consp place) (equal (second form) (second place)) (not (integerp (third form)))) t)
+          (t (loop for l = form then (cdr l) while (consp l) thereis (unit-reads-place-p (car l) place)))))
 
   (defun unit-words (name)
     "see the header"
     (destructuring-bind (&optional functions &rest places) (unit-get name :registers)
-      (let ((reads nil) (writes nil))
+      (let ((reads nil) (writes nil) (forms nil) (stores nil))
         (loop for ((from device) (next)) on places
               do (loop for at from 0 below (getf (cdr (device-entry device)) :size) by 4
                        for n from from
                        until (and next (>= n next))
                        do (unless (or (devreg-read-changes-p device at) (devreg-moves-p device at))
                             (push (list n) reads)
+                            (push (list n (unit-read-form device at)) forms)
                             (let ((store (devreg-plain-store device at)))
-                              (when (and store (equal (first store) (unit-read-form device at))) (push (list n (second store)) writes))))))
+                              (when (and store (equal (first store) (unit-read-form device at)))
+                                (push (list n (first store)) stores)
+                                (push (list n (second store)) writes))))))
+        ;; a write in a run changes the copy of its own word alone: a register that gives another written one's bits is no word
+        (loop for (n form) in forms
+              do (when (loop for (m place) in stores thereis (and (/= m n) (unit-reads-place-p form place)))
+                   (setq reads (remove n reads :key #'first) writes (remove n writes :key #'first))))
         (and functions (list (cons (first functions) (nreverse reads)) (cons (second functions) (nreverse writes))))))))
 
 (defmacro defunit (name &rest options)

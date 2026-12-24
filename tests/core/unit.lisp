@@ -45,3 +45,18 @@
   (setq *toy-ran* 0)
   (format t "another: open ~D, runs ~S, " (toy-unit-open 0) (toy-run 20))
   (format t "runner ~D, home ~D~%" *toy-runner* homes))
+
+;; a register that gives another's bits: a write of the other one in a run would leave its copy old
+(defdevice twin :size #x20)
+(defdevreg twin a #x00)
+(defdevreg twin shown #x04 :access :ro :read (devreg twin a))
+(defdevreg twin part #x08 :fields ((low 0 4 :is (logand (devreg twin a) 15))))
+(defdevreg twin b (#x0C :count 2) :keep 3)
+(defdevreg twin any #x14 :access :ro :read (devreg twin b (logand (devreg twin c) 1)))
+(defdevreg twin c #x18 :access :ro)
+(defdevreg twin of-c #x1C :access :ro :read (devreg twin c))
+(define-device-access twin)
+(defunit twins
+  :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read))
+  :registers ((twins-read twins-write) (0 twin)) :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1))
+(dolist (w (unit-words 'twins)) (format t "words: ~S~%" w))

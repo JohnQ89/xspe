@@ -1,28 +1,36 @@
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran*)
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost))
   defunit U: :PAGES is needed
-(defunit u :isa toys :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toys :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   unknown ISA TOYS
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x18000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x18000 #x20000))
   defunit U: :pages (98304 131072) is not (FROM TO), FROM a multiple of 64 KiB
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4008 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4008 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   defunit U: 16392 is 16392, no address of a quadword
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x180 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x180 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   defunit U: 384 bytes at 16384: no power of two from 16 on
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :new *toy-code-new*) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :new *toy-code-new*) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   defunit U: 16384 is neither read nor written
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read :each)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read :each)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   defunit U: :EACH is not one of :READ, :WRITE
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers (toy-read (0 box)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers (toy-read (0 box)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   TOY-READ is not a proper sequence
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers ((toy-read toy-write) (8 box) (0 bank)) :ran *toy-ran* :pages (#x10000 #x20000))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers ((toy-read toy-write) (8 box) (0 bank)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
   defunit U: the registers from 0 on come after those from 8 on
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :span run :window 100 :idle nil)
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000) :span run :window 100 :idle nil)
   defunit U: :CLOCK is needed too for a unit in windows of time
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :leaves ((told :once () (tell))))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000) :leaves ((told :once () (tell))))
   defunit U: :CLOCK is needed too for a unit in windows of time
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :clock *now* :span run :window 70000 :idle nil)
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000) :clock *now* :span run :window 70000 :idle nil)
   defunit U: :window 70000 is not from 1 to 65535
-(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :clock *now* :span run :window 100 :idle nil :leaves ((wrote :each (at 48 4096) (write at))))
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000) :clock *now* :span run :window 100 :idle nil :leaves ((wrote :each (at 48 4096) (write at))))
   defunit U: what :leaves has as (WROTE :EACH (AT 48 4096) (WRITE AT)) is none of (NAME :last ((KEY N) VALUE) FORM), (NAME :each (AT BYTES END) FORM), (NAME :once () FORM)
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: :LOST is needed
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read :new) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
+  defunit U: 16384 has :new and no variable after it
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x4080 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (#x10000 #x20000))
+  defunit U: :CODE, 4000 to 4100, and :MEMORY, 4080 to 4180, have memory in common
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :lost (toy-lost) :pages (0 #x20000))
+  defunit U: :CODE, 4000 to 4100, and :PAGES, 0 to 20000, have memory in common
 (unit-get 'nobody :isa)
   no unit NOBODY is declared (DEFUNIT); there are

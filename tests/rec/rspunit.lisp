@@ -30,4 +30,5 @@
   :memory ((+rsp-dmem+ #x1000 :read :write))
   :registers ((rsp-cop0-read rsp-cop0-write) (0 rsp-sp) (8 rsp-dp))
   :ran *rsp-insns*
-  :pages (#x04010000 #x04800000))
+  :pages (#x04010000 #x04800000)
+  :lost (error "a job did not come back"))

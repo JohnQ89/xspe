@@ -17,14 +17,14 @@
 
 (defunit left
   :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read :write))
-  :ran *toy-ran* :pages (#x10000 #x80000)
+  :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1)
   :clock *time* :window 100 :span left-span :idle (= *idle* 1) :apart *apart*
   :leaves ((left-line :last ((line 4) op) (push (list :line line op) *done*))
            (left-wrote :each (at 64 (* 64 600)) (progn (incf *lines*) (when (< *lines* 4) (push (list :wrote at) *done*))))
            (left-told :once () (push :told *done*))))
 (defunit right
   :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read :write))
-  :ran *toy-ran* :pages (#x10000 #x80000)
+  :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1)
   :clock *time* :window 250 :span right-span :idle nil
   :leaves ((right-told :once () (push :right-told *done*))))
 (sched:define-unit-windows left)
