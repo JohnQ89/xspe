@@ -4624,6 +4624,24 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
 - **[RFC7845]** T. Terriberry, R. Lee, R. Giles. *Ogg Encapsulation for the
   Opus Audio Codec*. RFC 7845, April 2016. Section 5.1.1, the channel mapping
   of a multistream decoder.
+- **[VORBIS1]** Xiph.Org Foundation. *Vorbis I specification*, the edition
+  of July 4, 2020, https://xiph.org/vorbis/doc/Vorbis_I_spec.html. The
+  decoder (src/lib/vorbis).
+- **[RFC3533]** S. Pfeiffer. *The Ogg Encapsulation Format Version 0*. RFC
+  3533, May 2003. Pages, lacing, the CRC, multiplexing and chaining
+  (src/lib/ogg.lisp).
+- **[LIBVORBIS]** libvorbis 1.3.7, BSD-3-Clause, Copyright (c) 2002-2020
+  Xiph.org Foundation,
+  https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.gz. Ported
+  into src/lib/vorbis: the codeword assignment (`_make_words`,
+  lib/sharedbook.c), the inverse dB table (lib/floor1.c), and the order of
+  operations of the floor 0 curve (lib/lsp.c, lib/floor0.c) and of the
+  position trimming (lib/block.c). The reference that the tests compare with
+  is the host's libvorbis.
+- **[FATE-VORBIS]** FFmpeg's FATE samples, https://fate-suite.ffmpeg.org/vorbis/
+  (cpmfile.json `fate-vorbis-*`, their SHA-512; fetched 2026-12-24), and the
+  tolerance of tests/fate/vorbis.mak (FFmpeg n7.1). Public test data, kept in
+  the package cache, never in git (cmake/vorbis.cmake).
 - **[OPUSVEC]** The Opus test vectors of [RFC8251] section 11,
   https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz
   (cpmfile.json `opus-testvectors`, its SHA-512). Public test data, kept in

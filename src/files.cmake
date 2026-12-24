@@ -392,6 +392,13 @@ xspe_guests_sub_isas(XSPE_ISEL_GUESTS ${XSPE_GUESTS})
 set(XSPE_LISP)
 include(${CMAKE_CURRENT_LIST_DIR}/lib/opus/files.cmake)
 set(XSPE_OPUS ${XSPE_LISP})
+# XSPE_OGG: the Ogg page and packet demultiplexer (src/lib/ogg.lisp), which uses LIB.
+set(XSPE_OGG ${CMAKE_CURRENT_LIST_DIR}/lib/ogg.lisp)
+# XSPE_VORBIS: the Vorbis I decoder (src/lib/vorbis), which uses LIB and XSPE_OGG: the machines and tests that
+# decode Vorbis load it after XSPE_LIB and XSPE_OGG.
+set(XSPE_LISP)
+include(${CMAKE_CURRENT_LIST_DIR}/lib/vorbis/files.cmake)
+set(XSPE_VORBIS ${XSPE_LISP})
 # XSPE_MII: the Mii (src/lib/mii), which uses LIB: the machines with Miis and their tests load it after XSPE_LIB.
 set(XSPE_LISP)
 include(${CMAKE_CURRENT_LIST_DIR}/lib/mii/files.cmake)

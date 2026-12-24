@@ -309,4 +309,8 @@
     #:save-file-open #:save-file-read #:file-write-whole #:save-file-tail #:save-file-waits
     #:save-file-tried #:save-file-flush #:save-files-last #:define-saves-over-states
     #:*save-file-last* #:save-file-close #:save-file-mkdir
-    #:save-file-size #:define-cartridge-save #:save-file-rest #:save-file-max))
+    #:save-file-size #:define-cartridge-save #:save-file-rest #:save-file-max
+    ;; the Ogg demultiplexer (ogg.lisp, XSPE_OGG)
+    #:ogg #:make-ogg #:ogg-open #:ogg-packet #:ogg-reject #:ogg-capture-p #:ogg-page-crc
+    #:og-pkt-granule #:og-pkt-bos #:og-pkt-eos #:og-skipped #:og-rejected
+    #:+ogg-end+ #:+ogg-e-truncated+ #:+ogg-e-corrupt+ #:+ogg-e-gap+ #:+ogg-e-too-big+))
