@@ -1,4 +1,4 @@
-;;;; qmd5.lisp - the words of a QMD 05_00 with a release, field by field against clcec0qmd.h.
+;;;; qmd5.lisp - the words of a QMD 05_00 with a release, field by field against clcec0qmd.h, and of the host's release.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :hostisa.nvrm)
@@ -28,4 +28,15 @@
   (check-word words 40 #x00000003)
   (check-word words 41 #x00000004)
   (check-word words 95 0))
-(format t "qmd5: the words of QMD 05_00 ok~%")
+;; SEM_ADDR_LO..SEM_EXECUTE (clc56f.h, clca6f.h): five methods from 0x5C on, incrementing, subchannel 0
+(let ((words (make-array 6 :element-type 'u32 :initial-element #xFFFFFFFF)))
+  (macrolet ((set32 (o v) `(setf (aref words (ash ,o -2)) ,v)))
+    (unless (= (nvrm-pb-emit-sem-execute-body set32 0 #x1ABCDEF00 #xCAFE0005) 24)
+      (error "qmd5: SEM_EXECUTE's packet is not 24 bytes")))
+  (check-word words 0 #x20050017)
+  (check-word words 1 #xABCDEF00)          ; SEM_ADDR_LO
+  (check-word words 2 #x00000001)          ; SEM_ADDR_HI
+  (check-word words 3 #xCAFE0005)          ; SEM_PAYLOAD_LO
+  (check-word words 4 #x00000000)          ; SEM_PAYLOAD_HI
+  (check-word words 5 #x00100001))         ; OPERATION RELEASE, RELEASE_WFI, 32 bits
+(format t "qmd5: the words of QMD 05_00 and of SEM_EXECUTE ok~%")

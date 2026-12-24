@@ -25,7 +25,7 @@ add_test(NAME d3dkmt_nv_grid5
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${d3dkmt_t}/grid5.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_grid5 -P ${d3dkmt_t}/probe.cmake)
 set_tests_properties(d3dkmt_nv_grid5 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-# the words of a QMD 05_00, without a card
+# the words of a QMD 05_00 and of SEM_EXECUTE, without a card
 xspe_eval_test(d3dkmt_nv_qmd5 ${XSPE_CORE} ${XSPE_HOSTISA_D3DKMT_NV} ${d3dkmt_t}/qmd5.lisp)
 xspe_eval_test(isel_hostisa_d3dkmt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
     ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/d3dkmt_nv.lisp ${d3dkmt_t}/hostisa.lisp)
