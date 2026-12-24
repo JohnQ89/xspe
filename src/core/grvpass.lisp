@@ -4823,10 +4823,10 @@
 
 ;;; ---- integers in floats (host-neutral exact-mantissa lowering, #3422) ------------------------------
 ;;;
-;;; A host with no integer ALU in a stage (the RSX's fragment and vertex programs: 24 exact bits of f32;
-;;; x87 / double-only paths: 53 exact bits of f64) calls (GRV-P-INT-AS-FLOAT EXACT-BITS) to lower closed
-;;; 32-bit integer subgraphs whose GRV-P-BOUNDS intervals fit in the host float's exact integer range
-;;; (unsigned [0, 2^B] or signed [-2^B, 2^B]) into exact float operations:
+;;; A host with no integer ALU in a stage (24 exact bits of f32; or f64, clamped to 30 bits so 32-bit
+;;; signed and unsigned values never wrap or disagree in sign) calls (GRV-P-INT-AS-FLOAT EXACT-BITS) to
+;;; lower closed 32-bit integer subgraphs whose GRV-P-BOUNDS intervals fit in the host float's exact
+;;; integer range (unsigned [0, 2^B] or signed [-2^B, 2^B]) into exact float operations:
 ;;;   - add / sub / mul / disjoint or  -> fadd / fsub / fmul
 ;;;   - shl by const k                 -> fmul by 2^k
 ;;;   - shr / asr by const k           -> ffloor(fmul(x, 2^-k))
@@ -4836,6 +4836,9 @@
 ;;;   - u2f / i2f / u2d / i2d          -> direct float value (or f2d / d2f)
 ;;;   - funpack-unorm8                 -> fdiv(mask255(x), 255.0)
 ;;; Any node whose interval can exceed [-2^B, 2^B] or whose consumer needs raw integer bits stays integer.
+;;; Signed multiplication by zero can yield -0.0 where integer arithmetic yields +0.0.
+;;; BY HAND (#3422): operation range, use, and rebuild tables below repeat the op list. Wanted: a float
+;;; form declared beside each DEFGRV-KIND, proved like the plans.
 
 (declaim (type (simple-array (unsigned-byte 8) (65536)) *grv-p-if-cap* *grv-p-if-mode*)
          (type u32 *grv-p-if-count* *grv-p-if-use64* *grv-p-if-bits*)
@@ -5140,7 +5143,7 @@
                         (declare (type u8 need))
                         (when (/= need mx) (setf (aref *grv-p-if-mode* x) need) (setq changed 1))
                         (narrow b need) (narrow c need)))
-                     ((= k (grv-kind "fpack-unorm8")) nil)))
+                     ((= k (grv-kind "fpack-unorm8")) (narrow a 0))))
                   ;; gamma/theta results keep raw integer bits for now
                   ((= k (grv-kind "gamma"))
                    (let ((rt (logand (aref *grv-imm* x) #xFFFF))
@@ -5357,13 +5360,13 @@
 
 (defun grv-p-int-as-float (exact-bits)
   "Lower closed 32-bit integer subgraphs whose GRV-P-BOUNDS intervals fit in EXACT-BITS mantissa bits
-   (24 for IEEE f32 such as RSX FP/VP; 53 for f64 / x87, clamped to grv's 53-bit f64) into exact float
-   operations -> count of rewritten nodes (0 when unchanged)."
+   (24 for f32; up to 30 for f64 so 32-bit signed/unsigned never wraps) into exact float operations
+   -> count of rewritten nodes (0 when unchanged)."
   (declare (type u32 exact-bits))
   (setq *grv-p-if-count* 0)
   (when (or (= *grv-full* 1) (= *grv-n* 0) (< exact-bits 2)) (return-from grv-p-int-as-float 0))
   (let* ((use64 (if (> exact-bits 24) 1 0))
-         (bits (min exact-bits (if (= use64 1) 53 24)))
+         (bits (min exact-bits (if (= use64 1) 30 24)))
          (lim (ash (the u64 1) bits)))
     (declare (type u32 use64 bits) (type u64 lim))
     (setq *grv-p-if-use64* use64 *grv-p-if-bits* bits *grv-p-if-lim* lim)

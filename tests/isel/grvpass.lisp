@@ -1585,14 +1585,19 @@
     (grv-root s4)))
 
 (defun grvpass-build-wide-int-graph ()
-  "26-bit integer product that exceeds f32's 24 exact bits but fits f64's 53 exact bits"
+  "26-bit integer product that exceeds f32's 24 exact bits but fits f64's 30-bit non-wrapping limit"
   (grv-reset)
   (let* ((s0 (grv "state0" :imm 0))
          (a (grv "shl" (grv "fpack-unorm8" (grv "input" :imm 0)) (grv "const" :imm 6))) ; [0, 16320]
          (b (grv "shl" (grv "fpack-unorm8" (grv "input" :imm 1)) (grv "const" :imm 6))) ; [0, 16320]
-         (p (grv "mul" a b)) ; [0, 266342400] > 2^24, <= 2^53
+         (p (grv "mul" a b)) ; [0, 266342400] > 2^24, <= 2^30
          (s1 (grv "output" s0 (grv "u2f" p) :imm 0)))
     (grv-root s1)))
+
+(defun grvpass-init-frame (fr)
+  (dotimes (i 8192) (setf (aref fr i) 0))
+  (setf (aref fr +gf-ctl+) 255
+        (aref fr (+ +gf-ctl+ 1)) 255))
 
 (defun grvpass-test-int-as-float ()
   ;; 1. TEV combiner (blend, bias, scale, asr, negative mask, 24-bit compare) lowered cleanly at exact-bits=24
@@ -1612,6 +1617,8 @@
                       (grvpass-count-kind "shr") (grvpass-count-kind "asr") (grvpass-count-kind "ult")
                       (grvpass-count-kind "slt") (grvpass-count-kind "fpack-unorm8") (grvpass-count-kind "funpack-unorm8")))
     (dolist (tri samples)
+      (grvpass-init-frame fr-ref)
+      (grvpass-init-frame fr-flt)
       (dotimes (l 8)
         (setf (aref fr-ref (+ +gf-in+ (* 0 8) l)) (first tri)
               (aref fr-ref (+ +gf-in+ (* 1 8) l)) (second tri)
@@ -1620,12 +1627,15 @@
               (aref fr-flt (+ +gf-in+ (* 1 8) l)) (second tri)
               (aref fr-flt (+ +gf-in+ (* 2 8) l)) (third tri)))
       (grvpass-build-tev-int-graph)
+      (grv-dead)
       (grvrun fr-ref bk)
       (grv-p-int-as-float 24)
+      (grv-dead)
       (grvrun fr-flt bk)
       (dotimes (ch 4)
-        (unless (= (aref fr-ref (+ +gf-out+ (* ch 8))) (aref fr-flt (+ +gf-out+ (* ch 8))))
-          (setq parity-ok 0))))
+        (dotimes (l 8)
+          (unless (= (aref fr-ref (+ +gf-out+ (* ch 8) l)) (aref fr-flt (+ +gf-out+ (* ch 8) l)))
+            (setq parity-ok 0)))))
     (grvpass-say "int-as-float(24): TEV blend/bias/asr/neg-mask/24b-cmp lowered and bit-exact"
                  (if (and (> rewritten 0) (= int-left 0) (= parity-ok 1)) 1 0)))
   ;; 2. 26-bit product refused at exact-bits=24, lowered to f64 at exact-bits=53 with bit-exact parity
@@ -1635,7 +1645,10 @@
         (c24 0) (c53 0) (mul-left 0) (ok 1))
     (grvpass-build-wide-int-graph)
     (setq c24 (grv-p-int-as-float 24))
+    (grvpass-init-frame fr-ref)
+    (grvpass-init-frame fr-f64)
     (grvpass-build-wide-int-graph)
+    (grv-dead)
     (dotimes (l 8)
       (setf (aref fr-ref (+ +gf-in+ (* 0 8) l)) #x3F7F0000
             (aref fr-ref (+ +gf-in+ (* 1 8) l)) #x3F400000
@@ -1644,8 +1657,10 @@
     (grvrun fr-ref bk)
     (setq c53 (grv-p-int-as-float 53))
     (setq mul-left (grvpass-count-kind "mul"))
+    (grv-dead)
     (grvrun fr-f64 bk)
-    (unless (= (aref fr-ref +gf-out+) (aref fr-f64 +gf-out+)) (setq ok 0))
+    (dotimes (l 8)
+      (unless (= (aref fr-ref (+ +gf-out+ l)) (aref fr-f64 (+ +gf-out+ l))) (setq ok 0)))
     (grvpass-say "int-as-float(24 vs 53): 26-bit mul refused at 24, exact in f64 at 53"
                  (if (and (= c24 0) (> c53 0) (= mul-left 0) (= ok 1)) 1 0)))
   ;; 3. Soundness guards: unsigned underflow into u2f and integer escaping to store must NOT lower
@@ -1664,7 +1679,79 @@
       (grv-root s1)
       (setq escape-cnt (grv-p-int-as-float 24)))
     (grvpass-say "int-as-float: unsigned-underflow u2f and store-escape stay integer"
-                 (if (and (= underflow-cnt 0) (= escape-cnt 0)) 1 0))))
+                 (if (and (= underflow-cnt 0) (= escape-cnt 0)) 1 0)))
+  ;; 4. 32-bit wrap and sign-disagreement guards at exact-bits=53 (clamped to 30 exact bits)
+  (let ((fr-ref (make-array 8192 :element-type 'u32 :initial-element 0))
+        (fr-flt (make-array 8192 :element-type 'u32 :initial-element 0))
+        (bk (make-array 4096 :element-type 'u32 :initial-element 0))
+        (ok 1))
+    (flet ((check-wrap (in0 bits build-fn)
+             (grvpass-init-frame fr-ref)
+             (grvpass-init-frame fr-flt)
+             (dotimes (l 8)
+               (setf (aref fr-ref (+ +gf-in+ l)) in0
+                     (aref fr-flt (+ +gf-in+ l)) in0))
+             (funcall build-fn)
+             (grv-dead)
+             (grvrun fr-ref bk)
+             (grv-p-int-as-float bits)
+             (grv-dead)
+             (grvrun fr-flt bk)
+             (unless (= (aref fr-ref +gf-out+) (aref fr-flt +gf-out+)) (setq ok 0))))
+      ;; u2f(byte + #xFFFFFFFF) with byte = 1 -> 0, not 2^32
+      (check-wrap #x3B808081 53
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "fpack-unorm8" (grv "input" :imm 0)))
+                           (s1 (grv "output" s0 (grv "u2f" (grv "add" b (grv "const" :imm #xFFFFFFFF))) :imm 0)))
+                      (grv-root s1))))
+      ;; u2f((byte << 12) * (byte << 12)) with byte = 255 -> wraps mod 2^32
+      (check-wrap #x3F800000 53
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "shl" (grv "fpack-unorm8" (grv "input" :imm 0)) (grv "const" :imm 12)))
+                           (s1 (grv "output" s0 (grv "u2f" (grv "mul" b b)) :imm 0)))
+                      (grv-root s1))))
+      ;; i2f(select(byte < 5, -1, 0)) with byte = 0 -> -1.0, not 2^32 - 1
+      (check-wrap 0 53
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "fpack-unorm8" (grv "input" :imm 0)))
+                           (sel (grv "select" (grv "ult" b (grv "const" :imm 5))
+                                     (grv "const" :imm #xFFFFFFFF) (grv "const" :imm 0)))
+                           (s1 (grv "output" s0 (grv "i2f" sel) :imm 0)))
+                      (grv-root s1))))
+      ;; i2f((byte << 23) + 2^23) with byte = 255 -> -2^31, not +2^31
+      (check-wrap #x3F800000 53
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "shl" (grv "fpack-unorm8" (grv "input" :imm 0)) (grv "const" :imm 23)))
+                           (s1 (grv "output" s0 (grv "i2f" (grv "add" b (grv "const" :imm #x00800000))) :imm 0)))
+                      (grv-root s1))))
+      ;; fpack-unorm8 reads float bits, never integer values: select(p, 1.0, 0.0) at 53 and select(p, #x1, 0) at 24
+      (check-wrap 0 53
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "fpack-unorm8" (grv "input" :imm 0)))
+                           (sel (grv "select" (grv "ult" b (grv "const" :imm 5))
+                                     (grv "const" :imm #x3F800000) (grv "const" :imm 0)))
+                           (s1 (grv "output" s0 (grv "u2f" (grv "fpack-unorm8" sel)) :imm 0)))
+                      (grv-root s1))))
+      (check-wrap 0 24
+                  (lambda ()
+                    (grv-reset)
+                    (let* ((s0 (grv "state0" :imm 0))
+                           (b (grv "fpack-unorm8" (grv "input" :imm 0)))
+                           (sel (grv "select" (grv "ult" b (grv "const" :imm 5))
+                                     (grv "const" :imm #x00000001) (grv "const" :imm 0)))
+                           (s1 (grv "output" s0 (grv "u2f" (grv "fpack-unorm8" sel)) :imm 0)))
+                      (grv-root s1)))))
+    (grvpass-say "int-as-float: 32-bit wrap, signed -1/min, and fpack-unorm8 float operand guards" ok)))
 
 (grvpass-test-w6-alg-float-narrow64)
 (grvpass-test-w7-signed-clamp-and-iv)

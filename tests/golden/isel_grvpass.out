@@ -65,4 +65,5 @@ per-backend expand-graph isolation and grvrun parity: 1
 int-as-float(24): TEV blend/bias/asr/neg-mask/24b-cmp lowered and bit-exact: 1
 int-as-float(24 vs 53): 26-bit mul refused at 24, exact in f64 at 53: 1
 int-as-float: unsigned-underflow u2f and store-escape stay integer: 1
+int-as-float: 32-bit wrap, signed -1/min, and fpack-unorm8 float operand guards: 1
 [exit 0]
