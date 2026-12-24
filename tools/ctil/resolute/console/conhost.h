@@ -781,7 +781,7 @@ int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint
 
 #ifndef CON_NO_HOST_FILES
 #define HOST_FILE_MAX 16u
-static int32_t host_fd[HOST_FILE_MAX]; /* LV2's descriptor + 1, 0: none */
+static int32_t host_fd[HOST_FILE_MAX]; /* the system's descriptor + 1, 0: none */
 
 int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len)
 {

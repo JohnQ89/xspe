@@ -61,9 +61,12 @@ struct __attribute__((packed, aligned(4))) lv2_stat {
 
 /* ---- conhost.h's files over LV2's ---- */
 
+static uint32_t fs_said; /* LV2's own number behind the last code of fs_error, for log_open */
+
 /* LV2's error as host_fs_*'s code */
 static int32_t fs_error(int64_t r)
 {
+	fs_said = (uint32_t)r;
 	switch ((uint32_t)r) {
 	case LV2_ENOENT: return CON_FS_ENOENT;
 	case LV2_EEXIST: return CON_FS_EEXIST;
@@ -258,14 +261,18 @@ int64_t lv2_answer(const char *call, uint32_t nr, const char *what, uint32_t exp
 #define DIR_TMP "/dev_hdd0/tmp"
 static void log_open(void)
 {
-	int64_t r = log_open_in(self_dir);
-	if (!r)
+	uint32_t said;
+	fs_said = LV2_EINVAL; /* a folder whose name leaves no room for the log's: no call is made */
+	if (!log_open_in(self_dir))
 		return;
+	said = fs_said;
 	LV2_CALL(LV2_EEXIST, DIR_TMP, sys_fs_mkdir, lv2_ptr(DIR_TMP), 0777);
 	if (log_open_in(DIR_TMP) == 0) {
 		lv2_puts(CTIL_NAME ": the log is in " DIR_TMP ", for ");
 		lv2_puts(self_dir);
-		lv2_puts(" takes none\n");
+		lv2_puts(" takes none: ");
+		put_num(said, 16, 8);
+		lv2_putc('\n');
 	}
 }
 
