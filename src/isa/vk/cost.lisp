@@ -210,7 +210,8 @@
    (*VK-LIMITS-API*). A command of a later core version is there by the first extension of the registry
    that has it, under any of its names: vkCmdPushDescriptorSet of 1.4 by \"VK_KHR_push_descriptor\" on 1.3"
   (let* ((c (vk-find-command name)) (in (vkc-in c)) (at (search "_VERSION_" in)))
-    (cond ((null at) in)
+    (cond ((string= in "registry") (error "~A: no feature or extension of the registry requires it" name))
+          ((null at) in)
           ((<= (vk-api-number (substitute #\. #\_ (subseq in (+ at 9)))) (vk-api-number *vk-limits-api*)) nil)
           (t (let ((p (find-if (lambda (p)
                                  (and (eq (getf (second p) :kind) :extension)

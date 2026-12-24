@@ -13,7 +13,8 @@
            (format t "coverage of ~A ~D/~D~%" what (- (length commands) (length missing)) (length commands))
            missing)))
   (format t "missing ~S~%" (mapcar #'vkc-name (coverage (format nil "core ~A" *vk-limits-api*)
-                                                        (remove-if (lambda (c) (vk-command-extension (vkc-name c)))
+                                                        (remove-if (lambda (c) (or (string= (vkc-in c) "registry")
+                                                                                   (vk-command-extension (vkc-name c))))
                                                                    *vk-command-list*))))
   (coverage "the registry" *vk-command-list*))
 

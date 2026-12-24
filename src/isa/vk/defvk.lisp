@@ -573,6 +573,8 @@
           (dolist (c (getf (cdr d) :commands))
             (when (and (second c) (vkc-insn (vk-find-command (first c))))
               (pushnew (cons (second c) (first c)) out :key #'car :test #'string=))))
+        (when (> (length out) 64)
+          (error "~D dynamic states have a DEFVK, and a pipeline's set of them has 64 bits" (length out)))
         (setq *vk-dynamic-list* (cons *vk-dynamic-states* (nreverse out)))))
     (cdr *vk-dynamic-list*))
 
