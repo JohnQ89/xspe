@@ -1462,6 +1462,19 @@ static void fe_conf_load(Fe *a)
 	}
 }
 
+void fe_log_where(const Fe *a, char *out, size_t size)
+{
+	if (!a->logpath[0])
+		snprintf(out, size,
+			 "No build has started since the menu opened. Each build writes gui/log.txt in its folder under "
+			 "%s/build-kit.",
+			 a->src);
+	else if (a->log_failed)
+		snprintf(out, size, "The log of the last build could not be written: %s", a->logpath);
+	else
+		snprintf(out, size, "The last build's log keeps them: %s", a->logpath);
+}
+
 /* ---- the children: the build, and a game in a kit ---- */
 
 void fe_build_start(Fe *a)
@@ -1483,6 +1496,8 @@ void fe_build_start(Fe *a)
 	if (a->logf)
 		fclose(a->logf);
 	a->logf = fopen(logp, "w");
+	snprintf(a->logpath, sizeof a->logpath, "%s", logp);
+	a->log_failed = !a->logf;
 	char key[64], gpu[48], ccdef[32] = "";
 	snprintf(key, sizeof key, "gpu.%s", m->name);
 	const char *g = fe_conf_get(a, key);

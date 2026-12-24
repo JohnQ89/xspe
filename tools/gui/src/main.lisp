@@ -14,6 +14,8 @@
   (copy-text (slot-address ui root-slot) root n)
   (mem-write 8 (slot-address ui 1152) 0)
   (mem-write 8 (slot-address ui 14) 0)
+  (mem-write 8 (slot-address ui log-path-slot) 0)
+  (setq *log-failed* 0)
   (dotimes (i 6) (mem-write 8 (slot-address ui (+ 4 i)) 0))
   (dotimes (i 6) (mem-write 8 (slot-address ui (+ sync-part-slot i)) 0))
   (mem-write 8 (slot-address ui 1154) 0)

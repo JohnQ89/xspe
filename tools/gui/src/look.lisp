@@ -151,6 +151,27 @@
 
 ;;; ---- the picture -------------------------------------------------------------------------
 
+(defun words-wrapped (x y w s n face px col a)
+  "a text in lines of the width W from Y down, broken at a space, or in a word that is wider than a line: a path
+   -> the bytes drawn, of N"
+  (declare (type s32 x y w a) (type u32 s n face px col))
+  (let ((from 0))
+    (declare (type u32 from))
+    (loop while (< from n) do
+      (let ((used 0) (k from) (space 0) (at (+ s from)) (rest (- n from)))
+        (declare (type s32 used) (type u32 k space at rest))
+        (do-chars (g at rest face px i)
+          (let ((c (mem-read 8 (+ at i))))
+            (when (= c 32) (setq space (+ from i)))
+            (when (> (+ used (aref *gl-adv* g)) w) (return))
+            (setq used (+ used (aref *gl-adv* g)) k (+ from i *char-bytes*))))
+        (when (and (< k n) (> space from)) (setq k space))
+        (when (= k from) (return))
+        (words x y w (+ s from) (- k from) face px col a)
+        (setq from k y (+ y (line-height face px)))
+        (loop while (and (< from n) (= 32 (mem-read 8 (+ s from)))) do (setq from (+ from 1)))))
+    from))
+
 (defmacro share (a k) "the opacity A times K" `(truncate (* (float ,a 1d0) ,k)))
 
 (defun list-shift ()
@@ -295,6 +316,11 @@
       (when (= 1 (draw-banks (aref (tb-arg tb) i) lx (+ ty lh (truncate (max 3d0 (* 5d0 *sf*)))) (- right lx)
                              (truncate (* (float lh 1d0) 1.6d0)) (share words-a (* (- near 0.5d0) 2d0))))
         (setq about-n 0)))
+    ;; where the log is has a path, which is said whole
+    (when (and chosen (= act-clear (aref (tb-act tb) i)) (> about-n 0))
+      (words-wrapped lx (+ ty lh (truncate (max 2d0 (* 3d0 *sf*)))) (- right lx used) about about-n face-regular *px2* ice
+                     (share words-a (* (- near 0.5d0) 2d0)))
+      (setq about-n 0))
     (when (and chosen (> about-n 0))
       (words lx (+ ty lh (truncate (max 2d0 (* 3d0 *sf*)))) (- right lx used) about about-n face-regular *px2* ice
              ;; why a grey row is grey is as light as any other row's words

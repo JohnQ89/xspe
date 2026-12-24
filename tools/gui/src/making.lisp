@@ -30,6 +30,7 @@
 (defparameter *log-at* 0)               ; their places, and behind them a newline
 (defparameter *log-file* -1)            ; the build's log.txt, which has them whole
 (defparameter *log-file-n* 0)
+(defparameter *log-failed* 0)          ; 1: the last build's log could not be made
 
 (defun log-kept () (min *log-n* log-lines))
 (defun log-row (i)
@@ -137,6 +138,23 @@
     (mem-write 8 dst 0))
   0)
 
+;; (the C menu's words: fe_log_where, tools/gui/front.c)
+(defun log-where (ui)
+  "where the messages are kept, added to the line"
+  (declare (type xmb ui))
+  (let ((path (slot-address ui log-path-slot)))
+    (declare (type u32 path))
+    (cond ((= 0 (mem-read 8 path))
+           (line-more "No build has started since the menu opened. Each build writes gui/log.txt in its folder under ")
+           (if (= 0 (mem-read 8 (slot-address ui 5)))
+               (line-more "build-kit in xspe's sources.")
+               (progn (add-text (slot-address ui 5)) (line-more "/build-kit."))))
+          (t (if (= 1 *log-failed*)
+                 (line-more "The log of the last build could not be written: ")
+                 (line-more "The last build's log keeps them: "))
+             (add-text path))))
+  nil)
+
 ;;; ---- the build --------------------------------------------------------------------------------------
 
 (defun make-line (ui at n)
@@ -176,6 +194,8 @@
       (folder (:text out) "/gui")
       (line-parts (:text out) "/gui/log.txt")
       (setq *log-file* (host-file-create *line* *line-n*) *log-file-n* 0)
+      (copy-text (slot-address ui log-path-slot) *line* *line-n*)
+      (setq *log-failed* (if (< *log-file* 0) 1 0))
       (setf (ui-launch-argv-len ui) 0)
       (word (:text (slot-address ui 4)))
       (word "--build") (word (machine-text m 0)) (word (add-mode-name mode))

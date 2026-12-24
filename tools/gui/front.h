@@ -173,6 +173,8 @@ typedef struct Fe {
 	int phase, step, total, bmach;
 	char bmode[4], bout[PATH_MAX], lastline[512];
 	FILE *logf;
+	char logpath[PATH_MAX + 16]; /* the last build's log, "" before one started */
+	int log_failed;              /* 1: it could not be opened for writing */
 
 	Child r; /* the game that runs */
 	char rgame[256], rcons[128];
@@ -316,6 +318,8 @@ void fe_conf_move(Fe *a, const char *from, const char *to);
 /* the disks of PRE, "opt.<machine>.<mode>.", with one image each: a --hdX beside a --hdX-rw is taken out, and said */
 void fe_disk_one(Fe *a, const char *pre);
 void fe_build_start(Fe *a);
+/* where the messages are kept, as the Messages page says it */
+void fe_log_where(const Fe *a, char *out, size_t size);
 void fe_build_stop(Fe *a);
 /* a run of KIT with the game G (-1: none, the machine boots its own disks), the options of the configuration, and
    --commit NAME for one disk that Disks marked (commit.<machine>.<mode>.hdX, taken out as it is used) */

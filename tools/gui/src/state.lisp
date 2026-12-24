@@ -28,7 +28,8 @@
 (defconstant sync-text-slot 2187 "the stage of the one that runs, or a name")
 (defconstant sync-folder-slot 2188 "where the builder would put them")
 (defconstant sync-branch-slot 2189)
-(defconstant total-slots 2190)
+(defconstant log-path-slot 2190 "the last build's log, \"\" before one started")
+(defconstant total-slots 2191)
 (defconstant max-folders 64)
 (defconstant config-limit 524288)
 

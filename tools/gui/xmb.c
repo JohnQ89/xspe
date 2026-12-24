@@ -117,6 +117,7 @@ typedef struct {
 	int badge; /* 0 none, 1 ready, 2 refused, 3 building */
 	const char *ext;
 	char title[200], val[64], sub[240];
+	const char *long_sub; /* in sub's place, wrapped: a path, which one line would cut */
 	uint32_t val_col;
 } Item;
 
@@ -190,6 +191,7 @@ typedef struct {
 	double panelv, ppos;
 	double focus_t, hover_t; /* when the focused / hovered submenu item changed, for delayed descriptions */
 	int last_hover_id;
+	char log_where[PATH_MAX + 192]; /* Messages: where the log is (fe_log_where) */
 	char ptitle[200], pstatus[64], psub[320];
 	uint32_t pstatus_col;
 	Row rows[MAXROW];
@@ -1316,7 +1318,9 @@ static void make_items(App *a, int cat)
 		snprintf(it->sub, sizeof it->sub, "Output from builds and running games.");
 		it = add(a, A_LOG_CLEAR, 0, IK_GLYPH, G_TRASH);
 		snprintf(it->title, sizeof it->title, "Clear messages");
-		snprintf(it->sub, sizeof it->sub, "The file log.txt of each build keeps them.");
+		fe_log_where(f, a->log_where, sizeof a->log_where);
+		snprintf(it->sub, sizeof it->sub, "%.*s", (int)sizeof it->sub - 1, a->log_where);
+		it->long_sub = a->log_where;
 		break;
 	}
 	case C_SETTINGS: {
@@ -3114,7 +3118,11 @@ static void draw_items(App *a, const Lay *l, int al)
 			text(a, l, lx, ty, lw, it->title, near > 0.5 ? FT_BOLD : FT_REG, l->font, la);
 			if (has_sub) {
 				int sa = (int)(la * (near - 0.5) * 2 * df * 0.88);
-				text_col(a, l, lx, ty + lh + (int)xmax(2, 3 * l->sf), lw, it->sub, FT_REG, l->font2, X_ICE, sa);
+				int sy = ty + lh + (int)xmax(2, 3 * l->sf);
+				if (it->long_sub)
+					wrap_col(a, l, lx, sy, lw, it->long_sub, FT_REG, l->font2, X_ICE, sa, 0);
+				else
+					text_col(a, l, lx, sy, lw, it->sub, FT_REG, l->font2, X_ICE, sa);
 			}
 			if (has_prog) {
 				int bw = (int)xmin(rx - lx, 420 * l->sf);
@@ -4112,7 +4120,7 @@ static int dump(App *a, const char *path)
 			fprintf(f, " = %s", it->val);
 		fprintf(f, "\n");
 		if (i == a->isel[a->cat] && it->sub[0] && !a->panel)
-			fprintf(f, "    about: %s\n", it->sub);
+			fprintf(f, "    about: %s\n", it->long_sub ? it->long_sub : it->sub);
 	}
 	if (a->panel) {
 		make_rows(a);

@@ -1166,6 +1166,25 @@ archive; the GUI clones it into src/ via libgit2 and pulls origin/main on
 request. LICENSE (GPL-3.0-or-later) gives the terms."
 fi
 
+# where a failed build's messages are (tools/gui/front.c, fe_build_start); the apps make no kit
+log_note=
+case $os in
+android | ios) ;;
+*)
+	log_note="
+The log of a build
+------------------
+
+Each build writes its messages to the file
+
+    src/build-kit/<console>.<mode>/gui/log.txt
+
+where src is the source tree. The Messages page of xspe names the file of the
+last build.
+"
+	;;
+esac
+
 cat >"$stage/README" <<EOR
 xspe $short for $target
 
@@ -1178,7 +1197,7 @@ Starting xspe
 -------------
 
 $start
-
+$log_note
 xcc
 ---
 

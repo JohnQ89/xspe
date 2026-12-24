@@ -100,6 +100,11 @@ list: PlayStation of the tests (Ready)
   info Short name = ps1 (hle mode)
   info Emulator file = (not known)
   info Build folder = ps1.hle
+== messages
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+  item All messages = 0 lines
+> item Clear messages
+    about: No build has started since the menu opened. Each build writes gui/log.txt in its folder under WORK/tree/build-kit.
 == group2
 bar: Games [Home consoles] Handhelds Arcade Computers Other machines Making Messages Settings
 > item Nintendo 64 of the tests = Unfinished

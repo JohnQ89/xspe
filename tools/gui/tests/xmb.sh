@@ -57,6 +57,10 @@ run set_keep $S --key enter --key right --key right --key enter --key down --key
 run set_cc $S --key down --key down --key enter --key right --key right --key enter
 run flag_keep --more --key right --key down --key enter --key down --key down --key down --key right --key enter --key right --key enter
 
+# the Messages page says where the log is, or that no build has started
+printf 'games=%s\n' "$work/g1" > "$work/messages.cfg"
+run messages --key right --key right --key right --key right --key right --key right --key right --key down
+
 # the machines in the groups of their kinds (tests/tree/cmake/kinds.cmake), zz of a kind that it does not declare
 R=
 for n in 2 3 4 5; do R="$R --key right"; printf 'games=%s\n' "$work/g1" > "$work/group$n.cfg"; run group$n --more $R; done

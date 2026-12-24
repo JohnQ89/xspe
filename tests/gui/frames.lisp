@@ -91,7 +91,18 @@
     ;; a window with more dots than the room has: the smaller picture is said, with both shares
     (screen-size 3840 2160)
     (xmb-init *reloaded* root 9 conf 19)
-    (host-write-udec (ui-games *reloaded*)) (host-newline))
+    (host-write-udec (ui-games *reloaded*)) (host-newline)
+    ;; where the log is, a path wider than a line: every byte of it is drawn, and the Messages page's picture
+    (screen-size 320 180)
+    (screen-open ui 0)
+    (let ((at #x4000) (n 0))
+      (declare (type u32 at n))
+      (setq n (put-literal at "The last build's log keeps them: C:/Users/somebody/Downloads/xspe-nightly-windows-x86_64/src/build-kit/ps1.hle/gui/log.txt"))
+      (host-write-udec (words-wrapped 0 0 100 at n face-regular 8 white 255)) (host-write-char 32) (host-write-udec n) (host-newline))
+    (xmb-event ui key-home)
+    (dotimes (i 12) (xmb-event ui key-right))
+    (xmb-event ui key-left) (xmb-event ui key-down)
+    (snapshot ui))
   0)
 
 #-ctil (main)

@@ -83,6 +83,8 @@ Making PlayStation of the tests was stopped.
     about: Stopped.
   item Make it again
   item View build log
+== the messages' page says where the last build's log is
+The last build's log keeps them: MAKE/tree/build-kit/ps1.lle/gui/log.txt
 == the messages
   info 
   info $ MAKE/builder --build ps1 hle --src MAKE/tree --out MAKE/tree/build-kit/ps1.hle --jobs 4 --vk-limits spec -D XSPE_GPUS=sw -D CMAKE_C_COMPILER=xcc

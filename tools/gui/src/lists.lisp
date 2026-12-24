@@ -455,7 +455,7 @@
       ((= c cat-messages)
        ;; (on every system: a game's words and the menu's own come here too, with no sources and no builder)
        (item (act-messages) icon-page ("All messages") ((plural *log-n* " line")) ("Output from builds and running games."))
-       (item (act-clear) icon-trash ("Clear messages") () ("The file log.txt of each build keeps them.")))
+       (item (act-clear) icon-trash ("Clear messages") () ((log-where ui))))
       ((= c cat-settings)
        (item (act-jobs) icon-jobs ("Jobs at once")
              ((edit-words ui act-jobs 0
