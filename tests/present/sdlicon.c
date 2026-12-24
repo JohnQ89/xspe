@@ -4,10 +4,19 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <SDL3/SDL.h>
 
 #include "sdl3.h"
+
+/* ctilrt.h's 256- and 512-bit divisions call themselves, so GCC keeps them at -O0 though nothing here uses them, and
+ * they call the trap */
+void CTIL_N(trap)(const char *what, const char *where)
+{
+	fprintf(stderr, "ctil trap: %s (%s)\n", what, where);
+	exit(1);
+}
 
 int main(void)
 {
