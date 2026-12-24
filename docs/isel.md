@@ -650,9 +650,11 @@ worker processes (`worker-map`, `src/core/worker.lisp`; `ctil --workers`,
 workers (by default one for each physical core, at most one for each 2 GiB
 of memory). With 1 worker the search
 runs in ctil alone, as before; the plans are the same byte for byte with
-any count (isel_workers). The proofs of a pair's plans and their checks on
-samples (`prove-guest-tilings`, `print-guest-tilings` with samples) give
-the instructions to the workers too, each instruction's lines kept in its
+any count (isel_workers). So are the files that the build prints plans
+and tiles to: their equal lists are one list each (`equal-lists-once`,
+isel_pllabels). The proofs of a pair's plans and their checks on samples
+(`prove-guest-tilings`, `print-guest-tilings` with samples) give the
+instructions to the workers too, each instruction's lines kept in its
 place; an instruction's samples come from a seed of its name
 (`guest-sample-seed`), so they are the same whatever was checked before it
 and with any count.

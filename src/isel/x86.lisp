@@ -202,7 +202,7 @@
       (format t "(in-package :isel)~%")
       (let ((*package* (find-package :keyword)) (*print-circle* t))
         (format t "(setq isel::*x86-tiles* '")
-        (prin1 ts)
+        (prin1 (equal-lists-once ts))
         (format t ")~%"))))
 
   ;; ---- tiles for the search only ---------------------------------------------------

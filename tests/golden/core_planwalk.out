@@ -3,6 +3,7 @@ ok not the same: a longer list, a dotted one, a float, a letter's case, a vector
 ok two plans of 60 steps, made apart
 ok and with another leaf
 ok a list of 100000
+ok equal strings are one string, whatever the lists around them
 ok the operations of 60 steps
 ok each once, where it comes last
 ok in another order of the plans

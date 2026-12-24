@@ -1399,6 +1399,12 @@ xspe_eval_test(isel_cbcx86_native ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/cbcnati
 set_tests_properties(isel_cbcx86_native PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_cbcx86_native OPTS --workers ${XSPE_CTIL_WORKERS})
+# a tiles file and a plan file the same, byte for byte, from 1 worker and from 2; no search cache, which would give the
+# second search the first one's plans
+xspe_eval_test(isel_pllabels ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86}
+    ${CMAKE_CURRENT_LIST_DIR}/pllabels.lisp)
+set_tests_properties(isel_pllabels PROPERTIES PROCESSORS 2)
+xspe_ctil_opts(TESTS isel_pllabels OPTS --workers 2 --set "search-cache=")
 # the structurizer (src/isel/struct.lisp, Ramsey's placement, for any guest): named graphs, lowered to C
 # (structc.lisp, lower_struct) and evaluated, then random graphs walked through the graph and through
 # the tokens, and structured exactly when they are reducible (struct.lisp, isel_struct)

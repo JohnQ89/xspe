@@ -27,6 +27,9 @@
 (walk-check "two plans of 60 steps, made apart" (same-plans-p (diamond 60 (list :leaf 'x)) (diamond 60 (list :leaf 'x))) t)
 (walk-check "and with another leaf" (same-plans-p (diamond 60 (list :leaf 'x)) (diamond 60 (list :leaf 'y))) nil)
 (walk-check "a list of 100000" (let ((l (loop for i below 100000 collect i))) (same-plans-p l (copy-list l))) t)
+(let* ((s (copy-seq "s")) (shared (list (list s 1) (list s 2))) (apart (list (list (copy-seq "s") 1) (list (copy-seq "s") 2))))
+  (walk-check "equal strings are one string, whatever the lists around them"
+              (string= (search-cache-text (equal-lists-once shared)) (search-cache-text (equal-lists-once apart))) t))
 (flet ((ops (plans) (plans-ops-once plans #'cddddr)))
   (walk-check "the operations of 60 steps" (ops (list (diamond 60 '(:leaf x)))) '(even odd))
   (let* ((a (list :op 'a :i64 '(:i64) '(:leaf x))) (b (list :op 'b :i64 '(:i64 :i64) a '(:call f))) (s (list :static '(= f 0) b a))
