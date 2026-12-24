@@ -60,14 +60,15 @@ static int looped(int n)
 
 int main(void)
 {
-	int a, b, c, d;
+	int a, b, c, d, k;
 	for (a = 0; a < 3; a++)
 		for (b = 0; b < 3; b++)
 			for (c = 0; c < 3; c++)
 				for (d = 0; d < 3; d++) {
 					joined(a, b, c);
 					both(a, b, c, d);
-					printf("%d %d %d %d: %d %d %d", a, b, c, d, hits, kept(a, b, c), other(a, b));
+					k = kept(a, b, c); /* it counts a hit: apart, for a call's arguments have no order */
+					printf("%d %d %d %d: %d %d %d", a, b, c, d, hits, k, other(a, b));
 					if (ranked((unsigned)a * 3u, (unsigned)b)) hit();
 					printf(" %d\n", hits);
 				}
