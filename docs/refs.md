@@ -7996,10 +7996,11 @@ No leaked Portfolio source is a source, and no 3DO header that is marked confide
   MIT (Copyright (c) 2026 Samuele Voltan). Interface facts, names and numbers; its README says that they were
   generated from the SDK's headers; none of its text is taken. Read for: software interrupt numbers, folio vector
   slots and names, structure offsets, error values, the kernel's behaviour, the big-endian ARM60, the 3DO AIF image
-  (`aif.py`) and the Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py`
-  holds numbers and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and libraries), and
-  that the system's behaviour is read from disassembly of its images. It does not say under what terms its author had
-  the SDK. What rests on that behaviour alone: `src/os/portfolio/README.md`, "Sources".
+  (`aif.py`) and the Opera filesystem (`disc.py`). Four list functions of `src/os/portfolio/mem.lisp` are derived
+  from its `runtime/pf_kernel.cpp` and carry its copyright and license. Provenance: its README says that
+  `sdk_tables.py` holds numbers and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and
+  libraries), and that the system's behaviour is read from disassembly of its images. It does not say under what terms
+  its author had the SDK. What rests on that behaviour alone: `src/os/portfolio/README.md`, "Sources".
 - **[3DOSWI]** 3DO Development Repo, "Software interrupts" of Portfolio,
   https://3dodev.com/documentation/software/opera/portfolio_os/software_interrupts, CC BY-SA 4.0, last changed
   2022-11-07, read 2026-12-24: software interrupt numbers and prototypes. The page names an SDK header for most
