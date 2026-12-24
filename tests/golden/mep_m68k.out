@@ -8,5 +8,5 @@ mep host tiles (74): mov neg sub or and xor nor extb exth extub extuh srl sra sl
   moveq #x5A,d0  [cost=627] -> (ISA.MEP::MOV_I8 2 90) | sat=proved | parity=10/10
   moveq #-7,d0   [cost=627] -> (ISA.MEP::MOV_I8 2 249) | sat=proved | parity=10/10
 m68k -> mep single-insn: 8/8 SAT-proved, 80/80 runs match
-m68k -> mep composed kernel [cost=2508] -> (ISA.MEP::MOV_I8 3 252) (ISA.MEP::MOV 4 1) (ISA.MEP::ADD_I6 4 5) (ISA.MEP::SUB 3 4) (ISA.MEP::NEG 2 3) | sat=proved | parity=10/10
+m68k -> mep composed kernel [cost=1881] -> (ISA.MEP::MOV_I8 3 247) (ISA.MEP::SUB 3 1) (ISA.MEP::NEG 2 3) | sat=proved | parity=10/10
 [exit 0]

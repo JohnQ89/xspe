@@ -7,5 +7,5 @@ ip2k host tiles (6): subw_l addw_l movw_l orw_l andw_l xorw_l
   subqb #3,d0    [cost=1] -> (addw_l 253) | sat=proved | parity=9/9
   moveq #x5A,d0  [cost=1] -> (movw_l 90) | sat=proved | parity=9/9
 m68k -> ip2k single-insn: 7/7 SAT-proved, 63/63 runs match
-m68k kernel -> ip2k [cost=3]: (addw_l 5) (subw_l 252) (subw_l 0), bytes 7B 05 7A FC 7A 00, sat=proved, 256/256 agree
+m68k kernel -> ip2k [cost=2]: (subw_l 247) (subw_l 0), bytes 7A F7 7A 00, sat=proved, 256/256 agree
 [exit 0]

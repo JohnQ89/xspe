@@ -1,4 +1,4 @@
-ev67 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
+ev67 -> ev67: 245 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -119,7 +119,7 @@ inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 andnot.i (reg ra) (ash 65535 (- (* 8 (wrap 3 lit)) 64))) when (/= rc 31) verified 50/50
 extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
 extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -204,7 +204,7 @@ itoff [1004] (%1 itoff (reg ra)) when (/= fc 31) verified 50/50
 ev67: 202 instructions with one register result or a store, 202 covered
 not covered:
 383 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev4 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
+ev4 -> ev67: 245 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -309,7 +309,7 @@ inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 andnot.i (reg ra) (ash 65535 (- (* 8 (wrap 3 lit)) 64))) when (/= rc 31) verified 50/50
 extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
 extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -361,7 +361,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev4: 153 instructions with one register result or a store, 153 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev56 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
+ev56 -> ev67: 245 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -470,7 +470,7 @@ inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 andnot.i (reg ra) (ash 65535 (- (* 8 (wrap 3 lit)) 64))) when (/= rc 31) verified 50/50
 extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
 extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -524,7 +524,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev56: 159 instructions with one register result or a store, 159 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev5 -> ev5: 196 ev5 tiles (prices: the model's latency tables)
+ev5 -> ev5: 195 ev5 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -629,7 +629,7 @@ inswh.i [1001] (%1 inswh.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwl [1001] (%1 mskwl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 mskwl.i [1001] (%1 mskwl.i (reg ra) lit) when (/= rc 31) verified 50/50
 mskwh [1001] (%1 mskwh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-mskwh.i [1001] (%1 mskwh.i (reg ra) lit) when (/= rc 31) verified 50/50
+mskwh.i [1001] (%1 andnot.i (reg ra) (ash 65535 (- (* 8 (wrap 3 lit)) 64))) when (/= rc 31) verified 50/50
 extll [1001] (%1 extll (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extll.i [1001] (%1 extll.i (reg ra) lit) when (/= rc 31) verified 50/50
 extlh [1001] (%1 extlh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
