@@ -309,7 +309,17 @@
   (headers)
   (at -1 0)
   (say-code "after a lost packet, none:" (progn (vorbis-restart *vd*) (at -1 0)))
-  (say-code "  then:" (at 1000 0)))
+  (say-code "  then:" (at 1000 0))
+  ;; positions that no stream has, as a changed page can hold: taken as none
+  (headers)
+  (at -1 0)
+  (say-code "position -2^63 cuts nothing:" (at (- (ash 1 63)) 0))
+  (say-code "  nor at the end of the stream:" (at (- (ash 1 63)) 1))
+  (headers)
+  (at -1 0)
+  (say-code "position 2^63 - 1:" (at (- (ash 1 63) 1) 0))
+  (say-code "  the next:" (at -1 0))
+  (say-code "  the last, ending at 70:" (at 70 1)))
 
 ;;; ---- Ogg -----------------------------------------------------------------------
 

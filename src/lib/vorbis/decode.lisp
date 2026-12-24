@@ -103,7 +103,7 @@ to PAST go to OUT"
          (channels (vd-channels vd))
          ;; the slope between the two is the shorter block's
          (s (ash (min p n) -1))
-         (small (if (= (ash (min p n) 0) (vd-block0 vd)) 0 1))
+         (small (if (= (min p n) (vd-block0 vd)) 0 1))
          (w (* small 4096))
          (saved (* c +vb-half+))
          (ps (- (ash p -2) (ash s -1)))
@@ -151,7 +151,9 @@ to OUT (wide; FORMAT +VORBIS-S16+ or +VORBIS-F32+), room for MAX a channel -> th
           (when (= (br-eop br) 1) (return-from vorbis-decode +vorbis-e-packet+)))
         (when (> count max) (return-from vorbis-decode +vorbis-e-buffer+))
         (vb-floors vd (aref (vd-mode-map vd) mode) half)
-        ;; the position (Appendix A.2)
+        ;; the position (Appendix A.2). A changed page holds any 64 bits: a negative position, or one that no stream
+        ;; reaches, is taken as none, and the sums below stay within 64 bits
+        (unless (<= 0 granule #x3FFFFFFFFFFFFFFF) (setq granule -1))
         (setq past count)
         (let ((advance (+ (ash (if (= p 0) (vd-block0 vd) p) -2) (ash n -2)))
               (returned (vd-returned vd))

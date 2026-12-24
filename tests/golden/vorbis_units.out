@@ -92,6 +92,11 @@ position 100 after 32 samples is a later start: 32
 one page that is first and last, at 5, cuts the end: 5
 after a lost packet, none: 0
   then: 32
+position -2^63 cuts nothing: 32
+  nor at the end of the stream: 32
+position 2^63 - 1: 32
+  the next: 32
+  the last, ending at 70: 6
 crc ok
 one stream, a packet across two pages, the last page:
   packet of 30 bytes of 1 bos 1 eos 0 granule 0
