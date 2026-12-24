@@ -89,7 +89,8 @@ cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=
 
 | Cache variable | Meaning |
 |---|---|
-| `XSPE_A64_FEATURES` | the A64 host's features: `native` (AT_HWCAP/AT_HWCAP2 of the building CPU, on a native A64 build), `all`, or a list such as the script's `fp16;...;sve2;i8mm;bf16;mte` |
+| `XSPE_A64_FEATURES` | an arm64-v8a kit's features: `native` (the ABI's baseline, FP and AdvSIMD, also when the building CPU is an A64 one), `all`, or a list such as the script's `fp16;...;sve2;i8mm;bf16;mte` |
+| `XSPE_X86_FEATURES` | an x86 or x86_64 kit's features: `native` (the ABI's baseline: SSE to SSE4.2 and POPCNT [ANDROIDABI]), `all`, or a list; its cost model is that of the core which `XSPE_ANDROID_CPU` names, `generic` when none is named |
 | `XSPE_CPU_SYSFS` | where `cmake/cputopo.cmake` reads the processor's clusters: empty (the building CPU), a pulled tree's path, or `adb` (the attached device) |
 | `XSPE_HOSTISA_DEVICE` | a device's measured rows over its host's table (`src/hostisa/<option>/<host>-<device>.lisp`), e.g. `tensor-g4` |
 

@@ -28,7 +28,7 @@
 # selection uses only forms whose :cpuid/:feature it lists) and
 # <build>/gen/hostcpu.h (the same as C #defines, XSPE_GEN_DIR). Sets
 # XSPE_HOST_COST_CPU on x86: the cost model of src/isa/x86/cost that matches
-# the building CPU's core, or generic (core's generic-cpu,
+# the building CPU's core (an Android kit's: XSPE_ANDROID_CPU's), or generic (core's generic-cpu,
 # src/core/cost/generic.lisp) when it is none of theirs, for
 # XSPE_COST_CPU=auto (src/isa/x86/files.cmake).
 include_guard(GLOBAL)
@@ -39,9 +39,10 @@ set(XSPE_A64_FEATURES native CACHE STRING
 
 # the ISA of the kit's CPU host, before src/files.cmake resolves XSPE_HOST
 set(xspe_hc_proc "${CMAKE_SYSTEM_PROCESSOR}")
-if(XSPE_PLATFORM STREQUAL "android" AND XSPE_ANDROID_ABI)
-    # the ABI's CPU host (cmake/androidapi.cmake, xspe_android_host)
-    if(XSPE_ANDROID_ABI STREQUAL "arm64-v8a")
+if(XSPE_PLATFORM STREQUAL "android")
+    # the ABI's CPU host (cmake/androidapi.cmake, xspe_android_host). No ABI: the first configure of a build that
+    # names none, which cmake/android.cmake then gives arm64-v8a
+    if(NOT XSPE_ANDROID_ABI OR XSPE_ANDROID_ABI STREQUAL "arm64-v8a")
         set(xspe_hc_proc aarch64)
     elseif(XSPE_ANDROID_ABI MATCHES "^x86")
         set(xspe_hc_proc x86_64)
@@ -160,9 +161,14 @@ endif()
 
 set(xspe_hc_march "")
 if(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android")
-    # the device's core is not known: the ABI's level and core's generic cost model
+    # the device's core is XSPE_ANDROID_CPU's (cmake/android.cmake); none named: the ABI's level, which has core's
+    # generic cost model
     set(xspe_hc_march x86-64-v2)
-    set(XSPE_HOST_COST_CPU generic)
+    if(XSPE_ANDROID_CPU)
+        set(xspe_hc_march ${XSPE_ANDROID_CPU})
+    endif()
+    include(${CMAKE_CURRENT_LIST_DIR}/costauto.cmake)
+    xspe_cost_cpu_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
 elseif(xspe_hc_isa STREQUAL "x86")
     # The core the C compiler resolves the build's -march to (clang: -target-cpu of
     # -###; gcc: -march= of -Q --help=target), for the cost model: -march=native,
