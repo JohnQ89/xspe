@@ -152,17 +152,17 @@ if(XSPE_GPU STREQUAL "amdgpu")
         ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
         ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
-# the software presenter runs SX compute shaders through grvrun.lisp (swgrvraster.lisp + sxspr.lisp) on every CPU host;
-# on x86-64 it also loads the AVX2 fragment back end (grvx64.lisp), whose plans come right after it
-if(XSPE_GPU STREQUAL "sw")
+# CPU-drawn presenters (sw, nvrm, d3dkmt_nv) run grv on grvrun.lisp, and x86-64 adds the AVX2 lanes (grvx64.lisp)
+if(XSPE_GPU MATCHES "^(sw|nvrm|d3dkmt_nv)$")
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp)
     if(XSPE_HOST STREQUAL "x86")
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/x86class.lisp ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp)
         set(XSPE_GRVX64 ON)
     endif()
+endif()
+if(XSPE_GPU STREQUAL "sw") # SX compute shaders: swgrvraster.lisp + sxspr.lisp
     list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
+        ${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp)
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/recpairs.cmake)
