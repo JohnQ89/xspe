@@ -27,9 +27,8 @@
 (defparameter *p1-cnt* #xFF)            ; Player 1 inputs (active-low)
 (defparameter *p2-cnt* #xFF)            ; Player 2 inputs (active-low)
 (defparameter *status-b* #x0F)          ; Start/Select active-low (low 4 bits = 1)
-;; Work RAM; its lines are the recompiler's, in no state
+;; Work RAM
 (define-code-watch :base #x100000 :bytes #x10000 :views (0))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun mem-power-on ()
   (setq *bios-vectors* (if (> *bios-size* 0) 1 0)

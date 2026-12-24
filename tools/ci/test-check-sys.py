@@ -156,6 +156,11 @@ def main():
         expect_case('those of a code watch in another package', watch_tree('*code-dirty*', watched='foo.ram'), '*code-dirty* here is a name of foo that no variable has'),
         expect_case('a name that the code watch does not make', watch_tree('*code-dirt*'), '*code-dirt* here is a name of foo that no variable has'),
         expect_case('a name that only the file of the code watch has', watch_tree('*other*'), '*other* here is a name of foo that no variable has'),
+        expect_case(
+            'the first name of define-run-variables, misspelled',
+            names_tree('*disc-buffer*', home='foo', more='(define-run-variables *disc-bufer* *disc-buffer*)\n'),
+            'src/sys/foo/disc.lisp:3: *disc-bufer* here is a name of foo that no variable has',
+        ),
         expect_case('a hook that run exports', hook_tree('(defun machine-before-save () nil)\n'), ''),
         expect_case(
             'a hook that run does not export',

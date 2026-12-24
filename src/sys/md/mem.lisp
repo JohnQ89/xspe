@@ -56,9 +56,8 @@
 (defparameter *z80-reset* 1)            ; 1: the Z80 is held in reset
 (defparameter *said-z80* 0)
 (defparameter *said-unmapped* 0)
-;; work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+;; work RAM: FF0000h, and FFFF0000h by a short absolute address
 (define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 (defparameter *tmss* 0)                 ; A14000h's long
 (defparameter *unmapped* 0)             ; accesses where nothing answers
 

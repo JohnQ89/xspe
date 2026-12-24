@@ -57,9 +57,7 @@
 
 ;; the machine's state, for save states: the R3000A and the HLE BIOS, the
 ;; devices and the GPU (VRAM in it), RAM in guest memory
-(define-state :packages (:sys.ps1 :sys.ps1.bios)
-              ;; the recompiler's code lines (sched.lisp), not the machine's
-              :except (sys.ps1::*code-lines* sys.ps1::*code-dirty* sys.ps1::*code-ndirty* sys.ps1::*code-overflow*))
+(define-state :packages (:sys.ps1 :sys.ps1.bios))
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

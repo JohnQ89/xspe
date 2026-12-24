@@ -21,9 +21,8 @@
 (defparameter *jamma-p2* #xFFFF)
 (defparameter *jamma-sys* #xFFFF)
 (defparameter *jamma-dip* #xFFFF)
-;; Work RAM; its lines are the recompiler's, in no state
+;; Work RAM
 (define-code-watch :base #x100000 :bytes #x10000 :views (0))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun cave-mem-power-on ()
   (setq *jamma-p1* #xFFFF *jamma-p2* #xFFFF *jamma-sys* #xFFFF *jamma-dip* #xFFFF)

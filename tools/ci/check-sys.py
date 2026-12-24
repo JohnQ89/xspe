@@ -400,7 +400,7 @@ def _check_state_names(root, failures):
             elif m.group(1) == 'define-code-watch':
                 for name in watch:
                     homes.setdefault(name, set()).add(package)
-            elif m.group(2).startswith('*'):
+            elif m.group(2).startswith('*') and m.group(1) != 'define-run-variables': # which names and makes none
                 homes.setdefault(m.group(2), set()).add(package)
     for path, text in raw.items():
         if '(define-state' not in text and '(define-run-variables' not in text:

@@ -1,6 +1,7 @@
 ;; the options of a machine are the run's: DEFINE-MACHINE-OPTIONS takes their variables out of its save states, whichever
 ;; of the two forms comes first, and whatever package holds them; a :setting names no variable, and the variables of a
-;; :device (a card of the machine: *OPT-CARD*, *OPT-CARD-IRQ*) stay in the state, for the loaded guest uses the card
+;; :device (a card of the machine: *OPT-CARD*, *OPT-CARD-IRQ*) stay in the state, for the loaded guest uses the card.
+;; So are the variables that DEFINE-CODE-WATCH makes: the recompiler's, in a machine that declares its code memory
 (defpackage :stateopts-test (:use :cl :core :lib :run))
 (in-package :stateopts-test)
 (declaim (type u64 *opt-flag* *opt-n*) (type u32 *opt-file*))
@@ -21,6 +22,7 @@
   (:setting "--set" "STATEOPTS_SET" "WHAT" "a setting of the platform"))
 (format t "left out: ~{~A~^ ~}~%"
         (sort (mapcar #'symbol-name (remove-duplicates *ctil-state-except*)) #'string<))
+(define-code-watch :bytes #x1000 :views (0))
 (define-state :packages (:stateopts-test))
 (format t "and by a define-state after them: ~{~A~^ ~}~%"
         (sort (mapcar #'symbol-name (remove-duplicates *ctil-state-except*)) #'string<))

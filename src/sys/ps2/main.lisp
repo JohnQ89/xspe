@@ -46,9 +46,7 @@
 ;; the machine's state, for save states: the EE, the GS, the VUs, the kernel
 ;; and IOP HLE, the devices; RAM in guest memory
 (define-state :packages (:sys.ps2)
-              ;; the recompiler's code lines (mem.lisp), not the machine's
-              :except (sys.ps2::*code-lines* sys.ps2::*code-dirty* sys.ps2::*code-ndirty* sys.ps2::*code-overflow*
-                       sys.ps2::*iop-blocks*
+              :except (sys.ps2::*iop-blocks*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
 

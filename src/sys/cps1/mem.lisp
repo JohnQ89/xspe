@@ -19,9 +19,8 @@
 (defparameter *dip-a* #xFFFF)
 (defparameter *dip-b* #xFFFF)
 (defparameter *dip-c* #xFFFF)
-;; Work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+;; Work RAM: FF0000h, and FFFF0000h by a short absolute address
 (define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun cps-mem-power-on ()
   (setq *jamma-p1p2* #xFFFF *jamma-sys* #xFFFF

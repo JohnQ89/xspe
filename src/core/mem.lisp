@@ -1003,8 +1003,9 @@
 ;;;                       the N bytes from physical P were written
 ;;;
 ;;; and records the declaration (*code-watches*), from which src/rec's DEFINE-REC-CODE-CHECK makes the drop of the
-;;; blocks that may hold a written line under every view. A build whose CPU runs in its interpreter only calls
-;;; none of it (the machine's CODE-WRITE is a BUILD-CASE).
+;;; blocks that may hold a written line under every view. The variables are the run's (DEFINE-RUN-VARIABLES): no save
+;;; state holds them, and a machine drops its blocks when one was loaded. A build whose CPU runs in its interpreter
+;;; only calls none of it (the machine's CODE-WRITE is a BUILD-CASE).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *code-watches* nil "((package-name . (:base :bytes :line-shift :queue :views)) ...): DEFINE-CODE-WATCH's"))
@@ -1033,6 +1034,7 @@
            "the marked lines written since the recompiler last looked")
          (defparameter ,ndirty 0)
          (defparameter ,over 0 "1: more lines were written than the queue holds")
+         (define-run-variables ,lines* ,dirty ,ndirty ,over) ; the recompiler's, in no save state
          (defun ,(s "CODE-MARK") (p)
            "the line of physical P (in the code memory) holds a block's code"
            (declare (type (unsigned-byte 64) p))

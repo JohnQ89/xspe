@@ -18,9 +18,8 @@
 (defparameter *io-sys* #xFF)
 (defparameter *io-dip1* #xFF)
 (defparameter *io-dip2* #xFF)
-;; Work RAM: FF0000h, and FFFF0000h by a short absolute address; its lines are the recompiler's, in no state
+;; Work RAM: FF0000h, and FFFF0000h by a short absolute address
 (define-code-watch :base #xFF0000 :bytes #x10000 :views (0 #xFF000000))
-(define-run-variables *code-lines* *code-dirty* *code-ndirty* *code-overflow*)
 
 (defun s16-mem-power-on ()
   (setq *io-p1* #xFF *io-p2* #xFF *io-sys* #xFF *io-dip1* #xFF *io-dip2* #xFF)

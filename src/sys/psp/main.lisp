@@ -13,9 +13,7 @@
 
 (define-machine-options "IMAGE: a PSP program: an EBOOT.PBP, a PRX or an ELF")
 
-(define-state :packages (:sys.psp)
-              ;; the recompiler's code lines (bus.lisp), not the machine's
-              :except (sys.psp::*code-lines* sys.psp::*code-dirty* sys.psp::*code-ndirty* sys.psp::*code-overflow*))
+(define-state :packages (:sys.psp))
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
