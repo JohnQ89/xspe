@@ -54,6 +54,7 @@ ctr --file src/sys/ctr/audio/csnd.lisp
     --shake *ch-vol-l*=0,8000,1 --shake *ch-vol-r*=0,8000,7fff --shake *ch-high*=0,1 --shake *ch-adpcm*=0,8000,7fff,588000
 ctr --file src/sys/ctr/audio/out.lisp
     --rows 1500 --steps out-frame --steps audio-frame --steps audio-csnd-frame
+    --object 'frame=(make-array 320 :element-type (quote (signed-byte 16)))'
 dkong
 galaxian
 # the four channels' state set from outside: a counter from a trigger would take too long to run out
@@ -66,7 +67,7 @@ gb --file src/dev/audio/psg/psg.lisp
     --shake *wv-volume*=0,1,2,3 --shake *wv-dim*=0,1 --shake *wv-playing*=0,1 --shake *wv-ram* --shake *nz-width*=0,1 --shake *nz-shift*=0,1,d,e
     --shake *nz-lfsr*=0,1,2,3,7fff --shake *psg-banks*=0,1 --shake *fs-step*=0,1,2,3,4,5,6,7
 gba --file src/sys/gba/apu.lisp
-    --rows 1500 --steps sound-out --steps sound-seq-event --steps sound-mix-event
+    --rows 1500 --steps sound-out --steps sound-seq-event --steps sound-mix-event --among f=0,1 --among i=0,1 --among side=0,1
 mc10
 # 24 operators; the master clock is a few samples ahead at most, or AUDIO-CATCH-UP does not end
 md --file src/sys/md/ym.lisp
@@ -136,7 +137,8 @@ ps2 --file src/dev/audio/spu2/spu2.lisp
     --shake s.ram[408-408]=0,100,300,700 --shake s.ram[1a00-1bff]=0,0,1 --shake s.ram[1c00-1dff]=0,0,1 --shake s.ram[1e00-1fff]=0,0,1
     --shake s.left=0,1,2,80,100 --shake s.pending=0,1,200 --among b.noise-timer=0,3,7,100,20000 --clocks 3
 ps2 --file src/sys/ps2/spu2io.lisp
-    --rows 1500 --steps iop-spu2-out
+    --rows 1500 --steps iop-spu2-out --object 'spu2=(make-spu2 :ram (make-array 2 :element-type (quote (unsigned-byte 16))))'
+    --not iop-spu2-dma --not iop-spu2-sync --not iop-spu2-read16 --not iop-spu2-write16
 # the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart.
 # 4000 Hz of the machine: a rate that a command sets is some hundred ticks by the last NOW
 q35 --file src/dev/audio/sb16/dsp.lisp
@@ -192,6 +194,6 @@ vb --file src/sys/vb/vsu.lisp
      --never '(= (aout-start 44100) 1)'
 vectrex
 vita --file src/sys/vita/hle/audio.lisp
-    --rows 1500 --gpu vk --steps audio-frame --steps mix-flush --block +mix-stage+
+    --rows 1500 --gpu vk --steps audio-frame --steps mix-flush --block +mix-stage+ --among p=0,1,2,3,4,5,6,7 --among *cpu-insns*=0,100000,400000,1000000
 williams
 zxspec --file src/sys/zxspec/ula.lisp
