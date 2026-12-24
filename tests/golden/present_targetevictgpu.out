@@ -1,3 +1,4 @@
+present: the table of render targets is full (128), and one that was drawn and never written back gave way, 16x16 at #xC0100000: what reads it from memory now gets what was there before. More are counted at the end
 targets 300, wrong pictures 0, skipped 0
 made again with more layers 1, forgotten 1
-present: render targets: 303 made, 175 put out by another, the table holding 128
+present: render targets: 301 made, 173 put out by another, the table holding 128; 173 of them drawn and never written back

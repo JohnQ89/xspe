@@ -1,5 +1,6 @@
 vkp open 64 32 2
 vkp format-features 129
+vkp format-features 130
 present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
 vkp format-features 133
 vkp format-features 135
