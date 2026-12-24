@@ -17,6 +17,9 @@ Enforces architectural placement before running slow ctest suites:
   4. Shared rec offset ownership: only src/rec/emit.lisp may define rec-gpr-off,
      rec-fpr-off, rec-pc-off, or rec-npc-off; guest glue files supply layout through
      the rec context instead.
+  5. No file twice in one list() or set() of a files.cmake: .gitattributes merges these files by union, so two branches
+     that both add a line, or one that moves it, leave it there twice without a conflict. The file is then loaded
+     twice, the first time perhaps before a form that it needs.
 
 Usage:
     python3 tools/ci/check-placement.py [--root DIR]
@@ -218,9 +221,33 @@ def check_derived_files() -> list[str]:
     return errors
 
 
+def check_files_twice(rel: str, text: str) -> list[str]:
+    """A file, or a variable's files, named twice in one list() or set() of a files.cmake."""
+    errors = []
+    code = re.sub(r'#[^\n]*', '', text)
+    for m in re.finditer(r'\b(?:list|set)\s*\(([^()]*)\)', code, re.IGNORECASE):
+        seen = {}
+        for w in re.finditer(r'[^\s"]+', m.group(1)):
+            line = code.count('\n', 0, m.start(1) + w.start()) + 1
+            name = w.group()
+            if name in seen and ('/' in name or name.startswith('${')):
+                errors.append(f'{rel}:{line}: {name} stands in this list already (line {seen[name]}): '
+                              'a union merge leaves both lines (.gitattributes); keep the one after the forms it needs')
+            seen.setdefault(name, line)
+    return errors
+
+
+def check_lists(root: Path) -> list[str]:
+    """check_files_twice for each files.cmake of src/ and tools/; in both modes, since a rebase is where a double comes from."""
+    errors = []
+    for path in sorted(p for d in ('src', 'tools') for p in (root / d).rglob('files.cmake')):
+        errors.extend(check_files_twice(path.relative_to(root).as_posix(), path.read_text(encoding='utf-8', errors='replace')))
+    return errors
+
+
 def check_tree(root: Path) -> list[str]:
-    """Static whole-tree checks (<0.2 s): src/core neutrality, rec offset ownership, thin-only ceilings."""
-    errors = check_derived_files()
+    """Static whole-tree checks (<0.5 s): src/core neutrality, rec offset ownership, thin-only ceilings, doubled files."""
+    errors = check_derived_files() + check_lists(root)
     core_dir = root / 'src/core'
     if core_dir.is_dir():
         for path in sorted(core_dir.rglob('*.lisp'), key=lambda p: p.parts):
@@ -374,7 +401,7 @@ def main(argv=None) -> int:
             text=True,
         )
         wt_diff = subprocess.check_output(['git', '-C', str(root), 'diff', args.base], text=True)
-        errors = check_diff(root, wt_diff if wt_diff != diff_text else diff_text)
+        errors = check_diff(root, wt_diff if wt_diff != diff_text else diff_text) + check_lists(root)
     else:
         errors = check_tree(root)
 

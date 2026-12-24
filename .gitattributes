@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Two branches that each add a file to a list: both lines stay, no conflict. Where each adds an if() block at one place, git keeps one endif()
 # of the two; CMake stops at that, and the block is mended by hand. So not for tests.cmake, which is made of such blocks.
+# A line that one branch moves and the other keeps stands there twice after the merge: tools/ci/check-placement.py refuses that.
 files.cmake merge=union
 # Every file is checked out as it is committed. Git for Windows would write CRLF, and a Lisp string that goes on in the next line by "~" and
 # the line's end (FORMAT) then has another character after the "~".

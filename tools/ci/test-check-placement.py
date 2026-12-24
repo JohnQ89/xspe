@@ -71,6 +71,22 @@ def main():
         check('cli_fail_rc', r.returncode == 1, f'rc={r.returncode}')
         (root / 'src/isel/dxil.lisp').unlink()
 
+        # 4a. A files.cmake that names a file twice in one list fails, with both lines; the same file in two lists, a word
+        # that is no file and a comment do not
+        lists = root / 'src/sys/box/files.cmake'
+        write_tree(root, {'src/sys/box/files.cmake': (
+            '# ${D}/bus.lisp ${D}/bus.lisp\n'
+            'if(A)\n    list(APPEND XSPE_LISP ${D}/bus.lisp)\nelse()\n    list(APPEND XSPE_LISP ${D}/bus.lisp)   # ${D}/bus.lisp\nendif()\n'
+            'set(XSPE_BOX_WORDS one one)\n'
+        )})
+        errs = cp.check_tree(root)
+        check('lists_clean', errs == [], f'got {errs}')
+        lists.write_text('list(APPEND XSPE_LISP\n    ${D}/bus.lisp\n    ${FORM}\n    ${D}/bus.lisp\n    ${FORM})\n', encoding='utf-8')
+        errs = cp.check_tree(root)
+        check('lists_twice', len(errs) == 2 and errs[0].startswith('src/sys/box/files.cmake:4: ${D}/bus.lisp') and '(line 2)' in errs[0]
+              and errs[1].startswith('src/sys/box/files.cmake:5: ${FORM}') and '(line 3)' in errs[1], f'got {errs}')
+        lists.unlink()
+
         # 4b. Shared rec-*-off definitions are allowed only in src/rec/emit.lisp (comments/strings ignored)
         write_tree(root, {
             'src/rec/emit.lisp': (
