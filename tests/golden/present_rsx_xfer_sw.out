@@ -1,0 +1,19 @@
+ok    nv0039 frame 0 buf 0 pixel (0,0): FF332211
+ok    nv0039 frame 0 guest mem intact: FF112233
+ok    nv0039 frame 1 buf 1 pixel (0,0): FF332211
+ok    nv0039 frame 1 guest mem intact: FF112233
+ok    nv0039 frame 2 buf 0 pixel (0,0): FF332211
+ok    nv0039 frame 2 guest mem intact: FF112233
+ok    nv0039 frame 3 buf 1 pixel (0,0): FF332211
+ok    nv0039 frame 3 guest mem intact: FF112233
+ok    nv0039 all 4 flips shown from guest memory: 4
+ok    partial nv0039 row 0 (transferred green): FF00FF00
+ok    partial nv0039 row 1 (preserved red clear): FF0000FF
+ok    nv3089 pixel (0,0): FFFF0000
+ok    nv308a row 0 (uploaded yellow): FF00FFFF
+ok    nv308a row 1 (preserved red clear): FF0000FF
+ok    total flips shown from guest memory: 7
+present: sw: draws 0, skipped 0, clears 7, triangles 0, fragments 0, flips 0, written back 7
+present: RSX on the CPU: flips 7, shown from guest memory 7
+0 wrong
+[exit 0]

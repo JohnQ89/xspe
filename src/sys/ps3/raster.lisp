@@ -303,7 +303,10 @@
             ((= kind +rsx-event-sync+)
              (let ((req (rsx-sync-addr rsx)))
                (declare (type u32 req))
-               (present:present-sw-write-back (if (/= req 0) req (gs attachment 0 address))))))))
+               (present:present-sw-write-back (if (/= req 0) req (gs attachment 0 address)))))
+            ;; a transfer overwrote guest memory: drop any stale cached surface covering that range
+            ((= kind +rsx-event-write+)
+             (present:present-sw-invalidate (rsx-sync-addr rsx) (rsx-sync-size rsx))))))
   nil)
 
 (defun ps3sw-write-back-display (rsx)

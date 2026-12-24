@@ -807,6 +807,10 @@
   (declare (type u64 address) (ignore address))
   1)
 
+(defun present-replay-invalidate-range (address length)
+  (declare (type u64 address) (type u32 length) (ignore address length))
+  0)
+
 (defun present-replay-overwritten () 0)
 
 (defun present-replay-record-readback (p slot bpp write-back)

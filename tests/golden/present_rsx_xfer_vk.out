@@ -1,0 +1,11 @@
+present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
+ok    nv0039 frame 0 buf 0 target invalidated before flip: 0
+ok    nv0039 frame 1 buf 1 target invalidated before flip: 0
+ok    nv0039 frame 2 buf 0 target invalidated before flip: 0
+ok    nv0039 frame 3 buf 1 target invalidated before flip: 0
+ok    nv0039 4 transfers invalidated 4 marked targets: 4
+ok    nv3089 target invalidated before flip: 0
+ok    nv308a target invalidated before flip: 0
+ok    total invalidated targets: 6
+0 wrong
+[exit 0]

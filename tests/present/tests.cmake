@@ -1130,6 +1130,11 @@ xspe_eval_test(present_mxgen_d3dkmt ${present_mxgen_d3dkmt_lisp}
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)
+# RSX clear followed by a transfer into the shown display buffer, on both software and Vulkan presenters (#4446, no GPU needed)
+if(present_rsx)
+    xspe_eval_test(present_rsx_xfer_sw ${present_sw_lisp} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_sw.lisp)
+    xspe_eval_test(present_rsx_xfer_vk ${present_lisp_pinned} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_vk.lisp)
+endif()
 # an indexed draw's vertices: each one through the vertex program once, however often it is named (no GPU needed)
 xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swvertex.lisp)

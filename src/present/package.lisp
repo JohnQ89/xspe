@@ -271,7 +271,7 @@
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback #:present-replay-mark-target #:present-replay-target-current-p
-    #:present-replay-overwritten
+    #:present-replay-invalidate-range #:present-replay-overwritten
     #:present-replay-async-enable #:present-replay-async-enqueue
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats

@@ -18,7 +18,7 @@
     ;; the GPU: a fill of guest memory, run on the device (i9frame.lisp)
     ;; the rasterizer (swraster.lisp): the state's clears, draws and flips
     #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel
-    #:present-sw-write-back #:present-sw-gpu-show-guest
+    #:present-sw-write-back #:present-sw-invalidate #:present-sw-gpu-show-guest
     #:+sw-varyings+ #:+sw-targets+
     ;; the programs (swshade.lisp): the hooks a machine's pair defines again, and what they read and write
     #:present-sw-program-begin #:present-sw-vertex #:present-sw-fragment #:present-sw-sample #:present-sw-sample-3d

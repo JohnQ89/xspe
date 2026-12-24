@@ -222,7 +222,8 @@
    :type (simple-array (unsigned-byte 32) (8)))  ; RSX writes into buffer i since its last flip
   (display-shown 0 :type u8)            ; bit i: buffer i was flipped, DISPLAY-HASH holds its bytes
   (display-hashed 0 :type u8)           ; bit i: DISPLAY-HASH i is of the memory as buffer i's last flip found it
-  (sync-addr 0 :type u32)               ; guest address +rsx-event-sync+ needs in memory (0 = active colour target 0)
+  (sync-addr 0 :type u32)               ; guest address +rsx-event-sync+/+rsx-event-write+ refers to (0 = active colour target 0)
+  (sync-size 0 :type u32)               ; byte span of +rsx-event-write+ in guest memory
   (report-zpass 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
   (report-zcull 0 :type u32)            ; cleared by NV4097_CLEAR_REPORT_VALUE
   (const-gen 0 :type u32)               ; bumped on every NV4097_SET_TRANSFORM_CONSTANT write
@@ -296,7 +297,7 @@
            (rsx-flip-handlers rsx) 0 (rsx-flip-sync rsx) 0 (rsx-flip-wait rsx) 0 (rsx-flip-latch rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
            (rsx-texture-formats rsx) 0
-           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-display-hashed rsx) 0 (rsx-sync-addr rsx) 0
+           (rsx-cpu-frames rsx) 0 (rsx-display-shown rsx) 0 (rsx-display-hashed rsx) 0 (rsx-sync-addr rsx) 0 (rsx-sync-size rsx) 0
            (rsx-report-zpass rsx) 0 (rsx-report-zcull rsx) 0 (rsx-const-gen rsx) 0
            (rsx-prog-serial rsx) 0 (rsx-const-serial rsx) 0 (rsx-render-enabled rsx) 1)
      (rsx-reset-clip rsx)
@@ -309,6 +310,7 @@
 (defconstant +rsx-event-flip+ 3)     ; RSX-FLIP-BUFFER is shown
 (defconstant +rsx-event-sync+ 4)     ; BACK_END_WRITE_SEMAPHORE_RELEASE: active colour target visible to CPU/SPU
 (defconstant +rsx-event-vblank+ 5)   ; the display's vblank: a flip it took (RSX-FLIP-LATCH) is done there
+(defconstant +rsx-event-write+ 6)    ; a transfer wrote [RSX-SYNC-ADDR, +RSX-SYNC-SIZE) in guest memory
 
 ;; a machine defines it again (src/sys/ps3/present.lisp): no direct calls
 (declaim (notinline rsx-event))

@@ -1289,6 +1289,27 @@
           (t (setf (aref (vgx-mark-address ctx) i) 0 (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
              0))))
 
+(defun present-vkgfx-invalidate-range (ctx address length)
+  "guest memory [ADDRESS, ADDRESS + LENGTH) was overwritten by a transfer: drop any marked target overlapping it"
+  (declare (type vkgfx ctx) (type u64 address) (type u32 length))
+  (when (or (= address 0) (= length 0) (= (vgx-marks ctx) 0))
+    (return-from present-vkgfx-invalidate-range 0))
+  (let ((end (+ address length)) (dropped 0))
+    (declare (type u64 end) (type u32 dropped))
+    (dotimes (i 128 dropped)
+      (let ((ma (aref (vgx-mark-address ctx) i)))
+        (declare (type u64 ma))
+        (when (/= ma 0)
+          (let* ((pitch (aref (vgx-mark-pitch ctx) i))
+                 (row (aref (vgx-mark-row ctx) i))
+                 (stride (if (= pitch 0) row pitch))
+                 (m-hi (+ ma (* (wrap 64 (aref (vgx-mark-rows ctx) i)) stride))))
+            (declare (type u32 pitch row stride) (type u64 m-hi))
+            (when (and (< address m-hi) (> end ma))
+              (setf (aref (vgx-mark-address ctx) i) 0
+                    (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
+              (setq dropped (+ dropped 1)))))))))
+
 (defmacro define-present-vkgfx-texel-bytes ()
   (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (not (tf-codec f))
                                             (intersection '(:texture :color :depth) (tf-usage f))))
@@ -2411,6 +2432,10 @@
 (defun present-replay-target-current-p (address)
   (declare (type u64 address))
   (present-vkgfx-target-current-p *vkgfx* address))
+
+(defun present-replay-invalidate-range (address length)
+  (declare (type u64 address) (type u32 length))
+  (present-vkgfx-invalidate-range *vkgfx* address length))
 
 (defun present-replay-overwritten () (vgx-overwritten *vkgfx*))
 

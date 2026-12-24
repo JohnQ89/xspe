@@ -490,6 +490,13 @@
   (setf (rsh-noted *rsx-shaders*) 0)
   nil)
 
+(defun rsx-present-write (p rsx)
+  "a transfer overwrote guest memory [RSX-SYNC-ADDR, +RSX-SYNC-SIZE): drop any marked target covering it"
+  (declare (type present p) (type rsx rsx) (ignorable p))
+  (when (> (present-replay-invalidate-range (rsx-sync-addr rsx) (rsx-sync-size rsx)) 0)
+    (setf (rsh-noted *rsx-shaders*) 0))
+  nil)
+
 (defun rsx-event (rsx kind)
   "the RSX's events while the presenter is open: clears and draws are
    recorded into the frame, a flip shows it"
@@ -503,7 +510,8 @@
             ((= kind +rsx-event-draw+) (rsx-present-draw p rsx)
              (when (= skipped (pr-skipped p)) (rsx-note-targets p rsx 0)))
             ((= kind +rsx-event-flip+) (rsx-present-flip p rsx))
-            ((= kind +rsx-event-sync+) (rsx-present-sync p rsx))))
+            ((= kind +rsx-event-sync+) (rsx-present-sync p rsx))
+            ((= kind +rsx-event-write+) (rsx-present-write p rsx))))
     (when (and (= kind +rsx-event-draw+) (< (rsx-flips rsx) *trace-until*))
       (trace-draw rsx (if (= skipped (pr-skipped p)) 0 1))))
   nil)
