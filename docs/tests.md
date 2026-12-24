@@ -13,8 +13,8 @@
 * [Who can test on what](#who-can-test-on-what)
 * [Discs: Amberlith](#discs-amberlith)
 * [Game runs](#game-runs)
-* [A round on GitHub's machines is a part of the tests](#a-round-on-githubs-machines-is-a-part-of-the-tests)
-* [Continuous integration](#continuous-integration)
+* [A round on GitHub's machines](#a-round-on-githubs-machines)
+* [The suite a change calls for](#the-suite-a-change-calls-for)
 * [The tests a change reaches](#the-tests-a-change-reaches)
 * [The run cache's check](#the-run-caches-check)
 * [The documentation's check](#the-documentations-check)
@@ -429,31 +429,26 @@ alone. The game runs stay for real games. Each is a build target, `gamerun_<name
   with the PS5's magic), which the binary loads, links and stops at the
   entry point of.
 
-## A round on GitHub's machines is a part of the tests
+## A round on GitHub's machines
 
-A round that is run on GitHub's machines by hand, outside the workflows below, takes the tests that are ctil
-on the tree's own files (`tests/golden.cmake`): nothing that the build generates, no kit, no GPU. In a PS3 tree
-that is about 1,500 of 3,400 tests. A green round says nothing of the others; its report names them as not run:
+A round that is run on GitHub's machines by hand takes every test but those that need what the machines cannot
+have: a Radeon or GeForce card, a second card, a card's DRM device, a sound device, a build with one card's Vulkan
+limits, a processor that nobody else uses meanwhile. In a PS3 tree that leaves out about 45 of 3,540; the round
+names them, each with its reason, before it starts.
 
-* about 630 load a Lisp file that the build writes (`gen/texdecspv.lisp`, `gen/grvspvpl.lisp`,
-  `gen/vkformats.lisp`, the limits' files, the plans of a pair). Nearly every golden of a shader back end is
-  among them (`isel_grvdxil`, `isel_spvdxil`, most of `present_`)
-* about 450 compile C (`lower_`)
-* about 420 are a program or a script
-* the rest need the kit, a compiled test or the searches of a pair
+* The tests that are ctil on the tree's own files (`tests/golden.cmake`), about 1,500, need no build tree and run
+  on machines that have ctil alone.
+* The others run in a tree configured there: Ubuntu 26.04 with its CMake, Clang 23, C for x86-64-v3
+  (`XSPE_NATIVE_CFLAGS`), `XSPE_VK_LIMITS=spec`, and lavapipe, Mesa's Vulkan on the CPU, as the only device. A
+  test that passes only with another CMake, a named card or the distribution of its author fails there.
 
-A change to what they read needs them run on a machine with a build tree, by name.
+What a tree there does not register (a missing header or program) is reported as not run, not as passed.
 
-## Continuous integration
+## The suite a change calls for
 
-`.github/workflows/ci.yml` builds and tests each machine (`ps3`, `ps1`, `ps2`) on GitHub's Ubuntu runners with
-Clang, on every pull request and every push to main. The GPU tests run on lavapipe, Mesa's Vulkan on the CPU.
-The C is built for x86-64-v3 (`XSPE_NATIVE_CFLAGS`), not for the runner's CPU, since runners differ, against the
-Vulkan headers `cpmfile.json` pins (Ubuntu's are older). CPM's sources, the built FFmpeg (`XSPE_DEPS_CACHE`)
-and ccache are kept between runs.
-
-A pull request runs the suite its change calls for. `tools/ci/suite-set.py` configures the change's tree and
-its base's, reads from each what every test reads (the files and folders its command line names, ctil's
+No workflow of this repository runs the tests of a pull request (`dist.yml` builds the archives). Which suite a
+change calls for is said by `tools/ci/suite-set.py`, for whoever runs it. It configures the change's tree and its
+base's, reads from each what every test reads (the files and folders its command line names, ctil's
 sources, what the build reads to make a generated input) and what the build reads (`ninja -t inputs`, the
 configure step's files), and compares them with the changed files:
 
@@ -465,11 +460,8 @@ configure step's files), and compares them with the changed files:
 * Where a test's inputs cannot be read, or there is no base, the areas decide instead (`AREA_HEAVY`,
   `AREA_SHARED`).
 
-The choice and its reasons open each job's summary. A push to main, the `ci: full` label, a manual run with
-`full`, or a change to the CI itself (`.github/`, `tools/ci/`) runs everything. `ci_suite_set` tests the
-choices on fixed trees.
-
-Tests that fail for an open issue are left out by name (`KNOWN_FAILURES` in the workflow, with the issue).
+It prints the choice with its reasons; a change to the CI itself (`.github/`, `tools/ci/`) runs everything.
+`ci_suite_set` tests the choices on fixed trees.
 
 ## The tests a change reaches
 
