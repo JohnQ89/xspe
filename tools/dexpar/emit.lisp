@@ -280,11 +280,11 @@
          (options (copy-list (view-options c))))
     (do ((m members (cdr m))) ((null (cdr m)))
       (when (and (equal (car m) (car statics)) (equal (cadr m) (cadr statics)))
-        (setq members (append (ldiff members m) (L (L ":enum-methods")) (cddr m)))
+        (setq members (append (butlast members (length m)) (L (L ":enum-methods")) (cddr m)))
         (return)))
     (do ((o options (cddr o))) ((null o))
       (when (and (equal (car o) ":source") (equal (cadr o) (source-of desc)))
-        (setf (cadr o) "t")))
+        (setf (second o) "t")))
     (list* "java-class" desc options
            (group-members (mapcar (lambda (m) (if (equal (car m) ":enum-methods") m (short-member c m))) members)
                           desc))))
