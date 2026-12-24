@@ -2009,6 +2009,7 @@ xspe_lower_test(spucmp ${XSPE_CORE} ${XSPE_SPU_PXC8I} ${CMAKE_CURRENT_SOURCE_DIR
 xspe_lower_test(spuops ${XSPE_CORE} ${XSPE_SPU_PXC8I} ${CMAKE_CURRENT_SOURCE_DIR}/lower/spuops.lisp)
 xspe_lower_test(ppu ${XSPE_CORE} ${XSPE_PPC} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ppu.lisp)
 xspe_lower_test(rsx ${XSPE_CORE} ${XSPE_RSX} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsx.lisp)
+xspe_lower_test(rsx_hostdraw ${XSPE_CORE} ${XSPE_RSX} ${XSPE_RSX_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsxhost.lisp)
 # untouched src/isa/rsx/nv406e.lisp witness: rsx-display-check unswitches (logbitp 0 w) out of the y loop
 add_test(NAME lower_rsx_loopopts_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_rsx_loopopts_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=rsx_loopopts_c

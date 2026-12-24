@@ -75,7 +75,17 @@
 
 ;; the depth from R1.z; 0 the outputs are half registers, 1 whole ones; the program has a KIL ([PSL1GHT]'s compiler says
 ;; so); how many temporaries it has. Bit 10 is set by [PSL1GHT]'s library; what it says is not known
-(define-rsx-fields ((NV4097_SET_SHADER_CONTROL) (depth 1 3) (whole 6 1) (kills 7 1) (bit-10 10 1) (registers 24 8)))
+(define-rsx-fields
+  ((NV4097_SET_SHADER_CONTROL) (depth 1 3) (whole 6 1) (kills 7 1) (bit-10 10 1) (registers 24 8))
+  ((NV4097_SET_SURFACE_FORMAT) (color 0 5) (depth 5 3) (type 8 4) (antialias 12 4) (width 16 8) (height 24 8))
+  ((NV4097_SET_SHADER_WINDOW) (height 0 12) (origin 12 4) (pixel-centers 16 4))
+  ((NV4097_SET_VERTEX_DATA_ARRAY_FORMAT) (type 0 4) (size 4 4) (stride 8 8) (frequency 16 16))
+  ((NV4097_DRAW_ARRAYS) (first 0 24) (count 24 8))
+  ((NV4097_SET_SURFACE_CLIP_HORIZONTAL NV4097_SET_VIEWPORT_HORIZONTAL NV4097_SET_SCISSOR_HORIZONTAL
+    NV4097_SET_CLEAR_RECT_HORIZONTAL NV4097_SET_WINDOW_CLIP_HORIZONTAL) (x 0 16) (w 16 16))
+  ((NV4097_SET_SURFACE_CLIP_VERTICAL NV4097_SET_VIEWPORT_VERTICAL NV4097_SET_SCISSOR_VERTICAL
+    NV4097_SET_CLEAR_RECT_VERTICAL NV4097_SET_WINDOW_CLIP_VERTICAL) (y 0 16) (h 16 16))
+  ((NV4097_SET_BLEND_FUNC_SFACTOR NV4097_SET_BLEND_FUNC_DFACTOR NV4097_SET_BLEND_EQUATION) (rgb 0 16) (alpha 16 16)))
 
 ;;; ---- surfaces (render targets) ---------------------------------------------------------------------
 

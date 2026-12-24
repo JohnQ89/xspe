@@ -1140,6 +1140,15 @@ xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/
 # a depth test, a blend and a texture, their pixels known beforehand (nvrm_present_draw: the same over nvrm; no GPU needed)
 xspe_eval_test(present_sw_draw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swdraw.lisp)
+# RSX host FIFO command builder (src/isa/rsx/hostdraw.lisp, ordered at compile time by rsx-plan-order) + grv VP/FP
+# shaders run through isa.rsx -> swraster and compared bit-for-bit across textured, blended, scissored, and depth quads (#3422)
+set(present_rsxquad_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
+    ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/ps3/raster.lisp ${present_t}/rsxquad.lisp)
+list(REMOVE_DUPLICATES present_rsxquad_lisp)
+xspe_eval_test(present_rsxquad ${present_rsxquad_lisp})
+set_tests_properties(present_rsxquad PROPERTIES LABELS "golden;build:grvrsx_plans")
 # a value from 0 to 1 as an unorm: to nearest, 1.0 never past the format (no GPU needed)
 xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)

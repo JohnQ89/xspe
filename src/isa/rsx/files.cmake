@@ -16,3 +16,4 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/fifo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/effects.lisp)
+set(XSPE_RSX_HOST ${CMAKE_CURRENT_LIST_DIR}/hostdraw.lisp)

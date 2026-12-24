@@ -1,0 +1,6 @@
+compiled grv shaders: VP 2 insns, FP plain 2 slots, FP mod 5 slots
+scene 1 (textured quad): 4096/4096 pixels exact (corner FF604020, mid FFE08080)
+scene 2 (scissored alpha-blended modulated quad): 4096/4096 pixels exact (corner FF604020, mid BFE06070)
+scene 3 (depth-tested quads + texture reload): 4096/4096 pixels exact (corner FF604020, mid FFE04040)
+present_rsxquad: 24 checks passed, 4 draws, 4 clears, 1 transfers
+[exit 0]

@@ -41,6 +41,8 @@
   (NV0039_LINE_LENGTH_IN #x231C "bytes") (NV0039_LINE_COUNT #x2320)
   (NV0039_FORMAT #x2324 "input stride 0..7, output stride 8..15 (bytes between elements)"))
 
+(define-rsx-fields ((NV0039_FORMAT) (in-stride 0 8) (out-stride 8 8)))
+
 (defmethod-rsx NV0039_SET_OBJECT #x2000 (value)
   "bind NV0039 memory-to-memory DMA object on its subchannel")
 
