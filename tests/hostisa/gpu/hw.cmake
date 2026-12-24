@@ -1,14 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A program for a card of this machine: INPUT emitted against the platform and the resolutes RES (a list of their
 # names), compiled and run. It prints "NAME: PASS", or "SKIP: " and why.
+# With GEN_INPUT, those files are evaluated first (with GEN_OPTS) and what they print joins INPUT before RUNNER.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DNAME=... "-DRES=..." "-DINPUT=..." -DOUT=<dir> [-DPREFIX=...] -P hw.cmake
 cmake_minimum_required(VERSION 3.28)
+set(CTIL_GEN ${CTIL})
 if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
+if(GEN_INPUT)
+    execute_process(COMMAND ${CTIL_GEN} --eval ${ctil_cache_args} ${GEN_OPTS} ${GEN_INPUT}
+        OUTPUT_FILE ${OUT}/gen.lisp ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "the generate step failed (${rc}): ${err}")
+    endif()
+    list(APPEND INPUT ${OUT}/gen.lisp ${RUNNER})
+endif()
 set(names ${host_res})
 set(sources)
 set(folders)

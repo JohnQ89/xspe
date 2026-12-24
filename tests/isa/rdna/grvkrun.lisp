@@ -1,0 +1,37 @@
+;;;; grvkrun.lisp - grvkfuzz.lisp's harness for grvrdna.lisp: a kernel on rdnaexec.lisp's wave32 machine.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(defvar *gzk-words* 0 "the dwords of the last kernel, which *RD-CODE* holds")
+
+(defconstant +gzk-kernarg+ #x00100000)
+(defconstant +gzk-out+ #x10000000)
+(defconstant +gzk-in+ #x20000000)
+
+(defun gzk-run (build in)
+  (setq *grv-group-log2* 5)
+  (funcall build)
+  (let ((n (grvrdna-compile)))
+    (setq *gzk-words* n)
+    (if (= n 0)
+        (format nil "refused (~D)" *grvrdna-why*)
+        (let ((wave (isa.rdna:make-rdna)))
+          (isa.rdna:rdna-exec-reset-mem)
+          (isa.rdna:rdna-exec-set-nprog n)
+          (dotimes (i n) (isa.rdna:rdna-exec-prog-put i (aref *rd-code* i)))
+          (isa.rdna:rdna-exec-map-va +gzk-kernarg+ 256)
+          (isa.rdna:rdna-exec-map-va +gzk-out+ (* 48 4))
+          (isa.rdna:rdna-exec-map-va +gzk-in+ (* 24 4))
+          (isa.rdna:rdna-exec-mem-write64 +gzk-kernarg+ +gzk-out+)
+          (isa.rdna:rdna-exec-mem-write64 (+ +gzk-kernarg+ 8) +gzk-in+)
+          (dotimes (i 24) (isa.rdna:rdna-exec-mem-write32 (+ +gzk-in+ (* 4 i)) (aref in i)))
+          (isa.rdna:rdna-exec-init wave #xFF 0)
+          (isa.rdna:rdna-sgpr-set64 wave 0 +gzk-kernarg+)
+          (isa.rdna:rdna-sgpr-set32 wave 2 0)
+          (isa.rdna:rdna-sgpr-set32 wave 3 0)
+          (dotimes (l 8) (isa.rdna:rdna-vgpr-set32 wave 0 l l))
+          (let ((st (isa.rdna:rdna-exec-run wave 500000)))
+            (if (= st isa.rdna:+rdna-exec-ended+)
+                (loop for i below 48 collect (isa.rdna:rdna-exec-mem-read32 (+ +gzk-out+ (* 4 i))))
+                (format nil "the kernel does not end (status ~D)" st)))))))

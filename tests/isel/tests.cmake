@@ -167,7 +167,15 @@ xspe_eval_test(isel_grvpass ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvpass.lisp)
 # random graphs through that pass: grvrun gives the same before it and after it
 xspe_eval_test(isel_grvfuzz ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfuzz.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvgen.lisp ${CMAKE_CURRENT_LIST_DIR}/grvfuzz.lisp)
+# random graphs through a back end, run on its machine: grvrun gives the same (the card's run is amdgpu_grvk_hw)
+if(rdna_grvplans)
+    xspe_eval_test(isel_grvkfuzz_rdna ${XSPE_CORE} ${XSPE_RDNA_GFX1103_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+        ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
+        ${rdna_grvplans} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvgen.lisp
+        ${PROJECT_SOURCE_DIR}/tests/isa/rdna/grvkrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grvkfuzz.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/grvkgo.lisp)
+endif()
 # grvrules prover (src/isel/grvrules.lisp): nested UB stripping, rule proof checks, counterexample refutation, float contraction legality
 xspe_eval_test(isel_grvrules ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${CMAKE_CURRENT_LIST_DIR}/grvrules.lisp)
