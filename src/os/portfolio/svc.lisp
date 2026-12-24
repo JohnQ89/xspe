@@ -13,9 +13,12 @@
 ;;;; made. Two signatures share a number (SendMsg and SendSmallMsg, ReplyMsg and
 ;;;; ReplySmallMsg, LockItem and LockSemaphore): the first name is declared.
 ;;;;
-;;;; A name is here when [3DOKIT] or [3DOSWI] gives it, and arguments when one of
-;;;; them gives them. The one exception is "Startup" (Kernel -120): no source
-;;;; names that vector, and the name is this layer's own.
+;;;; A name is here when [3DOKIT] or [3DOSWI] gives it, those that [3DOSWI] calls
+;;;; defunct too, and arguments when one of them gives them. Two vectors have a
+;;;; name of this layer's own, as no table names them: "Startup" (Kernel -120) and
+;;;; "exit" (Kernel -148), after what [3DOKIT] says that they do. The vectors of
+;;;; the Compression and JString folios are not here: no program can find those
+;;;; folios (FindItem refuses them by name).
 ;;;;
 ;;;; A guest's call reads a declaration through dispatch.lisp (DEFPF); a kit that
 ;;;; runs on Portfolio can make the same calls from the same table, later.
@@ -43,6 +46,9 @@
 (defsvc-decl #x00010 get-env "GetEnv" :signature :unknown)
 (defsvc-decl #x00011 exit-program "Exit" :ret void :args ((status s32)))
 (defsvc-decl #x00101 debug "Debug" :ret void :args ())
+;; [3DOKIT] has these two names at a number with no folio as well as at #x20017 and #x20027
+(defsvc-decl #x02017 draw-screen-cels-no-folio "DrawScreenCels" :signature :unknown)
+(defsvc-decl #x02027 draw-cels-no-folio "DrawCels" :signature :unknown)
 
 ;;; ---- the kernel folio's SWIs (folio 1)
 
@@ -70,6 +76,8 @@
 (defsvc-decl #x10017 set-function "SetFunction" :signature :unknown)
 (defsvc-decl #x10018 send-io "SendIO" :ret s32 :args ((ior s32) (info u32)))
 (defsvc-decl #x10019 abort-io "AbortIO" :ret s32 :args ((ior s32)))
+;; a second number for SetItemPri, which [3DOSWI] itself wants confirmed
+(defsvc-decl #x1001A set-item-pri-again "SetItemPri" :signature :unknown)
 (defsvc-decl #x1001C set-item-owner "SetItemOwner" :ret s32 :args ((item s32) (owner s32)))
 (defsvc-decl #x1001E may-get-char "MayGetChar" :ret s32 :args ())
 (defsvc-decl #x10021 system-scavenge-mem "SystemScavengeMem" :ret s32 :args ())
@@ -83,15 +91,18 @@
 
 ;;; ---- the Graphics folio's SWIs (folio 2)
 
+(defsvc-decl #x20000 grafinit-swi "grafinit" :signature :unknown)
 (defsvc-decl #x20001 set-read-address-swi "SetReadAddress" :ret s32 :args ((bitmap s32) (buffer u32) (width s32)))
 (defsvc-decl #x20002 reset-read-address-swi "ResetReadAddress" :ret s32 :args ((bitmap s32)))
 (defsvc-decl #x20003 set-clip-origin-swi "SetClipOrigin" :ret s32 :args ((bitmap s32) (x s32) (y s32)))
+(defsvc-decl #x20004 wait-for-line-swi "WaitForLine" :signature :unknown)
 (defsvc-decl #x20005 enable-vavg-swi "EnableVAVG" :ret s32 :args ((screen s32)))
 (defsvc-decl #x20006 disable-vavg-swi "DisableVAVG" :ret s32 :args ((screen s32)))
 (defsvc-decl #x20007 enable-havg-swi "EnableHAVG" :ret s32 :args ((screen s32)))
 (defsvc-decl #x20008 disable-havg-swi "DisableHAVG" :ret s32 :args ((screen s32)))
 (defsvc-decl #x20009 set-screen-color-swi "SetScreenColor" :ret s32 :args ((screen s32) (entry u32)))
 (defsvc-decl #x2000A reset-screen-colors-swi "ResetScreenColors" :ret s32 :args ((screen s32)))
+(defsvc-decl #x2000B reset-system-graphics-swi "ResetSystemGraphics" :signature :unknown)
 (defsvc-decl #x2000D set-screen-colors-swi "SetScreenColors" :ret s32 :args ((screen s32) (entries u32) (count s32)))
 (defsvc-decl #x2000E reset-current-font-swi "swiSuperResetCurrentFont" :signature :unknown)
 (defsvc-decl #x20011 add-screen-group-swi "AddScreenGroup" :ret s32 :args ((group s32) (tags u32)))
@@ -99,7 +110,13 @@
 (defsvc-decl #x20013 set-clip-width-swi "SetClipWidth" :ret s32 :args ((bitmap s32) (width s32)))
 (defsvc-decl #x20014 set-clip-height-swi "SetClipHeight" :ret s32 :args ((bitmap s32) (height s32)))
 (defsvc-decl #x20017 draw-screen-cels-swi "DrawScreenCels" :ret s32 :args ((screen s32) (ccb u32)))
+(defsvc-decl #x20018 fill-ellipse-swi "FillEllipse" :signature :unknown)
+(defsvc-decl #x20019 open-file-font-super-swi "swiSuperOpenFileFont" :signature :unknown)
+(defsvc-decl #x2001A set-file-font-cache-size-swi "SetFileFontCacheSize" :signature :unknown)
+(defsvc-decl #x2001B open-ram-font-super-swi "swiSuperOpenRAMFont" :signature :unknown)
+(defsvc-decl #x2001C open-file-font-swi "OpenFileFont" :signature :unknown)
 (defsvc-decl #x2001D draw-text16-swi "DrawText16" :ret s32 :args ((gc u32) (bitmap s32) (text u32)))
+(defsvc-decl #x2001E close-font-super-swi "swiSuperCloseFont" :signature :unknown)
 (defsvc-decl #x2001F draw-char-swi "DrawChar" :ret s32 :args ((gc u32) (bitmap s32) (char u32)))
 (defsvc-decl #x20021 draw-to-swi "DrawTo" :ret s32 :args ((bitmap s32) (gc u32) (x s32) (y s32)))
 (defsvc-decl #x20023 fill-rect-swi "FillRect" :ret s32 :args ((bitmap s32) (gc u32) (rect u32)))
@@ -109,7 +126,10 @@
 (defsvc-decl #x20027 draw-cels-swi "DrawCels" :ret s32 :args ((bitmap s32) (ccb u32)))
 (defsvc-decl #x20029 set-ce-control-swi "SetCEControl" :ret s32 :args ((bitmap s32) (word s32) (mask s32)))
 (defsvc-decl #x2002A set-ce-watch-dog-swi "SetCEWatchDog" :ret s32 :args ((bitmap s32) (count s32)))
+(defsvc-decl #x2002B copy-rect-swi "CopyRect" :signature :unknown)
+(defsvc-decl #x2002C delete-screen-group-swi "DeleteScreenGroup" :signature :unknown)
 (defsvc-decl #x2002D display-screen-swi "DisplayScreen" :ret s32 :args ((screen0 s32) (screen1 s32)))
+(defsvc-decl #x2002E delete-vdl-swi "DeleteVDL" :signature :unknown)
 (defsvc-decl #x2002F set-vdl-swi "SetVDL" :ret s32 :args ((screen s32) (vdl s32)))
 (defsvc-decl #x20030 submit-vdl-swi "SubmitVDL" :ret s32 :args ((data u32) (length s32) (type s32)))
 (defsvc-decl #x20032 real-create-screen-group "realCreateScreenGroup" :signature :unknown)

@@ -11,7 +11,7 @@ refuses every other call by name and stops the program. No firmware is read or n
 
 | File | Contents |
 | --- | --- |
-| `svc.lisp` | every call, declared once with `defsvc-decl`: 298 software interrupts and folio vectors |
+| `svc.lisp` | every call, declared once with `defsvc-decl`: 313 software interrupts and folio vectors |
 | `hooks.lisp` | what the board gives: registers, the entry, the trap, the halt, the disc |
 | `mem.lisp` | big-endian memory, refusals, `List`, the allocator |
 | `item.lisp` | `DEFPF`, errors, items, folios and their vector tables |

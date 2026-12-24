@@ -64,6 +64,7 @@ portfolio: refused: a command line for the program's startup is not implemented
 portfolio: refused: OpenDiskFile: the program was not booted from a disc
 close D57B9001
 portfolio: refused: SWI 010018 SendIO is not implemented
+portfolio: refused: SWI 020018 FillEllipse is not implemented
 portfolio: refused: SWI 01FFFF unknown is not implemented
 portfolio: refused: Kernel vector -172 IsMemWritable is not implemented
 portfolio: refused: Graphics vector -4 MapCel is not implemented

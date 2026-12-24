@@ -251,6 +251,7 @@
 
 (defun pft-refusal-tests ()
   (pf-call #x10018) (pft-again)          ; SWI, declared
+  (pf-call #x20018) (pft-again)          ; SWI that [3DOSWI] calls defunct
   (pf-call #x1FFFF) (pft-again)          ; SWI, not declared
   (pf-call #xF1002B) (pft-again)         ; Kernel vector -172
   (pf-call #xF20001) (pft-again)
