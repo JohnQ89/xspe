@@ -33,6 +33,7 @@ keeper to 0: 0, the next at 3
 keeper to 4: 7, the next at 6
 keeper to 8: -7, the next at 9
 keeper to 12: -7, the next at 15
+-100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 -100 100 100 100 100 100 100 -100 -100 -100 -100 -100 -100 -100 -100 -100 steps #(1 0 10), together 3
 PITCHED
   :KINDS ((T :SQUARE))
   :NUM 30
@@ -40,7 +41,7 @@ PITCHED
   :CLOCK ((T 1))
   :AMP (10 20 0 5)
   :GATES ((= *ON* 1))
-  :WITH (KEEPER EITHER ENVELOPED)
+  :WITH (SEVERAL KEEPER EITHER ENVELOPED)
 TIMED
   :NUM 1
   :DEN (+ *ON* 2)
@@ -56,7 +57,7 @@ ENVELOPED
   :CLOCK ((T 1))
   :AMP (*LEVEL*)
   :GATES ((= *ON* 1))
-  :WITH (KEEPER EITHER PITCHED)
+  :WITH (SEVERAL KEEPER EITHER PITCHED)
 TIMER
   :KINDS ((T :NOISE))
   :NUM 7
@@ -69,5 +70,21 @@ EITHER
   :CALL (* *AGE* 3)
   :CLOCK ((T 1))
   :AMP (2)
-  :WITH (KEEPER ENVELOPED PITCHED)
+  :WITH (SEVERAL KEEPER ENVELOPED PITCHED)
+SEVERAL
+  :INDEX (I 3)
+  :KINDS (((= I 2) :SQUARE) (T :BITS))
+  :NUM 1
+  :DEN (* (MAX 1 (+ I 1)) 8)
+  :CLOCK ((T 1))
+  :AMP (1)
+  :GATES ((= *ON* 1))
+  :WITH (KEEPER EITHER ENVELOPED PITCHED)
+SPOKEN
+  :KINDS ((T :DAC))
+  :NUM 1
+  :DEN 1
+  :CALL (* 3 (AREF *STEPS* 0))
+  :CLOCK ((T 1))
+  :HIDDEN (:AMP)
 [exit 0]

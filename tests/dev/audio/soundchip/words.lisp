@@ -76,6 +76,19 @@
 (setq *next* 3 *out* 0)
 (dotimes (i 4) (keep-to (* i 4)) (format t "keeper to ~A: ~A, the next at ~A~%" (* i 4) *kept* *next*))
 
-(dolist (v '(pitched timed enveloped timer either))
+;; one of equal voices, which reads a duty off its phase; and a level that a function makes
+(defparameter *steps* (make-array 3 :element-type 'u8 :initial-element 0))
+(defvoice several (i 3)
+  (:while (= *on* 1) :silent)
+  (:every (+ i 1) :down *count*)
+  (:set (aref *steps* i) (+ (aref *steps* i) 1))
+  (:choose *out* ((= i 2) :duty (if (>= (logand (aref *steps* i) 7) 6) 100 -100) 3) (t :bits 0))
+  (:wave *out* 1))
+(defvoice spoken () (:call y (* 3 (aref *steps* 0))) (:level y))
+(setq *count* 0 *out* 0)
+(dotimes (n 30) (let ((sum 0)) (voices-sound ((several 2)) sum) (format t "~A " sum)))
+(let ((sum 0)) (voices-sound ((several 0) spoken) sum) (format t "steps ~A, together ~A~%" *steps* sum))
+
+(dolist (v '(pitched timed enveloped timer either several spoken))
   (format t "~S~%" v)
   (loop for (word value) on (voice-facts v) by #'cddr when value do (format t "  ~S ~S~%" word value)))

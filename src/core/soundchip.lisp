@@ -65,10 +65,13 @@
 ;;;;                             there, and FLAG becomes 1
 ;;;;   (:choose PLACE (COND KIND [FORM]) ...)    a flip-flop that registers feed from several waves: the first COND that
 ;;;;                             holds says which, :square (it turns over), or :noise, :bits, :fm or :sample with the FORM
-;;;;                             of it; without a :square it is a selector
+;;;;                             of it, or :duty FORM BITS, two levels by a phase of BITS bits; without a :square it is a
+;;;;                             selector
 ;;;;   (:fm OUT CALL)            the variable OUT, for the lines after it, is what CALL gives at this clock, a function that
 ;;;;                             DEFFM (src/dev/audio/fm) makes of a channel's operators, or one by hand; where the level is
 ;;;;                             taken at each clock
+;;;;   (:call OUT CALL)          the same for a function that is neither FM nor a decoder, a filter or a speech synthesizer:
+;;;;                             nothing of it can be read
 ;;;;   (:sample PLACE CALL)      CALL, a decoder, brings the next sample into PLACE
 ;;;;   (:envelope PHASE (N LAW [:until COND :next M [:clear PLACE]]) ...)        while PHASE is N the call LAW moves the
 ;;;;                             envelope a step, its arguments the rates; then, if COND holds, PHASE is M and PLACE 0
@@ -86,6 +89,8 @@
 ;;;;   (:wave SAMPLE AMP [RIGHT] [:shift N])     a signed sample times AMP, shifted by N (-1: halved, rounded down)
 ;;;;   (:level FORM [RIGHT])     a DAC: signed
 ;;;; With VOICES-SOUND there may be more sides than two, as the dry and the wet ones of a chip with a reverb.
+;;;;
+;;;; Of equal voices (VOICE N) is one, in DEFVOICES and VOICES-SOUND.
 ;;;;
 ;;;; The lines are data. (VOICE-FACTS NAME) reads off them what a synthesizer, an OPL's voice among them, needs to play the
 ;;;; same note, as forms over the chip's registers: a list of
@@ -210,7 +215,7 @@
                              (progn (setf ,c 0) ,@then))))
                (t (error "DEFVOICE ~S: ~S counts neither :down, :through, :up, :match, :by, :at nor :less" who (first lines)))))
             (:toggle `((setf ,a (logxor ,a 1)) ,@(if b `((when (= ,a ,(if (eq b :rising) 1 0)) ,@then)) then)))
-            (:fm `((setq ,a ,b) ,@then))
+            ((:fm :call) `((setq ,a ,b) ,@then))
             (:sample `(,b ,@then))
             (:shift
              (let ((in (fourth args)))
@@ -226,7 +231,7 @@
                                           (list (first c)
                                                 (case (second c)
                                                   (:square `(logxor ,a 1))
-                                                  ((:noise :bits :fm :sample) (third c))
+                                                  ((:noise :bits :duty :fm :sample) (third c))
                                                   (t (error "DEFVOICE ~S: :choose knows no wave ~S" who c)))))
                                         (rest args))))
                ,@then))
@@ -254,12 +259,17 @@
             (t (error "DEFVOICE ~S: ~S is no line of a voice" who (first lines))))))))
 
   (defun voice-of (name)
-    "the voice NAME: ((INDEX COUNT) or NIL, line ...)"
-    (rest (or (assoc name *sound-voices*) (error "no voice ~S (DEFVOICE)" name))))
+    "the voice NAME, or (NAME N): ((INDEX COUNT) or NIL, line ...)"
+    (rest (or (assoc (if (consp name) (first name) name) *sound-voices*) (error "no voice ~S (DEFVOICE)" name))))
 
   (defun voice-each (name forms)
-    "FORMS for each of the voices NAME"
-    (let ((index (first (voice-of name)))) (if index `((dotimes ,index ,@forms)) forms)))
+    "FORMS for each of the voices NAME, or for the one that (NAME N) says"
+    (let ((index (first (voice-of name))))
+      (cond ((consp name)
+             (unless (and index (= (length name) 2)) (error "DEFVOICE ~S: (VOICE N) is for one of equal voices" name))
+             `((let ((,(first index) ,(second name))) (declare (type u32 ,(first index))) ,@forms)))
+            (index `((dotimes ,index ,@forms)))
+            (t forms))))
 
   (defun voice-lines (name)
     (remove-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of name))))
@@ -312,15 +322,15 @@
 
   (defun voice-step (name)
     "a clock of the voice NAME"
-    (when (or (some (lambda (l) (member :silent l)) (voice-lines name)) (member :fm (voice-words (voice-lines name))))
-      (error "DEFVOICE ~S: :silent and :fm are for a voice whose level is taken at each clock" name))
+    (when (or (some (lambda (l) (member :silent l)) (voice-lines name)) (intersection '(:fm :call) (voice-words (voice-lines name))))
+      (error "DEFVOICE ~S: :silent, :fm and :call are for a voice whose level is taken at each clock" name))
     (voice-each name (append (voice-clock name (voice-early name)) (voice-clock name (voice-late name)))))
 
   (defun voice-sound (name &rest sums)
     "a clock of the voice NAME, and its level added to the variables SUMS, one a side"
     (let* ((early (voice-early name)) (late (voice-clock name (voice-late name)))
            (silent (member :silent (first early)))
-           (outs (loop for l in early when (eq (first l) :fm) collect (second l)))
+           (outs (loop for l in early when (member (first l) '(:fm :call)) collect (second l)))
            (add (loop for sum in sums for side from 0 append (voice-add name sum side))))
       (when (some (lambda (l) (member :silent l)) (if silent (rest (voice-lines name)) (voice-lines name)))
         (error "DEFVOICE ~S: :silent stands in the first line" name))
@@ -407,7 +417,7 @@
             (:lasts (push (list (second args) word args periods gates clock) out))
             (:ramp (push (list a word args periods gates clock) out)
              (push (list (seventh args) :stopped args periods gates clock) out))
-            ((:toggle :shift :add :choose :set :pulse :fm :sample)
+            ((:toggle :shift :add :choose :set :pulse :fm :sample :call)
              (push (list a word args periods gates clock) out)
              (when (and (eq word :toggle) (second args)) (setq periods (append periods (list 2))))))))))
 
@@ -437,7 +447,7 @@
         (:shift (let ((in (fourth args)))
                   (cond ((constantp in) '((t :bits)))
                         ((and (voice-has in place) (voice-reads-p in place)) '((t :noise))))))
-        (:choose (mapcar (lambda (c) (list (first c) (second c))) (rest args)))
+        (:choose (mapcar (lambda (c) (list (first c) (if (eq (second c) :duty) :square (second c)))) (rest args)))
         (:set (let ((from (find-if (lambda (m) (and (not (equal (first m) place)) (voice-has (second args) (first m)))) others)))
                 (when (and from (voice-reads-p (second args) (first from))) (voice-kinds from nil)))))))
 
@@ -465,12 +475,12 @@
            (shape (voice-put lets (second level)))
            (halved (second (member :shift level)))
            (amp (mapcar (lambda (a) (if halved `(ash ,a ,halved) a)) (if (eq word :level) nil (voice-put lets (voice-amps level)))))
-           (from (find-if (lambda (m) (and (member (second m) '(:toggle :shift :add :ramp :choose :set :fm :sample))
+           (from (find-if (lambda (m) (and (member (second m) '(:toggle :shift :add :ramp :choose :set :fm :sample :call))
                                            (or (null level) (voice-has shape (first m)))))
                           (reverse moves)))
            (from-kind (second from))
            (args (third from))
-           (call (find-if (lambda (m) (and from (equal (first m) (first from)) (member (second m) '(:fm :sample)))) moves))
+           (call (find-if (lambda (m) (and from (equal (first m) (first from)) (member (second m) '(:fm :sample :call)))) moves))
            (chosen (when (eq from-kind :choose) (find :sample (rest args) :key #'second)))
            (fm-p (eq (second call) :fm))
            (kinds (cond ((eq word :level) '((t :dac)))
@@ -495,7 +505,9 @@
               :den (unless fm-p (voice-times (append (voice-dens (fourth from))
                                         (case from-kind
                                           (:toggle '(2))
-                                          (:choose (when (find :square (rest args) :key #'second) '(2)))
+                                          (:choose (let ((duty (find :duty (rest args) :key #'second)))
+                                                     (cond (duty (list (ash 1 (+ 1 (voice-top (fourth duty))))))
+                                                           ((find :square (rest args) :key #'second) '(2)))))
                                           (:add (list (ash 1 (+ 1 (voice-top (or (fourth args) (third args)))))))
                                           (:ramp (list `(+ 1 (abs (- ,(third args) ,(second args))))))))))
               :call (if chosen (third chosen) (second (third call)))
