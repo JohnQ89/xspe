@@ -272,8 +272,21 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $kit = (Get-ChildItem kit/kit.a2600.*${{ matrix.exe }} | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           if (-not $kit) { throw 'no kit.a2600 in the folder kit' }
-          & $kit --help | Out-Host
-          exit $LASTEXITCODE
+          # It runs with nothing of the compiler's folder at hand, on a cartridge made here: each line has its own colour
+          if ($IsWindows) { $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot" }
+          $cart = [byte[]]::new(4096)
+          [Convert]::FromHexString('78D8A2FF9A' + 'A9028500850285028502' + 'A90085008501A200' +
+            '86098502E8D0F9' + '8502850285024C05F0').CopyTo($cart, 0)
+          $cart[0xFFD] = $cart[0xFFF] = 0xF0
+          [IO.File]::WriteAllBytes("$PWD/stripes.a26", $cart)
+          & $kit --headless --frames 60 --shot stripes.a26 | Out-Host
+          if ($LASTEXITCODE) { throw 'the kit ends with status 0x{0:X8}' -f $LASTEXITCODE }
+          $shot = [IO.File]::ReadAllBytes("$PWD/kit-shot.ppm")
+          $line = 160 * 3
+          $colours = for ($at = $shot.Length - $line; $at -gt 0; $at -= $line) { [Convert]::ToHexString($shot, $at, 3) }
+          $count = ($colours | Sort-Object -Unique).Count
+          "the picture has $count colours in $($colours.Count) lines"
+          if ($count -lt 100) { throw 'the picture is not the one of the cartridge' }
 
   publish:
     name: Publish release
