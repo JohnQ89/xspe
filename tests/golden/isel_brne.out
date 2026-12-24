@@ -22,5 +22,13 @@ br-ne by sub.r/m64.r64, jne.rel32: changes ((:reg isa.rop::ra))
 br-ne by cmp.r/m64.r64, jne.rel8: refuted (((:slot next) . 232) (rel . 4294967128) ((:slot target) . 64) ((:reg isa.rop::ra) . 17582286266175820031) ((:reg isa.rop::rb) . 12970600247748432127))
 br-ne by cmp.r/m64.r64, jne.rel32, any distance: refuted (((:reg isa.rop::ra) . 9223372036854775807) ((:reg isa.rop::rb) . 0) ((:slot target) . 0) ((:slot next) . 9223372036854775807) (rel . 1))
 
+the pairs as tiles: 262 proved; 62 change more or raise, 203 have no comparison, 0 are not proved
+br-ne: cost 752, plan (:op (:npc isa.x86::cmp.r/m64.r64 isa.x86::jne.rel32) :npc (:i64 :i64 (:target 32)) (:leaf (:reg isa.rop::ra)) (:leaf (:reg isa.rop::rb)) (:leaf (:slot target)))
+br-ne by cmp.r/m64.r64, jne.rel32, found: proved (SAT)
+br-ne on the 238 tiles without JNE: no cover
+br-ne32: cost 752, plan (:op (:npc isa.x86::cmp.r/m32.r32 isa.x86::jne.rel32) :npc (:i64 :i64 (:target 32)) (:leaf (:reg isa.rop::ra)) (:leaf (:reg isa.rop::rb)) (:leaf (:slot target)))
+br-ne32 by cmp.r/m32.r32, jne.rel32, found: proved (SAT)
+br-ne32 on the 238 tiles without JNE: no cover
+
 brne: PASS
 [exit 0]
