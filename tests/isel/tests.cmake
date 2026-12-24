@@ -989,6 +989,9 @@ xspe_eval_test(isel_branchskip ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 # (tests/isel/brne.lisp)
 xspe_eval_test(isel_brne ${XSPE_CORE} ${XSPE_ROP} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${CMAKE_CURRENT_LIST_DIR}/brne.lisp)
+# the same operations proved on RV64's BNE, the reach from the ABI's relocations (tests/isel/brnerv64.lisp)
+xspe_eval_test(isel_brnerv64 ${XSPE_CORE} ${XSPE_ROP} ${XSPE_RV64} ${XSPE_ISEL_CORE}
+    ${CMAKE_CURRENT_LIST_DIR}/brnerv64.lisp)
 # a host whose instructions write condition codes beside their result (DEFREGS :codes, src/isel/host.lisp): which
 # are tiles, and a table whose tile reads a code that another clobbers, refused (exit 1)
 xspe_eval_test(isel_hostcodes ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp)
