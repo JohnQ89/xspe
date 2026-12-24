@@ -1,6 +1,6 @@
 threedo: AIF loaded at $00010000 (ro 512, rw 0, zi 64)
 aif rc 0, entry 00010000
-frame 1 hash 377F73418539C29F size 320x240
-frame 2 hash 377F73418539C29F size 320x240
+frame 1 hash 9EA135827C5BC29F size 320x240
+frame 2 hash 9EA135827C5BC29F size 320x240
 frames 2, sentinel 3D000042, v0 2, t1 5
-pixels p0 FFFF00 p1 00FF00 top 0000FF bot FF0000
+pixels p0 00FF00 p1 FFFF00 top 0000FF bot FF0000

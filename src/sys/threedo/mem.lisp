@@ -2,6 +2,10 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
+;;;; The ARM60 runs big-endian [3DOKIT]: a word's first byte is its most significant
+;;;; one, in memory and in the ASICs' registers. LDR from an address off a word
+;;;; boundary rotates as the a32 model does (little-endian form) *(unverified)*.
+;;;;
 ;;;; 3DO physical address map:
 ;;;;   $00000000-$001FFFFF  2 MiB DRAM (boot ROM overlay when *ROM-OVERLAY* = 1)
 ;;;;   $00200000-$002FFFFF  1 MiB VRAM
@@ -56,7 +60,7 @@
     (t 0)))
 
 (defun td-peek32 (a)
-  "side-effect-free little-endian 32-bit read from 3DO physical address A"
+  "side-effect-free big-endian 32-bit read from 3DO physical address A"
   (declare (type u32 a))
   (let ((al (logand a #xFFFFFFFC)))
     (declare (type u32 al))
@@ -66,10 +70,10 @@
       ((and (>= al #x03400000) (< al #x03500000))
        (clio-read32 (- al #x03400000)))
       (t
-       (logior (td-peek8 al)
-               (ash (td-peek8 (+ al 1)) 8)
-               (ash (td-peek8 (+ al 2)) 16)
-               (ash (td-peek8 (+ al 3)) 24))))))
+       (logior (ash (td-peek8 al) 24)
+               (ash (td-peek8 (+ al 1)) 16)
+               (ash (td-peek8 (+ al 2)) 8)
+               (td-peek8 (+ al 3)))))))
 
 (defun td-read8 (a)
   (declare (type u32 a))
@@ -85,9 +89,9 @@
     ((and (>= a #x03140000) (< a #x03160000))
      (mem-read 8 (+ +nvram+ (ash (- a #x03140000) -2))))
     ((and (>= a #x03300000) (< a #x03400000))
-     (logand (ash (madam-read32 (- a #x03300000)) (- (* 8 (logand a 3)))) #xFF))
+     (logand (ash (madam-read32 (- a #x03300000)) (- (* 8 (- 3 (logand a 3))))) #xFF))
     ((and (>= a #x03400000) (< a #x03500000))
-     (logand (ash (clio-read32 (- a #x03400000)) (- (* 8 (logand a 3)))) #xFF))
+     (logand (ash (clio-read32 (- a #x03400000)) (- (* 8 (- 3 (logand a 3))))) #xFF))
     (t
      (setq *unmapped* (wrap 32 (+ *unmapped* 1)))
      0)))
@@ -96,8 +100,8 @@
   (declare (type u32 a))
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
-    (logior (td-read8 al)
-            (ash (td-read8 (+ al 1)) 8))))
+    (logior (ash (td-read8 al) 8)
+            (td-read8 (+ al 1)))))
 
 (defun td-read32 (a)
   (declare (type u32 a))
@@ -105,13 +109,13 @@
     (declare (type u32 al))
     (cond
       ((and (< (+ al 3) *rom-size*) (= *rom-overlay* 1))
-       (mem-read 32 (+ +rom+ al) :le))
+       (mem-read 32 (+ +rom+ al) :be))
       ((< (+ al 3) +dram-size+)
-       (mem-read 32 (+ +dram+ al) :le))
+       (mem-read 32 (+ +dram+ al) :be))
       ((and (>= al #x00200000) (< (+ al 3) #x00300000))
-       (mem-read 32 (+ +vram+ (- al #x00200000)) :le))
+       (mem-read 32 (+ +vram+ (- al #x00200000)) :be))
       ((and (>= al #x03000000) (< (+ al 3) (+ #x03000000 *rom-size*)))
-       (mem-read 32 (+ +rom+ (- al #x03000000)) :le))
+       (mem-read 32 (+ +rom+ (- al #x03000000)) :be))
       ((and (>= al #x03140000) (< al #x03160000))
        (mem-read 8 (+ +nvram+ (ash (- al #x03140000) -2))))
       ((and (>= al #x03300000) (< al #x03400000))
@@ -143,8 +147,8 @@
   (declare (type u32 a) (type u16 v))
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
-    (td-write8 al (logand v #xFF))
-    (td-write8 (+ al 1) (logand (ash v -8) #xFF)))
+    (td-write8 al (logand (ash v -8) #xFF))
+    (td-write8 (+ al 1) (logand v #xFF)))
   nil)
 
 (defun td-write32 (a v)
@@ -153,9 +157,9 @@
     (declare (type u32 al))
     (cond
       ((< (+ al 3) +dram-size+)
-       (mem-write 32 (+ +dram+ al) v :le))
+       (mem-write 32 (+ +dram+ al) v :be))
       ((and (>= al #x00200000) (< (+ al 3) #x00300000))
-       (mem-write 32 (+ +vram+ (- al #x00200000)) v :le))
+       (mem-write 32 (+ +vram+ (- al #x00200000)) v :be))
       ((and (>= al #x03140000) (< al #x03160000))
        (mem-write 8 (+ +nvram+ (ash (- al #x03140000) -2)) (logand v #xFF)))
       ((and (>= al #x03300000) (< al #x03400000))

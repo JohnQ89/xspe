@@ -1,8 +1,9 @@
+bytes CA BE half BABE rev byte0 02
 mem dram CAFEBABE vram 03E07C00 nvram 5A A5
 madam rev 01020000 fill 12345678 copy 12340000
 clio i0 08 irq 1 fiq0 0 reroute 0/1 clr 0
 rgb555 red FF0000 grn 00FF00 blu 0000FF
-lrform y0 AA0000 y1 000000
+lrform y0 000000 y1 AA0000
 threedo: Opera disc image detected (block 2048, blocks 16, root 2)
 opera rc 0 detected 1
 [exit 0]

@@ -20,6 +20,8 @@
   (td-write32 #x00200000 #x03E07C00)
   (td-write32 #x03140000 #x5A)
   (td-write32 #x03140004 #xA5)
+  (say 0 "bytes " (hex (td-read8 #x00001000) 2) " " (hex (td-read8 #x00001003) 2)
+       " half " (hex (td-read16 #x00001002) 4) " rev byte0 " (hex (td-read8 #x03400000) 2))
   (say 0 "mem dram " (hex (td-read32 #x00001000) 8)
        " vram " (hex (td-read32 #x00200000) 8)
        " nvram " (hex (td-read8 #x03140000) 2) " " (hex (td-read8 #x03140004) 2))
@@ -63,7 +65,7 @@
   (say 0 "rgb555 red " (hex (vdl-rgb555 #x7C00) 6)
        " grn " (hex (vdl-rgb555 #x03E0) 6)
        " blu " (hex (vdl-rgb555 #x001F) 6))
-  ;; LRFORM pixel pair at VRAM $00202000: row 0 = #x7C00 (red), row 1 = #x03E0 (green)
+  ;; LRFORM pixel pair at VRAM $00202000: row 0 = #x03E0 (green), row 1 = #x7C00 (red)
   (td-write32 #x00202000 #x03E07C00)
   ;; VDL node at DRAM $00002000: 2 lines, 1 extra CLUT cmd (map R=31 -> $AA), use_fb=1, lrform=1
   (td-write32 #x00002000 (logior 2 (ash 1 9) (ash 1 17) (ash 1 23)))
@@ -83,7 +85,7 @@
     (dotimes (i 5) (mem-write 8 (+ buf 1 i) #x5A))
     (mem-write 8 (+ buf 78) #x08)       ; block size = 2048 (big-endian at +76)
     (mem-write 8 (+ buf 83) #x10)       ; block count = 16
-    (mem-write 8 (+ buf 99) #x02)       ; root block = 2
+    (mem-write 8 (+ buf 103) #x02)      ; the root's first copy: block 2
     (let ((rc (image-load-bytes buf 132)))
       (declare (type s32 rc))
       (say 0 "opera rc " (udec rc) " detected " (udec *opera-detected*)))))

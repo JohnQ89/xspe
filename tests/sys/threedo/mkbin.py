@@ -48,4 +48,4 @@ words = [
 
 with open(out_path, 'wb') as f:
     for w in words:
-        f.write(struct.pack('<I', w))
+        f.write(struct.pack('>I', w))

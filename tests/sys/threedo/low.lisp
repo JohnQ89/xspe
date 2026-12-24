@@ -8,7 +8,7 @@
 ;; 452-byte ARM60 (ARMv3) AIF executable loaded at $00010000:
 ;; - AIF header ($00..$7F): entry branch to +$80, exit SWI $EF000011 at +$10, base $00010000
 ;; - Main ($80..$124):
-;;     * MADAM SPORT fills VRAM $00200000 (2 KiB) with blue (#x001F), writes yellow+green at $00200000
+;;     * MADAM SPORT fills VRAM $00200000 (2 KiB) with blue (#x001F), writes a yellow and a green pixel at $00200000 (big-endian: the high half is the left one)
 ;;     * Builds 2-node VDL chain at $00018000 (120 lines VRAM + 120 lines red bg fill)
 ;;     * Installs ARM IRQ vector at $00000018 -> $00010180
 ;;     * Starts CLIO Timer 1 (period 5000, auto-reload) + enables INT0 V0 (bit 0) & T1 (bit 3)
@@ -58,7 +58,7 @@
   (dotimes (i +vram-size+) (mem-write 8 (+ +vram+ i) 0))
   (let ((buf (stage-alloc 452)))
     (dotimes (i 113)
-      (mem-write 32 (+ buf (* i 4)) (aref *td-aif-words* i) :le))
+      (mem-write 32 (+ buf (* i 4)) (aref *td-aif-words* i) :be))
     (let ((rc (image-load-bytes buf 452)))
       (declare (type s32 rc))
       (say 0 "aif rc " (udec rc) ", entry " (hex *entry* 8))))

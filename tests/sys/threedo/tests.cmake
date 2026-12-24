@@ -23,6 +23,6 @@ if(XSPE_MACHINE STREQUAL "threedo" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
             COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 2
                 --frame-hash 1 --peek 0x0800 ${td_out}/test.aif)
         set_tests_properties(threedo_kit PROPERTIES FIXTURES_REQUIRED threedo_mkbin
-            PASS_REGULAR_EXPRESSION "frame 2 hash 377F73418539C29F size 320x240.*peek 00000800 3D000042.*peek 00000804 00000002.*peek 00000808 00000005")
+            PASS_REGULAR_EXPRESSION "frame 2 hash 9EA135827C5BC29F size 320x240.*peek 00000800 3D000042.*peek 00000804 00000002.*peek 00000808 00000005")
     endif()
 endif()

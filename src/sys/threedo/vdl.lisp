@@ -53,25 +53,25 @@
     (logior (ash r 16) (ash g 8) b)))
 
 (defun vdl-mem-read16 (addr)
-  "DMA 16-bit little-endian read from DRAM ($00000000) or VRAM ($00200000)"
+  "DMA 16-bit big-endian read from DRAM ($00000000) or VRAM ($00200000)"
   (declare (type u32 addr))
   (let ((a (logand addr #xFFFFFFFE)))
     (declare (type u32 a))
     (cond
-      ((< (+ a 1) +dram-size+) (mem-read 16 (+ +dram+ a) :le))
+      ((< (+ a 1) +dram-size+) (mem-read 16 (+ +dram+ a) :be))
       ((and (>= a #x00200000) (< (+ a 1) #x00300000))
-       (mem-read 16 (+ +vram+ (- a #x00200000)) :le))
+       (mem-read 16 (+ +vram+ (- a #x00200000)) :be))
       (t 0))))
 
 (defun vdl-mem-read32 (addr)
-  "DMA 32-bit little-endian read from DRAM or VRAM"
+  "DMA 32-bit big-endian read from DRAM or VRAM"
   (declare (type u32 addr))
   (let ((a (logand addr #xFFFFFFFC)))
     (declare (type u32 a))
     (cond
-      ((< (+ a 3) +dram-size+) (mem-read 32 (+ +dram+ a) :le))
+      ((< (+ a 3) +dram-size+) (mem-read 32 (+ +dram+ a) :be))
       ((and (>= a #x00200000) (< (+ a 3) #x00300000))
-       (mem-read 32 (+ +vram+ (- a #x00200000)) :le))
+       (mem-read 32 (+ +vram+ (- a #x00200000)) :be))
       (t 0))))
 
 (defun vdl-put-pixel (x y rgb)
@@ -93,7 +93,7 @@
   (declare (type u32 y src-addr) (type u8 bottom-p))
   (dotimes (x +screen-w+)
     (let* ((w (vdl-mem-read32 (+ src-addr (* x 4))))
-           (p (if (= bottom-p 0) (logand w #xFFFF) (logand (ash w -16) #xFFFF))))
+           (p (if (= bottom-p 0) (logand (ash w -16) #xFFFF) (logand w #xFFFF))))
       (declare (type u32 w) (type u16 p))
       (vdl-put-pixel x y (vdl-rgb555 p))))
   nil)

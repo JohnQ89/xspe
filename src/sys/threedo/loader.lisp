@@ -6,17 +6,10 @@
 ;;;;   loads image at +LOAD-BASE+ ($010000), zeroes ZI, enters at +LOAD-BASE+.
 ;;;; - 3DO Opera filesystem disc header: byte 0 = $01 followed by five $5A sync
 ;;;;   bytes (offsets 1..5); parses volume block size and root directory metadata.
-;;;; - Raw little-endian ARM60 flat binary: loaded at +LOAD-BASE+ ($010000).
+;;;; - Raw big-endian ARM60 flat binary: loaded at +LOAD-BASE+ ($010000).
 ;;;; - Optional 1 MiB 3DO BIOS ROM (--bios) loaded at $03000000 (overlaid at $0).
 
 (in-package :sys.threedo)
-
-(defun td-buf-le32 (buf off)
-  (declare (type u32 buf off))
-  (logior (mem-read 8 (+ buf off))
-          (ash (mem-read 8 (+ buf off 1)) 8)
-          (ash (mem-read 8 (+ buf off 2)) 16)
-          (ash (mem-read 8 (+ buf off 3)) 24)))
 
 (defun td-buf-be32 (buf off)
   (declare (type u32 buf off))
@@ -40,7 +33,7 @@
   "check for ARM Image Format (AIF) header (SWI $EF000011 exit instruction at +16)"
   (declare (type u32 buf size))
   (and (>= size 128)
-       (= (td-buf-le32 buf 16) #xEF000011)))
+       (= (td-buf-be32 buf 16) #xEF000011)))
 
 (defun image-load-bytes (buf size)
   "load an AIF executable, Opera disc header, or raw ARM60 binary staged at BUF -> 0 or error"
@@ -53,7 +46,7 @@
     ((opera-header-p buf size)
      (let ((blk-size (td-buf-be32 buf 76))
            (blk-cnt (td-buf-be32 buf 80))
-           (root-blk (td-buf-be32 buf 96)))
+           (root-blk (td-buf-be32 buf 100)))
        (declare (type u32 blk-size blk-cnt root-blk))
        (setq *opera-detected* 1)
        (say 1 "threedo: Opera disc image detected (block " (udec blk-size)
@@ -70,10 +63,10 @@
              (setq *entry* +load-base+)
              0))))
     ((aif-header-p buf size)
-     (let* ((ro-size (td-buf-le32 buf 20))
-            (rw-size (td-buf-le32 buf 24))
-            (zi-size (td-buf-le32 buf 32))
-            (base-cfg (td-buf-le32 buf 40))
+     (let* ((ro-size (td-buf-be32 buf 20))
+            (rw-size (td-buf-be32 buf 24))
+            (zi-size (td-buf-be32 buf 32))
+            (base-cfg (td-buf-be32 buf 40))
             (base (if (and (>= base-cfg #x00000100) (< base-cfg +dram-size+))
                       (logand base-cfg #xFFFFFFFC)
                       +load-base+))
