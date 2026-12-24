@@ -245,7 +245,10 @@
 (defun i386-set-reg (cpu n w v)
   (declare (type i386 cpu))
   (with-isa (i386)
-    (if (= w 32) (set-reg-ext gpr n 32 v :zero) (set-reg-ext gpr n w v :keep))))
+    (ecase w
+      (8 (set-reg-ext gpr n 8 v :keep))
+      (16 (set-reg-ext gpr n 16 v :keep))
+      (32 (set-reg-ext gpr n 32 v :zero)))))
 (defun i386-flag (cpu name)
   "the status flag NAME (cf pf af zf sf of) of CPU"
   (declare (type i386 cpu))
