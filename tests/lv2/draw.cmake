@@ -46,7 +46,7 @@ file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS {0u,1u}\n")
 xspe_lv2_generate(${OUT}/${NAME}code.h ${CTIL} "${CTIL_OPTS}" ${SRC} "" "" "${RSX};${CMAKE_CURRENT_LIST_DIR}/rsxcode.lisp;${CMAKE_CURRENT_LIST_DIR}/${NAME}code.lisp")
 xspe_lv2_program(${OUT}/${NAME}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
     -DCTIL_PREFIX=kit -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE
-    -DCTIL_MEM_WINDOW=0x100000u -DPROBE_WAIT_MS=${WAIT}u -DSURFACE_MS=${WAIT}u -DLIMIT_S=90u -DDRAW_EACH=${EACH} ${library} -fno-builtin -I${rt}/common -I${rt}/unix
+    -DCTIL_MEM_WINDOW=0x100000u -DPROBE_WAIT_MS=${WAIT}u -DSURFACE_MS=${WAIT}u -DLIMIT_S=90u -DDRAW_EACH=${EACH} ${library} -fno-builtin -I${rt}/console -I${rt}/common -I${rt}/unix
     -I${OUT} -isystem ${rt}/common/inc
     -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/scrlv2.c ${rt}/window/winlv2.c ${lisp_c}
     ${CMAKE_CURRENT_LIST_DIR}/${NAME}.c)

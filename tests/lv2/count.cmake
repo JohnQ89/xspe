@@ -35,7 +35,7 @@ file(GLOB host ${rt}/lv2/*.c ${rt}/window/*lv2*.c)
 foreach(f ${host})
     execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} -std=c99 -O2 -Wall -Wextra -Werror -DCTIL_PREFIX=kit
             "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_LV2_AUDIO
-            -DCTIL_MEM_WINDOW=0x100000u -fno-builtin -I${rt}/lv2 -I${rt}/common -I${rt}/unix -isystem ${rt}/common/inc
+            -DCTIL_MEM_WINDOW=0x100000u -fno-builtin -I${rt}/lv2 -I${rt}/console -I${rt}/common -I${rt}/unix -isystem ${rt}/common/inc
             -I${OUT} -fsyntax-only ${f}
         RESULT_VARIABLE rc ERROR_VARIABLE err)
     if(NOT rc EQUAL 0)
