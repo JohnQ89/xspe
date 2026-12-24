@@ -35,7 +35,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(;; the host's flag and branch model
-            host-flag-model host-eager-flag-cost host-fused-op-cost
+            host-flag-model host-eager-flag-cost
             ;; Universal guest step semantic extraction
             extract-step-semantics extract-block-semantics
             ;; Producer-reader flag fusion & carry-chain fusion (SAT-proved)
@@ -138,9 +138,10 @@
             ((not none-ok) (error "flagfuse: host ~S covers no ~S" (getf host :name) expr)))))
 
   (defun host-spellings (host exprs width &optional none-ok)
-    "HOST-COVER of the cheapest of EXPRS, equal spellings of one value"
+    "HOST-COVER of the cheapest of EXPRS, equal spellings of one value; one instruction ends the search"
     (let ((best nil))
       (dolist (e exprs)
+        (when (and best (null (cddr best))) (return))
         (let ((c (host-cover host e width t)))
           (when (and c (or (null best) (< (car c) (car best)))) (setq best c))))
       (or best (host-cover host (first exprs) width none-ok))))
@@ -154,8 +155,9 @@
   (defun host-branch (host pred width)
     "-> (values count names) of a branch on PRED, a predicate over (:reg a) and (:reg b) of WIDTH bits: a branch
      whose own condition SAT-proves equal to it; else, on a host with flags, the compare of PRED's cover (a
-     subtraction where the cover names none, a logical AND for a test of one) and a branch on flags; else PRED
-     in a register and a branch on it. A branch or a compare counts one: no host table prices them"
+     subtraction where the cover names none, a logical AND for a test of one) and a branch on flags; else, and for
+     a carry or an overflow where a compare does not leave it, PRED in a register and a branch on it, or nil where
+     the host has no cover of PRED. A branch or a compare counts one: no host table prices them"
     (let* ((isa (getf host :isa))
            (args '((:reg a) (:reg b) 0))
            (direct (dolist (br (getf host :branches))
@@ -179,27 +181,32 @@
           (values 1 (list direct))
           (let* ((flag-br (find :flags (getf host :branches) :key #'second))
                  (br (if flag-br (first flag-br) :branch))
-                 (set (and (getf host :has-flags-p) (cdr (host-cover host `(b2i ,pred) width t))))
-                 (cc (car (last set))))
-            (cond ((and (not (getf host :has-flags-p)) (member (car pred) '(= /=)) (not (eql (third pred) 0)))
+                 (set (and (getf host :has-flags-p)
+                           (cdr (host-spellings host (predicate-spellings host pred width) width t))))
+                 (cc (car (last set)))
+                 (own (mentions-p pred '(carry-out borrow-out add-overflow sub-overflow)))
+                 ;; do the codes of a sum or a difference of WIDTH bits answer every predicate?
+                 (sum-cc (and (getf host :unified-cc-p) (member width (getf host :hw-carry-widths)))))
+            (cond ((and (not (getf host :has-flags-p)) (not own) (member (car pred) '(= /=)) (not (eql (third pred) 0)))
                    ;; no branch compares two registers: a zero test of their exclusive or
                    (let ((c (host-cover host `(wrap ,width (logxor ,(second pred) ,(third pred))) width)))
                      (multiple-value-bind (n names) (host-branch host `(,(car pred) (:reg a) 0) width)
                        (values (+ n (host-count host (car c))) (append (cdr c) names)))))
-                  ((not (getf host :has-flags-p))
-                   (let ((c (host-spellings host (predicate-spellings pred width (getf host :gpr-width)) width)))
-                     (values (1+ (host-count host (car c)))
-                             (append (cdr c)
-                                     (if (equal pred '(/= (:reg a) 0))
-                                         (list br)
-                                         (multiple-value-bind (n names) (host-branch host '(/= (:reg a) 0) width)
-                                           (declare (ignore n))
-                                           names))))))
-                  ((and (consp cc) (eq (car cc) :cc) (not (keywordp (second cc))))
-                   (values 2 (list (second cc) br)))
-                  (t (let ((c (host-cover host (if (mentions-p pred '(logand))
-                                                   '(logand (:reg a) (:reg b))
-                                                   `(wrap ,width (- (:reg a) (:reg b))))
+                  ((or (not (getf host :has-flags-p)) (and own (not sum-cc)))
+                   (let ((c (host-spellings host (predicate-spellings host pred width) width t)))
+                     (when c
+                       (multiple-value-bind (n names) (if (equal pred '(/= (:reg a) 0))
+                                                          (values 1 (list br))
+                                                          (host-branch host '(/= (:reg a) 0) width))
+                         (values (+ n (host-count host (car c))) (append (cdr c) names))))))
+                  ((and (consp cc) (eq (car cc) :cc) (not own))
+                   ;; (what comes before the compare extends its operands)
+                   (values (1+ (length set)) (append (butlast set) (list (second cc) br))))
+                  ((or sum-cc (mentions-p pred '(logand)))
+                   (let ((c (host-cover host (cond ((mentions-p pred '(logand)) '(logand (:reg a) (:reg b)))
+                                                     ((mentions-p pred '(carry-out add-overflow))
+                                                      `(wrap ,width (+ (:reg a) (:reg b))))
+                                                     (t `(wrap ,width (- (:reg a) (:reg b)))))
                                           width)))
                        (values (1+ (host-count host (car c))) (append (cdr c) (list br))))))))))
 
@@ -223,13 +230,22 @@
                                  `(logand (ash #x9669 (- (logand ,q 15))) 1))))
               (t (error "flagfuse: no formula for flag ~A" flag))))))
 
-  (defun predicate-spellings (pred w gpr)
-    "(b2i PRED) of W-bit operands, and, where W < GPR, an unsigned order as the borrow of their difference"
-    (let ((b `(b2i ,pred)))
-      (if (and (< w gpr) (member (car pred) '(< >=)) (notany (lambda (x) (mentions-p x '(sext))) (cdr pred)))
-          (let ((bit `(bit-at (wrap ,(1+ w) (- ,(second pred) ,(third pred))) ,w)))
-            (list b (if (eq (car pred) '<) bit `(logxor 1 ,bit))))
-          (list b))))
+  (defun predicate-spellings (host pred w)
+    "(b2i PRED) of W-bit operands, and, where HOST's registers are wider, an unsigned order as the borrow of their
+     difference and a signed one as the order of the operands shifted to the register's top"
+    (let ((b `(b2i ,pred)) (gpr (getf host :gpr-width)))
+      (cond ((or (>= w gpr) (not (member (car pred) '(< >= <= >)))) (list b))
+            ((some (lambda (x) (and (consp x) (eq (car x) 'sext))) (cdr pred))
+             (list b `(b2i (,(car pred)
+                            ,@(mapcar (lambda (x)
+                                        (if (and (consp x) (eq (car x) 'sext))
+                                            `(sext ,gpr (wrap ,gpr (ash ,(third x) ,(- gpr w))))
+                                            x))
+                                      (cdr pred))))))
+            ((member (car pred) '(< >=))
+             (let ((bit `(bit-at (wrap ,(1+ w) (- ,(second pred) ,(third pred))) ,w)))
+               (list b (if (eq (car pred) '<) bit `(logxor 1 ,bit)))))
+            (t (list b)))))
 
   (defun flag-atom-name (atom)
     "Canonical flag field symbol (in :isel) of ATOM (:flag R f [i]), or nil."
@@ -353,39 +369,45 @@
           (t (values nil nil nil nil))))
 
   (defun flag-step-kind (flags result lhs rhs cin w fields isa)
-    "-> (values kind borrow-inverted): the operation whose deferred formulas (LAZY-FLAG-FORMULA) SAT proves equal
-     to the step's: its RESULT and carry, or for a step with no result its zero, sign and carry. FLAGS are its flag
-     writes, CIN the flag its result reads. :OTHER when none is"
-    (labels ((flag (q)
-               (let ((names (case q (:zf '(zf z)) (:sf '(sf n)) (:cf '(cf c)))))
-                 (cdr (find-if (lambda (fw) (member (flag-atom-name (car fw)) names :test #'core::same-name-p))
-                               flags))))
-             (same (a b)
-               (eq (car (prove-flag-expr-same a b :fields fields :isa isa)) :proved)))
-      (let ((cf (flag :cf)))
-        (if (and (integerp cf) (null result) (null lhs))
-            (values (if (= cf 1) :sec :clc) nil)
-            (dolist (kind (if result '(:add :adc :sub :sbb :sbc :and :or :xor :inc :dec :mov-nz) '(:cmp :test))
-                          (values :other nil))
-              (dolist (inv (if (member kind '(:sub :cmp)) '(nil t) '(nil)))
-                (when (and lhs
-                           (if (member kind '(:inc :dec :mov-nz)) (and (not rhs) (not cf)) rhs)
-                           (or cin (not (member kind '(:adc :sbb :sbc)))))
-                  (let ((st (make-lazy-flag-state :op-kind kind :width w :lhs lhs :rhs rhs :cin (or cin 0)
-                                                  :borrow-inverted inv)))
-                    (when (and (or (not result) (same `(wrap ,w ,result) (lazy-state-result-expr st)))
-                               (every (lambda (q) (or (not (flag q)) (same `(wrap 1 ,(flag q)) (lazy-flag-formula st q))))
-                                      (if result '(:cf) '(:zf :sf :cf))))
-                      (return-from flag-step-kind (values kind (or inv (eq kind :sbc)))))))))))))
+    "-> (values kind borrow-inverted undecided): the operation whose deferred formulas (LAZY-FLAG-FORMULA) SAT proves
+     equal to the step's: its RESULT and carry, or for a step with no result its zero, sign and carry. FLAGS are its
+     flag writes, CIN the flag its result reads. :OTHER when none is: its flags have no formula and stay eager.
+     UNDECIDED are then the kinds *PROVE-BUDGET* left :UNKNOWN"
+    (let ((undecided nil))
+      (labels ((flag (q)
+                 (let ((names (case q (:zf '(zf z)) (:sf '(sf n)) (:cf '(cf c)))))
+                   (cdr (find-if (lambda (fw) (member (flag-atom-name (car fw)) names :test #'core::same-name-p))
+                                 flags))))
+               (same (kind a b)
+                 (let ((r (car (prove-flag-expr-same a b :fields fields :isa isa))))
+                   (when (eq r :unknown) (pushnew kind undecided))
+                   (eq r :proved))))
+        (let ((cf (flag :cf)))
+          (if (and (integerp cf) (null result) (null lhs))
+              (values (if (= cf 1) :sec :clc) nil)
+              (dolist (kind (if result '(:add :adc :sub :sbb :sbc :and :or :xor :inc :dec :mov-nz) '(:cmp :test))
+                            (values :other nil (reverse undecided)))
+                (dolist (inv (if (member kind '(:sub :cmp)) '(nil t) '(nil)))
+                  (when (and lhs
+                             (if (member kind '(:inc :dec :mov-nz)) (and (not rhs) (not cf)) rhs)
+                             (or cin (not (member kind '(:adc :sbb :sbc)))))
+                    (let ((st (make-lazy-flag-state :op-kind kind :width w :lhs lhs :rhs rhs :cin (or cin 0)
+                                                    :borrow-inverted inv)))
+                      (when (and (or (not result) (same kind `(wrap ,w ,result) (lazy-state-result-expr st)))
+                                 (every (lambda (q) (or (not (flag q)) (same kind `(wrap 1 ,(flag q)) (lazy-flag-formula st q))))
+                                        (if result '(:cf) '(:zf :sf :cf))))
+                        (return-from flag-step-kind
+                          (values kind (or inv (eq kind :sbc))))))))))))))
 
   (defun step-descriptor (&rest step &key flag-writes reg-writes lhs rhs result width fields isa consumer-kind
                           &allow-other-keys)
     "STEP with what its semantics say it is: :OP-KIND, :BORROW-INVERTED, :BASE-INSNS (0 for a step that only
-     writes flags or branches), and the :CARRY-OP consumer's carry"
+     writes flags or branches), the kinds SAT left :UNDECIDED, and the :CARRY-OP consumer's carry"
     (let* ((read (and result (expr-flag-atoms result)))
            (cin (and (= (length read) 1) (first read))))
-      (multiple-value-bind (kind inverted) (flag-step-kind flag-writes result lhs rhs cin width fields isa)
-        (append (and cin (not consumer-kind) (member kind '(:adc :sbb :sbc))
+      (multiple-value-bind (kind inverted undecided) (flag-step-kind flag-writes result lhs rhs cin width fields isa)
+        (append (and undecided (list :undecided undecided))
+                (and cin (not consumer-kind) (member kind '(:adc :sbb :sbc))
                      (list :consumer-kind :carry-op :carry-flag cin :carry-write (first reg-writes)))
                 (list :op-kind kind
                       :borrow-inverted inverted
@@ -633,7 +655,11 @@
             (add :and-ne0 `(/= ,ab 0))
             (add :and-lt0 `(< (sext ,w ,ab) 0))
             (add :and-ge0 `(>= (sext ,w ,ab) 0)))
-          ;; 4. Direct carry / borrow / overflow predicates
+          ;; 4. A sum's carry: the result is below an operand (RHS: the result overwrites LHS where they share one)
+          (when ur
+            (add :sum-lt `(< ,ur ,ub))
+            (add :sum-ge `(>= ,ur ,ub)))
+          ;; 5. Direct carry / borrow / overflow predicates
           (add :carry1 `(= (carry-out ,w ,ua ,ub) 1))
           (add :carry0 `(= (carry-out ,w ,ua ,ub) 0))
           (add :borrow1 `(= (borrow-out ,w ,ua ,ub) 1))
@@ -642,7 +668,7 @@
           (add :add-ov0 `(= (add-overflow ,w ,ua ,ub) 0))
           (add :sub-ov1 `(= (sub-overflow ,w ,ua ,ub) 1))
           (add :sub-ov0 `(= (sub-overflow ,w ,ua ,ub) 0)))
-        ;; 5. Constant predicates (e.g. TEST; JC -> false, CLC; BCC -> true)
+        ;; 6. Constant predicates (e.g. TEST; JC -> false, CLC; BCC -> true)
         (add :const-true '(= 0 0))
         (add :const-false '(= 0 1)))
       (nreverse out)))
@@ -675,6 +701,8 @@
     "Fast pre-filter on corner samples before invoking SAT PROVE-SAME.
      If evaluation cannot run (e.g. symbolic memory or unsupported leaf), returns T
      so SAT decides authoritatively."
+    ;; (a constant's candidates read registers that it does not)
+    (setq leaves (union leaves (expr-reg-leaves cand-b2i) :test #'equal))
     (when (> (length leaves) 3) (return-from candidate-agrees-samples-p t))
     (when (or (mentions-p composed-b2i '(mem-read wmem-read smem-read :slot :rf :flag undefined))
               (mentions-p cand-b2i '(mem-read wmem-read smem-read :slot :rf :flag undefined)))
@@ -898,13 +926,14 @@
             (:dec `(wrap ,w (- ,a 1)))
             (:mov-nz `(wrap ,w ,a))))))
 
-  (defun lazy-flag-formula (state query)
+  (defun lazy-flag-formula (state query &optional none-ok)
     "Return the bit-exact core-vocabulary expression (0/1 integer) for QUERY
      materialised on demand from lazy flag STATE.
      QUERY may be:
        - individual flag keyword/symbol: :zf/:z, :sf/:n, :cf/:c, :of/:v, :pf, :af
        - a (:flag R f) atom
-       - compound relational predicate: :e, :ne, :l, :ge, :le, :g, :b, :ae, :be, :a"
+       - compound relational predicate: :e, :ne, :l, :ge, :le, :g, :b, :ae, :be, :a
+     Where STATE's operation has none for QUERY: nil when NONE-OK is true, else an error"
     (let* ((q (if (and (consp query) (eq (car query) :flag))
                   (intern (symbol-name (third query)) :keyword)
                   (intern (symbol-name query) :keyword)))
@@ -914,80 +943,87 @@
            (b (getf state :rhs))
            (c (or (getf state :cin) 0))
            (inv (getf state :borrow-inverted))
-           (res (lazy-state-result-expr state))
+           (res (and (or (getf state :result) (not (member op '(:other :clc :sec))))
+                     (lazy-state-result-expr state)))
            (ua (and a `(wrap ,w ,a)))
            (ub (and b `(wrap ,w ,b)))
            (sa (and ua `(sext ,w ,ua)))
            (sb (and ub `(sext ,w ,ub))))
-      (case q
-        ((:zf :z)
-         (if (and (member op '(:cmp :sub)) ua ub)
-             `(b2i (= ,ua ,ub))
-             `(b2i (= (wrap ,w ,res) 0))))
-        ((:sf :n)
-         `(bit-at (wrap ,w ,res) ,(1- w)))
-        (:pf
-         `(even-parity 8 (wrap 8 ,res)))
-        ((:cf :c)
-         (case op
-           (:add `(carry-out ,w ,a ,b))
-           (:adc `(carry-out ,w ,a ,b ,c))
-           ((:sub :cmp)
-            (if inv
-                `(b2i (>= ,ua ,ub))
-                `(borrow-out ,w ,a ,b)))
-           (:sbb `(borrow-out ,w ,a ,b ,c))
-           (:sbc `(- 1 (borrow-out ,w ,a ,b (- 1 ,c))))
-           ((:and :or :xor :test) 0)
-           (:clc 0)
-           (:sec 1)
-           (t (error "flagfuse: no lazy CF formula for op ~S" op))))
-        ((:of :v)
-         (case op
-           (:add `(add-overflow ,w ,a ,b))
-           (:adc `(add-overflow ,w ,a ,b ,c))
-           (:inc `(add-overflow ,w ,a 1))
-           ((:sub :cmp) `(sub-overflow ,w ,a ,b))
-           (:sbb `(sub-overflow ,w ,a ,b ,c))
-           (:sbc `(sub-overflow ,w ,a ,b (- 1 ,c)))
-           (:dec `(sub-overflow ,w ,a 1))
-           ((:and :or :xor :test) 0)
-           (t (error "flagfuse: no lazy OF formula for op ~S" op))))
-        (:af
-         (case op
-           (:add `(carry-out 4 ,a ,b))
-           (:adc `(carry-out 4 ,a ,b ,c))
-           (:inc `(carry-out 4 ,a 1))
-           ((:sub :cmp) `(borrow-out 4 ,a ,b))
-           (:sbb `(borrow-out 4 ,a ,b ,c))
-           (:dec `(borrow-out 4 ,a 1))
-           (t (error "flagfuse: no lazy AF formula for op ~S" op))))
-        ;; Compound relational predicates directly from lazy operands (no SF/OF/CF materialisation!)
-        (:e  (if (and (member op '(:cmp :sub)) ua ub) `(b2i (= ,ua ,ub)) `(b2i (= (wrap ,w ,res) 0))))
-        (:ne (if (and (member op '(:cmp :sub)) ua ub) `(b2i (/= ,ua ,ub)) `(b2i (/= (wrap ,w ,res) 0))))
-        (:l  (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (< ,sa ,sb)))
-                   ((member op '(:and :or :xor :test)) `(bit-at (wrap ,w ,res) ,(1- w)))
-                   (t `(b2i (/= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of))))))
-        (:ge (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (>= ,sa ,sb)))
-                   ((member op '(:and :or :xor :test)) `(logxor 1 (bit-at (wrap ,w ,res) ,(1- w))))
-                   (t `(b2i (= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of))))))
-        (:le (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (<= ,sa ,sb)))
-                   (t `(b2i (or (= ,(lazy-flag-formula state :zf) 1)
-                                (/= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of)))))))
-        (:g  (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (> ,sa ,sb)))
-                   (t `(b2i (and (= ,(lazy-flag-formula state :zf) 0)
-                                 (= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of)))))))
-        (:b  (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (< ,ua ,ub)))
-                   (t `(b2i (= ,(lazy-flag-formula state :cf) 1)))))
-        (:ae (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (>= ,ua ,ub)))
-                   (t `(b2i (= ,(lazy-flag-formula state :cf) 0)))))
-        (:be (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (<= ,ua ,ub)))
-                   (t `(b2i (or (= ,(lazy-flag-formula state :cf) 1)
-                                (= ,(lazy-flag-formula state :zf) 1))))))
-        (:a  (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (> ,ua ,ub)))
-                   (t `(b2i (and (= ,(lazy-flag-formula state :cf) 0)
-                                 (= ,(lazy-flag-formula state :zf) 0))))))
-        (t (error "flagfuse: unknown lazy flag query ~S" query)))))
+      (flet ((none ()
+               (if none-ok
+                   (return-from lazy-flag-formula nil)
+                   (error "flagfuse: no lazy ~A formula for op ~S" q op))))
+        (unless res (none))
+        (case q
+          ((:zf :z)
+           (if (and (member op '(:cmp :sub)) ua ub)
+               `(b2i (= ,ua ,ub))
+               `(b2i (= (wrap ,w ,res) 0))))
+          ((:sf :n)
+           `(bit-at (wrap ,w ,res) ,(1- w)))
+          (:pf
+           `(even-parity 8 (wrap 8 ,res)))
+          ((:cf :c)
+           (case op
+             (:add `(carry-out ,w ,a ,b))
+             (:adc `(carry-out ,w ,a ,b ,c))
+             ((:sub :cmp)
+              (if inv
+                  `(b2i (>= ,ua ,ub))
+                  `(borrow-out ,w ,a ,b)))
+             (:sbb `(borrow-out ,w ,a ,b ,c))
+             (:sbc `(- 1 (borrow-out ,w ,a ,b (- 1 ,c))))
+             ((:and :or :xor :test) 0)
+             (:clc 0)
+             (:sec 1)
+             (t (none))))
+          ((:of :v)
+           (case op
+             (:add `(add-overflow ,w ,a ,b))
+             (:adc `(add-overflow ,w ,a ,b ,c))
+             (:inc `(add-overflow ,w ,a 1))
+             ((:sub :cmp) `(sub-overflow ,w ,a ,b))
+             (:sbb `(sub-overflow ,w ,a ,b ,c))
+             (:sbc `(sub-overflow ,w ,a ,b (- 1 ,c)))
+             (:dec `(sub-overflow ,w ,a 1))
+             ((:and :or :xor :test) 0)
+             (t (none))))
+          (:af
+           (case op
+             (:add `(carry-out 4 ,a ,b))
+             (:adc `(carry-out 4 ,a ,b ,c))
+             (:inc `(carry-out 4 ,a 1))
+             ((:sub :cmp) `(borrow-out 4 ,a ,b))
+             (:sbb `(borrow-out 4 ,a ,b ,c))
+             (:dec `(borrow-out 4 ,a 1))
+             ((:and :or :xor :test) 0)    ; undefined on x86: any value does
+             (t (none))))
+          ;; Compound relational predicates directly from lazy operands (no SF/OF/CF materialisation!)
+          (:e  (if (and (member op '(:cmp :sub)) ua ub) `(b2i (= ,ua ,ub)) `(b2i (= (wrap ,w ,res) 0))))
+          (:ne (if (and (member op '(:cmp :sub)) ua ub) `(b2i (/= ,ua ,ub)) `(b2i (/= (wrap ,w ,res) 0))))
+          (:l  (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (< ,sa ,sb)))
+                     ((member op '(:and :or :xor :test)) `(bit-at (wrap ,w ,res) ,(1- w)))
+                     (t `(b2i (/= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of))))))
+          (:ge (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (>= ,sa ,sb)))
+                     ((member op '(:and :or :xor :test)) `(logxor 1 (bit-at (wrap ,w ,res) ,(1- w))))
+                     (t `(b2i (= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of))))))
+          (:le (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (<= ,sa ,sb)))
+                     (t `(b2i (or (= ,(lazy-flag-formula state :zf) 1)
+                                  (/= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of)))))))
+          (:g  (cond ((and (member op '(:cmp :sub)) sa sb) `(b2i (> ,sa ,sb)))
+                     (t `(b2i (and (= ,(lazy-flag-formula state :zf) 0)
+                                   (= ,(lazy-flag-formula state :sf) ,(lazy-flag-formula state :of)))))))
+          (:b  (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (< ,ua ,ub)))
+                     (t `(b2i (= ,(lazy-flag-formula state :cf) 1)))))
+          (:ae (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (>= ,ua ,ub)))
+                     (t `(b2i (= ,(lazy-flag-formula state :cf) 0)))))
+          (:be (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (<= ,ua ,ub)))
+                     (t `(b2i (or (= ,(lazy-flag-formula state :cf) 1)
+                                  (= ,(lazy-flag-formula state :zf) 1))))))
+          (:a  (cond ((and (member op '(:cmp :sub)) ua ub) `(b2i (> ,ua ,ub)))
+                     (t `(b2i (and (= ,(lazy-flag-formula state :cf) 0)
+                                   (= ,(lazy-flag-formula state :zf) 0))))))
+          (t (none))))))
 
   (defun step-lazy-state (step &optional (mode :lazy-op))
     "Build the lazy flag state descriptor from an extracted guest STEP."
@@ -1132,8 +1168,27 @@
                                                   in-regs)
                           :intervening-clobber op-clobbered))))))))
 
+  (defun host-cc-reuse (host pred-kind modes)
+    "-> (values mode held): MODE is what a compare leaves in HOST's condition codes for a branch on PRED-KIND: the
+     operands' :SIGNED or :UNSIGNED order, :ANY of the two for their equality, the :RESULT against zero, or a compare
+     of its own. HELD, do the codes that a compare for each of MODES left answer it, so that the branch is all?"
+    (let ((mode (case pred-kind
+                  ((:slt :sge :sle :sgt) :signed)
+                  ((:ult :uge :ule :ugt :borrow1 :borrow0) :unsigned)
+                  ((:res-eq0 :res-ne0 :res-lt0 :res-ge0) :result)
+                  ((:sum-lt :sum-ge :carry1 :carry0) :carry)
+                  ((:add-ov1 :add-ov0 :sub-ov1 :sub-ov0) :overflow)
+                  (t :any))))
+      (values mode
+              (and (getf host :has-flags-p) modes
+                   (or (getf host :unified-cc-p)
+                       (member mode modes)
+                       (and (eq mode :any) (intersection '(:signed :unsigned) modes))
+                       (and (member mode '(:signed :unsigned)) (equal modes '(:any))))
+                   t))))
+
   (defun select-fused-host-ops (host fusion)
-    "-> (values count instructions) of a verified FUSION on HOST."
+    "-> (values count instructions) of a verified FUSION on HOST, or nil where the host has no cover of it."
     (let* ((fkind (getf fusion :fusion-kind))
            (pkind (getf fusion :pred-kind))
            (w (getf fusion :width))
@@ -1143,6 +1198,9 @@
                                                              '(:reg a) '(:reg b))
                                              '(:reg r)))
                                (error "flagfuse: no predicate ~S" pkind))))))
+      (when (and pkind (null pred) (not (eq fkind :fused-branch)))
+        ;; a truth known here: the constant, or the operand it selects, in the destination
+        (return-from select-fused-host-ops (values 1 (list (if (eq fkind :fused-setcc) :constant :move)))))
       (ecase fkind
         (:fused-branch
          (cond
@@ -1163,13 +1221,15 @@
                                     names))))))
            (t (host-branch host (subst '(:reg a) '(:reg r) pred :test #'equal) w))))
         (:fused-setcc
-         (let ((c (host-spellings host (predicate-spellings pred w (getf host :gpr-width)) w)))
-           (values (host-count host (car c)) (cdr c))))
+         (let ((c (host-spellings host (predicate-spellings host pred w) w t)))
+           (and c (values (host-count host (car c)) (cdr c)))))
         (:fused-cmov
          ;; a select, or on a host with none the flag's mask (branchsel.lisp)
          (let* ((choice `(if ,pred (:reg c) (:reg d)))
-                (c (host-spellings host (cons choice (select-as-mask choice :i64)) w)))
-           (values (host-count host (car c)) (cdr c))))
+                (mask (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) w))))
+                        (select-as-mask choice :i64)))
+                (c (host-spellings host (cons choice mask) w t)))
+           (and c (values (host-count host (car c)) (cdr c)))))
         ((:fused-hw-carry-chain :fused-sw-carry-chain :fused-const-carry)
          (values (getf fusion :extra-cost)
                  (getf fusion :host-ops))))))
@@ -1309,22 +1369,23 @@
                             (multiple-value-bind (fcost hops) (select-fused-host-ops host fp)
                               (let* ((is-alu-res (and (producer-has-alu-result-p st)
                                                       (member (getf fp :pred-kind)
-                                                              '(:res-eq0 :res-ne0 :res-lt0 :res-ge0))))
+                                                              '(:res-eq0 :res-ne0 :res-lt0 :res-ge0 :sum-lt :sum-ge))))
                                      (needs-save (and (producer-has-alu-result-p st)
                                                       (not is-alu-res)
                                                       (getf di :in-place-clobber)
                                                       (not (getf host :has-flags-p))
                                                       (not (getf host :has-cmp-branch-p))))
-                                     ;; Where the ALU sets condition codes,
-                                     ;; ALU+branch shares the compare; otherwise emit ALU + fused compare/branch
+                                     ;; Where the ALU sets condition codes, it is the compare of a fusion that
+                                     ;; counts one; otherwise emit ALU + fused compare/branch
                                      (alu-extra (cond ((not (producer-has-alu-result-p st)) 0)
                                                       ((and (getf host :unified-cc-p)
-                                                            (eq (getf fp :fusion-kind) :fused-branch))
+                                                            (eq (getf fp :fusion-kind) :fused-branch)
+                                                            (eql fcost 2))
                                                        0)
                                                       (t base-alu)))
                                      (save-cost (if needs-save 1 0)) ; a register move
-                                     (total-fused (+ alu-extra fcost save-cost)))
-                                (when (<= total-fused eager-cost)
+                                     (total-fused (and fcost (+ alu-extra fcost save-cost))))
+                                (when (and fcost (<= total-fused eager-cost))
                                   (setq fused t)
                                   (setf (aref consumed-by-fusion ci) t)
                                   (incf optimized-insns total-fused)
@@ -1400,114 +1461,111 @@
                           ;; On-demand materialisation cost for each consumer reading this producer's flags
                           (cons-lazy-info nil)
                           (cons-lazy-cost 0)
+                          (made nil)    ; the flags a consumer without a fusion had computed
                           (hw-cc-modes nil))
                      (dolist (c-entry consumers)
                        (let* ((ci (car c-entry))
                               (cst (aref vec-sem ci))
-                              (ckind (getf cst :consumer-kind)))
+                              (ckind (getf cst :consumer-kind))
+                              (fp (and (member ckind '(:branch :setcc :cmov))
+                                       (fuse-flag-predicate st cst :verify verify)))
+                              (ops (and fp (multiple-value-list (select-fused-host-ops host fp)))))
                          (cond
-                           ((member ckind '(:branch :setcc :cmov))
-                            (let ((fp (fuse-flag-predicate st cst :verify verify)))
-                              (when fp
-                                (when verify
-                                  (incf sat-proofs)
-                                  (when (getf fp :proved) (incf sat-proved)))
-                                (multiple-value-bind (fcost hops) (select-fused-host-ops host fp)
-                                  ;; On hosts with a hardware CC register, a subsequent branch reuses the CC
-                                  ;; if the host uses one unified compare OR the comparison signedness matches!
-                                  (let* ((pk (getf fp :pred-kind))
-                                         (cmp-mode (cond ((member pk '(:slt :sge :sle :sgt)) :signed)
-                                                         ((member pk '(:ult :uge :ule :ugt :carry1 :carry0 :borrow1 :borrow0))
-                                                          :unsigned)
-                                                         (t :any)))
-                                         (can-reuse (and (getf host :has-flags-p)
-                                                         (eq ckind :branch)
-                                                         hw-cc-modes
-                                                         (or (getf host :unified-cc-p)
-                                                             (eq cmp-mode :any)
-                                                             (member cmp-mode hw-cc-modes)
-                                                             (equal hw-cc-modes '(:any)))))
-                                         (this-cost
-                                           (if can-reuse
-                                               1 ; the branch alone
-                                               (progn
-                                                 (pushnew cmp-mode hw-cc-modes)
-                                                 fcost))))
-                                    (incf cons-lazy-cost this-cost)
-                                    (push (list :consumer ci :op (getf cst :op)
-                                                :pred-kind pk
-                                                :host-ops hops :cost this-cost
-                                                :proved (getf fp :proved))
-                                          cons-lazy-info))))))
+                           ((first ops)
+                            (when verify
+                              (incf sat-proofs)
+                              (when (getf fp :proved) (incf sat-proved)))
+                            (destructuring-bind (fcost hops) ops
+                              ;; On hosts with a hardware CC register, a subsequent branch reuses the CC
+                              ;; if the host uses one unified compare OR the comparison signedness matches!
+                              (multiple-value-bind (cmp-mode held) (host-cc-reuse host (getf fp :pred-kind) hw-cc-modes)
+                                (let ((this-cost
+                                        (if (and held (eq ckind :branch))
+                                            1 ; the branch alone
+                                            (progn
+                                              (pushnew cmp-mode hw-cc-modes)
+                                              fcost))))
+                                 (incf cons-lazy-cost this-cost)
+                                 (push (list :consumer ci :op (getf cst :op)
+                                             :pred-kind (getf fp :pred-kind)
+                                             :host-ops hops :cost this-cost
+                                             :proved (getf fp :proved))
+                                       cons-lazy-info)))))
+                           ;; no fusion, or none this host has: the flags it reads are computed for it, once, and read
                            (t
-                            (let ((cc (step-consumer-baseline-cost host cst)))
+                            (let* ((need (set-diff-eq (cdr c-entry) made))
+                                   (cc (+ (step-live-flag-cost host need guest-isa (getf st :width))
+                                          (step-consumer-baseline-cost host cst))))
+                              (setq made (append need made))
                               (incf cons-lazy-cost cc)
                               (push (list :consumer ci :op (getf cst :op) :cost cc) cons-lazy-info))))))
-                     ;; Exit cost if flags escape the block
+                     ;; Exit cost if flags escape the block: the stored result, or the operation and its operands,
+                     ;; where every one of them has a formula that is proved; else they are computed there
                      (let* ((exit-eager-cost (if escapes (step-live-flag-cost host escapes guest-isa (getf st :width)) 0))
-                            (exit-lazy-cost (cond ((null escapes) 0)
-                                                  ((and lazy-exit-p (not res-only-p))
-                                                   (min exit-eager-cost 3)) ; the stored operation and operands
-                                                  ((and lazy-exit-p res-only-p)
-                                                   (min exit-eager-cost 1))
-                                                  (t exit-eager-cost)))
-                            (lazy-total (+ base-alu save-cost cons-lazy-cost exit-lazy-cost))
+                            (exit-lazy-cost (min exit-eager-cost (if res-only-p 1 3)))
+                            (own-cost (+ base-alu save-cost cons-lazy-cost))
+                            (defer (and lazy-exit-p escapes
+                                        (< (+ own-cost exit-lazy-cost) eager-cost)
+                                        (every (lambda (f) (lazy-flag-formula (step-lazy-state st) f t)) escapes)))
                             (eager-only-self (+ base-alu (step-live-flag-cost host live-flags guest-isa (getf st :width)))))
-                       ;; Verify deferred formulas for escaping flags too when verify=t
-                       (when (and verify escapes (< lazy-total eager-cost)
-                                  (member (getf st :op-kind) '(:add :sub :cmp :test :and :or :xor :inc :dec :adc :sbb :sbc)))
+                       (when (and verify defer)
                          (dolist (ef escapes)
-                           (let ((qk (intern (symbol-name (flag-atom-name ef)) :keyword)))
-                             (when (member qk '(:zf :z :sf :n :cf :c :of :v :pf :af))
-                               (multiple-value-bind (ok proof) (prove-lazy-flag-formula st qk)
-                                 (declare (ignore proof))
-                                 (incf sat-proofs)
-                                 (when ok (incf sat-proved)))))))
-                       (if (< lazy-total eager-cost)
-                           ;; Choose Lazy Flag deferral!
-                           (progn
-                             (dolist (c-entry consumers)
-                               (setf (aref consumed-by-fusion (car c-entry)) t))
-                             (incf optimized-insns lazy-total)
-                             ;; Count flag materialisations avoided: dead flags + deferred/fused bits
-                             (let ((saved-bits (+ (length dead-flags)
-                                                  (if (and escapes (not lazy-exit-p))
-                                                      (- (length live-flags) (length escapes))
-                                                      (length live-flags)))))
-                               (incf eliminated-flag-mats saved-bits))
-                             (push (list :producer i :op (getf st :op)
-                                         :mode lazy-mode
-                                         :live-flags live-flags
-                                         :escapes escapes
-                                         :queries (nreverse cons-lazy-info)
-                                         :save-cost save-cost
-                                         :exit-cost exit-lazy-cost
-                                         :cost lazy-total
-                                         :eager-cost eager-cost)
-                                   lazy-states)
-                             (push (list :index i :op (getf st :op)
-                                         :strategy lazy-mode
-                                         :cost lazy-total)
-                                   lowered-ops)
-                             (push (list :index i :op (getf st :op)
-                                         :strategy lazy-mode
-                                         :live-flags live-flags
-                                         :escapes escapes
-                                         :cost lazy-total
-                                         :eager-cost eager-cost)
-                                   decisions))
-                           ;; Choose Eager (cheaper on this host, e.g. x86-64 -> x86-64!)
-                           (progn
-                             (incf optimized-insns eager-only-self)
-                             (incf eliminated-flag-mats (length dead-flags))
-                             (push (list :index i :op (getf st :op)
-                                         :host-ops (list (getf st :op)))
-                                   lowered-ops)
-                             (push (list :index i :op (getf st :op)
-                                         :strategy :eager
-                                         :live-flags live-flags
-                                         :cost eager-only-self)
-                                   decisions)))))))))))
+                           (incf sat-proofs)
+                           (if (prove-lazy-flag-formula st (intern (symbol-name (flag-atom-name ef)) :keyword))
+                               (incf sat-proved)
+                               (setq defer nil))))
+                       (unless defer (setq exit-lazy-cost exit-eager-cost))
+                       (let ((lazy-total (+ own-cost exit-lazy-cost)))
+                         (if (< lazy-total eager-cost)
+                             ;; Choose Lazy Flag deferral!
+                             (progn
+                               (incf optimized-insns lazy-total)
+                               (dolist (c-entry consumers)
+                                 (let ((cst (aref vec-sem (car c-entry))))
+                                   (if (member (getf cst :consumer-kind) '(:branch :setcc :cmov))
+                                       (setf (aref consumed-by-fusion (car c-entry)) t)
+                                       ;; an ADC: its sum is counted here, its own flags at its turn
+                                       (progn (setf (aref carry-consumed-in (car c-entry)) t)
+                                              (incf optimized-insns (getf cst :base-insns))))))
+                               ;; Count flag materialisations avoided: dead flags + deferred/fused bits
+                               (let ((saved-bits (+ (length dead-flags)
+                                                    (if (and escapes (not defer))
+                                                        (- (length live-flags) (length escapes))
+                                                        (length live-flags)))))
+                                 (incf eliminated-flag-mats saved-bits))
+                               (push (list :producer i :op (getf st :op)
+                                           :mode lazy-mode
+                                           :live-flags live-flags
+                                           :escapes escapes
+                                           :queries (nreverse cons-lazy-info)
+                                           :save-cost save-cost
+                                           :exit-cost exit-lazy-cost
+                                           :cost lazy-total
+                                           :eager-cost eager-cost)
+                                     lazy-states)
+                               (push (list :index i :op (getf st :op)
+                                           :strategy lazy-mode
+                                           :cost lazy-total)
+                                     lowered-ops)
+                               (push (list :index i :op (getf st :op)
+                                           :strategy lazy-mode
+                                           :live-flags live-flags
+                                           :escapes escapes
+                                           :cost lazy-total
+                                           :eager-cost eager-cost)
+                                     decisions))
+                             ;; Choose Eager (cheaper on this host, e.g. x86-64 -> x86-64!)
+                             (progn
+                               (incf optimized-insns eager-only-self)
+                               (incf eliminated-flag-mats (length dead-flags))
+                               (push (list :index i :op (getf st :op)
+                                           :host-ops (list (getf st :op)))
+                                     lowered-ops)
+                               (push (list :index i :op (getf st :op)
+                                           :strategy :eager
+                                           :live-flags live-flags
+                                           :cost eager-only-self)
+                                     decisions))))))))))))
 
         (list :guest-isa guest-isa
               :host (getf host :name)
@@ -1523,7 +1581,9 @@
               :baseline-flag-mats baseline-flag-mats
               :eliminated-flag-mats eliminated-flag-mats
               :sat-proofs sat-proofs
-              :sat-proved sat-proved))))
+              :sat-proved sat-proved
+              :undecided (loop for st in sems when (getf st :undecided)
+                               collect (cons (getf st :op) (getf st :undecided)))))))
 
   (defun flagfuse-report (title res)
     "Format a deterministic summary of OPTIMIZE-BLOCK-FLAGS result RES."
@@ -1534,10 +1594,10 @@
            (fm-base (getf res :baseline-flag-mats))
            (fm-elim (getf res :eliminated-flag-mats))
            (fm-pct (if (> fm-base 0) (floor (* 100 fm-elim) fm-base) 0)))
-      (format t "~A [~(~A~)]: insns ~D -> ~D (live-only ~D, -~D%) | flag-mats ~D -> ~D (-~D%) | fused=~D lazy=~D | SAT ~D/~D~%"
+      (format t "~A [~(~A~)]: insns ~D -> ~D (live-only ~D, -~D%) | flag-mats ~D -> ~D (-~D%) | fused=~D lazy=~D | SAT ~D/~D~@[ | undecided kinds ~(~S~)~]~%"
               title (getf res :host)
               base opt live pct
               fm-base (- fm-base fm-elim) fm-pct
               (length (getf res :fused-pairs))
               (length (getf res :lazy-states))
-              (getf res :sat-proved) (getf res :sat-proofs)))))
+              (getf res :sat-proved) (getf res :sat-proofs) (getf res :undecided)))))

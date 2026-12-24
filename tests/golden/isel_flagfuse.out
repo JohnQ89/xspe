@@ -68,6 +68,21 @@ x86 ADD64; SUB64 (native eager) [x86]: insns 2 -> 2 (live-only 2, -0%) | flag-ma
   signed JL vs unsigned < : refuted
   32-bit ADC with 64-bit XER[CA] : refuted
   x86 SBB with add-carry : refuted
+=== 9. No Formula, No Fusion: Eager ===
+x86 SHL64 (exit-live=:all) [ppc]: insns 27 -> 27 (live-only 27, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0
+x86 AND64 (exit-live=:all) [ppc]: insns 27 -> 5 (live-only 27, -81%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 6/6
+x86 CMP64; JP [rv64]: insns 40 -> 26 (live-only 26, -35%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 0/0
+x86 CMP64; JO [ppc]: insns 29 -> 8 (live-only 8, -72%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 1/1
+x86 CMP64; JO [rv64]: insns 40 -> 7 (live-only 7, -82%) | flag-mats 6 -> 1 (-83%) | fused=0 lazy=0 | SAT 1/1
+x86 CMP64; JO [a64]: insns 31 -> 2 (live-only 9, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB64; JS; JB [ppc]: insns 33 -> 5 (live-only 12, -84%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
+x86 CMP64; JB; SBB64; JZ [rv64]: insns 83 -> 6 (live-only 10, -92%) | flag-mats 12 -> 0 (-100%) | fused=1 lazy=1 | SAT 2/2
+x86 AND64; JB [rv64]: insns 41 -> 1 (live-only 4, -97%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 ADD64; JB [rv64]: insns 41 -> 2 (live-only 4, -95%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64; CMOVL [rv64]: insns 43 -> 5 (live-only 12, -88%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 SUB8; JB [a64]: insns 30 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP8; JL [ppc]: insns 28 -> 4 (live-only 11, -85%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+x86 CMP64 (exit-live=:all, one conflict) [ppc]: insns 26 -> 26 (live-only 26, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0 | undecided kinds ((isa.x86::cmp.r/m64.r64 :cmp))
 === Summary ===
 Total SAT proofs: 149/149 proved | Fused pairs: 38 | Insns: 1551 -> 114 (-92%) | Flag-mats: 296 -> 6 (-97%)
 [exit 0]
