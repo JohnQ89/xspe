@@ -1510,20 +1510,20 @@
           (t (append (mapcan (lambda (o) (plan-ops (second o))) (ordered-operands plan)) (list (second plan))))))
 
   (defun plan-static-guards (plan)
-    "the conditions under which PLAN has a cover: for each static choice with
-     a missing branch, along the choices that lead to it"
-    (let ((out nil))
+    "the conditions under which PLAN has a cover, each once: for each static choice with a missing branch, along the
+     choices that lead to it. PLAN is a DAG: a shared subplan is walked once for each path to it, not for each way"
+    (let ((out nil) (seen (make-hash-table :test #'eq)))
       (labels ((walk (p path)
-                 (when (and p (eq (car p) :static))
-                   (let ((c (second p)))
-                     (cond ((null (third p)) (push (if path `(or (not (and ,@path)) (not ,c)) `(not ,c)) out))
-                           ((null (fourth p)) (push (if path `(or (not (and ,@path)) ,c) c) out)))
-                     (walk (third p) (cons c path))
-                     (walk (fourth p) (cons `(not ,c) path))))
-                 (when (and p (not (member (car p) '(:leaf :call :static))))
-                   (dolist (q (cddddr p)) (walk q path)))))
-        (walk plan nil))
-      (nreverse out)))
+                 (unless (member path (gethash p seen) :test #'equal) (push path (gethash p seen))
+                   (when (and p (eq (car p) :static))
+                     (let ((c (second p)))
+                       (cond ((null (third p)) (pushnew (if path `(or (not (and ,@path)) (not ,c)) `(not ,c)) out :test #'equal))
+                             ((null (fourth p)) (pushnew (if path `(or (not (and ,@path)) ,c) c) out :test #'equal)))
+                       (walk (third p) (cons c path))
+                       (walk (fourth p) (cons `(not ,c) path))))
+                   (when (and p (not (member (car p) '(:leaf :call :static))))
+                     (dolist (q (cddddr p)) (walk q path))))))
+        (walk plan nil) (nreverse out))))
 
   (defun sublis-leaves (alist plan)
     (cond ((null plan) nil)

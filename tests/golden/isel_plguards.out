@@ -1,0 +1,5 @@
+one: ((= a 0))
+twice: ((= a 0))
+deep: ((= a 0))
+under: ((or (not (and (= b 0))) (= a 0)) (or (not (and (not (= b 0)))) (not (= a 0))) (or (not (and (not (= a 0)) (not (= b 0)))) (= a 0)))
+[exit 0]
