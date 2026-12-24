@@ -393,7 +393,7 @@ static char *obj_path(Graph *g, Target *t, const char *src)
 {
 	char *rel = xstrdup(src[0] == '/' ? src + 1 : src);
 	for (char *p = rel; *p; p++)
-		if (*p == '/')
+		if (*p == '/' || (GUI_PATH_DOS && (*p == '\\' || *p == ':'))) /* on Windows D:\... and D:/... */
 			*p = '_';
 	char *dir = cat(g->o->out, "/gui/obj/", t->name);
 	char *o = cat(dir, "/", rel);
