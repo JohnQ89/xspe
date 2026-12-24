@@ -22,7 +22,10 @@
 ;;;;     still ends the wait for the mutex (TimedOut).
 ;;;;   * WaitForAddress: wait if the word is less than VALUE (type 0), the
 ;;;;     same after decrementing it (1), if it equals VALUE (2), if the
-;;;;     8-aligned doubleword equals X2 (3); else InvalidState.
+;;;;     8-aligned doubleword equals VALUE (3); else InvalidState. Types 0
+;;;;     to 2 take VALUE's low 32 bits, signed, whatever is above them, and
+;;;;     type 3 all 64; a 32-bit program gives type 3 the upper half in R5
+;;;;     ([AMS] libmesosphere).
 ;;;;     SignalToAddress: wake COUNT waiters (0), if the word equals VALUE
 ;;;;     and becomes VALUE + 1 (1), or VALUE changed by how many wait and wake
 ;;;;     (2: VALUE + 1 with none, VALUE - 1 when all wake, VALUE - 2 with
@@ -293,24 +296,27 @@
                      ((/= (logand address 7) 0) rc-invalid-address)
                      (t rc-ok))
                (check-word address)))
+        (low (sext 32 (wrap 32 value)))                  ; what types 0 to 2 compare with
         (unmet t) (me *thr-current*))
-    (declare (type (unsigned-byte 32) r me))
+    (declare (type (unsigned-byte 32) r me) (type (signed-byte 32) low))
     (cond ((/= r rc-ok) r)
           ((> arb-type 3) rc-invalid-enum-value)
           ((not (vm-mapped address (if (= arb-type 3) 8 4))) rc-invalid-current-memory)
           (t
            (cond ((= arb-type 3)
-                  (setq unmet (/= (wr64 address) (k-reg me 2))))
+                  ;; the table's registers have no place for R5: the calls before type 3 had none
+                  (setq unmet (/= (wr64 address)
+                                  (if (proc32-p) (logior (wrap 32 value) (ash (wrap 32 (k-reg me 5)) 32)) value))))
                  ((= arb-type 1)
                   (loop
                     (let ((cur (word address)))
                       (declare (type (unsigned-byte 32) cur))
-                      (when (>= (sext 32 cur) value) (return))
+                      (when (>= (sext 32 cur) low) (return))
                       (when (word-cas address cur (wrap 32 (- cur 1)))
                         (setq unmet nil)
                         (return)))))
-                 ((= arb-type 2) (setq unmet (/= (sext 32 (word address)) value)))
-                 (t (setq unmet (>= (sext 32 (word address)) value))))
+                 ((= arb-type 2) (setq unmet (/= (sext 32 (word address)) low)))
+                 (t (setq unmet (>= (sext 32 (word address)) low))))
            (cond (unmet rc-invalid-state)
                  ((= timeout-ns 0) rc-timed-out)
                  (t (sched-block me wait-addr address (ns-usec timeout-ns)) rc-ok))))))

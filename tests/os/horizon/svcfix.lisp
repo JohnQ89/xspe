@@ -4,7 +4,7 @@
 ;;    InvalidCurrentMemory before a misaligned one is InvalidAddress (CC01). ArbitrateLock, ArbitrateUnlock,
 ;;    WaitProcessWideKeyAtomic, WaitForAddress and SignalToAddress check so;
 ;;  - sync.c, svc_wait_addr: type 3 (a doubleword) is InvalidCurrentMemory above 2^39 - 8, then InvalidAddress
-;;    off 8 bytes;
+;;    off 8 bytes; types 0 to 2 compare with the low 32 bits of X2, signed, and type 3 with all 64;
 ;;  - src/nx/nn/alloc.c, extent_alloc: malloc's pages are mapped Normal (5) RW (3) (mem_map), so QueryMemory
 ;;    names them and CreateTransferMemory takes a page-aligned block of them (Success, then the block is
 ;;    Locked: attribute 1). Before, the map said they were free, and the program got InvalidCurrentMemory.
@@ -49,6 +49,29 @@
 (check "WaitForAddress type 3, off 8 bytes in the space" (call #'svc-wait-for-address #x10000004 3 0 0) #xCC01)
 (check "WaitForAddress type 3, a doubleword that differs: InvalidState"
        (progn (ww64 #x10000008 5) (call #'svc-wait-for-address #x10000008 3 0 0)) #xFA01)
+
+;;; ---- WaitForAddress's value: 64 bits, of which types 0 to 2 take the low 32 --------------------
+;;; With a timeout of 0 the answer is TimedOut (EA01) where the thread would wait, else InvalidState (FA01).
+
+(defun wait-dword (type mem value)
+  "WaitForAddress of TYPE and VALUE, no timeout, on a doubleword that holds MEM -> (result, the doubleword after)"
+  (ww64 #x10000010 mem)
+  (let ((r (call #'svc-wait-for-address #x10000010 type value 0)))
+    (list r (wr64 #x10000010))))
+(check "type 0, 4 < 5, 1 above the value" (wait-dword 0 4 #x100000005) '(#xEA01 4))
+(check "type 0, 5 < 5, 1 above the value" (wait-dword 0 5 #x100000005) '(#xFA01 5))
+(check "type 0, -2 < -1, 0 above the value" (wait-dword 0 #xFFFFFFFE #xFFFFFFFF) '(#xEA01 #xFFFFFFFE))
+(check "type 0, 0 < -1, 0 above the value" (wait-dword 0 0 #xFFFFFFFF) '(#xFA01 0))
+(check "type 1, 4 < 5, 1 above the value: decremented" (wait-dword 1 4 #x100000005) '(#xEA01 3))
+(check "type 1, 5 < 5, 1 above the value: kept" (wait-dword 1 5 #x100000005) '(#xFA01 5))
+(check "type 1, 0 < -1, 0 above the value: kept" (wait-dword 1 0 #xFFFFFFFF) '(#xFA01 0))
+(check "type 2, 5 = 5, 1 above the value" (wait-dword 2 5 #x100000005) '(#xEA01 5))
+(check "type 2, 5 = 6, 1 above the value" (wait-dword 2 5 #x100000006) '(#xFA01 5))
+(check "type 2, -1 = -1, 0 above the value" (wait-dword 2 #xFFFFFFFF #xFFFFFFFF) '(#xEA01 #xFFFFFFFF))
+(check "type 3, the same 64 bits" (wait-dword 3 #x100000005 #x100000005) '(#xEA01 #x100000005))
+(check "type 3, the upper half alone differs" (wait-dword 3 #x100000005 #x200000005) '(#xFA01 #x100000005))
+(check "type 3, -1 in 32 bits is not -1 in 64" (wait-dword 3 #xFFFFFFFFFFFFFFFF #xFFFFFFFF) '(#xFA01 #xFFFFFFFFFFFFFFFF))
+(check "type 3, -1 in 64 bits" (wait-dword 3 #xFFFFFFFFFFFFFFFF #xFFFFFFFFFFFFFFFF) '(#xEA01 #xFFFFFFFFFFFFFFFF))
 
 ;;; ---- the pages of malloc's window --------------------------------------------------------------
 

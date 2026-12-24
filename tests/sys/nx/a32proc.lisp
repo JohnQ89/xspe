@@ -4,7 +4,7 @@
 ;;;; Verifies 32-bit address space layout, A32 + Thumb interworking, CP15 TPIDRURO TLS,
 ;;;; 32-bit Horizon SVC register ABI (including split 64-bit arguments/returns),
 ;;;; multi-thread CreateThread/StartThread/WaitSynchronization/ExitThread,
-;;;; and ELF32 MOD0 / R_ARM_RELATIVE / R_ARM_ABS32 relocation.
+;;;; ELF32 MOD0 / R_ARM_RELATIVE / R_ARM_ABS32 relocation, and WaitForAddress's 64-bit value.
 
 (in-package :os.horizon.kernel)
 
@@ -348,8 +348,41 @@
     (chk "rel-counts-abs" *rel-abs* 1))
   nil)
 
+;;; ---- Part 3: WaitForAddress's value in R2 and, for type 3, R5 ---------------------------------
+;;; [AMS] libmesosphere, kern_svc_address_arbiter_asm.s, CallWaitForAddress64From32: the value's upper half is R5,
+;;; the timeout R3 (low) and R4 (high). With a timeout of 0 the answer is TimedOut (EA01) where the thread would
+;;; wait, else InvalidState (FA01).
+
+(defun chk-wait-address (name type mem r2 r5 want after)
+  "WaitForAddress of TYPE on a doubleword that holds MEM: its answer against WANT, the doubleword against AFTER"
+  (declare (type u64 mem want after) (type u32 type r2 r5))
+  (let ((at #x10000010) (r (isa.a32::arm-r (aref *k-arm* 0))))
+    (declare (type u64 at))
+    (ww64 at mem)
+    (setf (aref r 0) (wrap 32 at) (aref r 1) type (aref r 2) r2 (aref r 3) 0 (aref r 4) 0 (aref r 5) r5)
+    (svc-wait-for-address (aref *k-cpu* 0))
+    (chk name (wrap 64 (aref r 0)) want)
+    (chk name (wr64 at) after))
+  nil)
+
+(defun test-a32-wait-for-address ()
+  (npdm-default)
+  (kernel-reset)
+  (setq *npdm-is64* 0 *thr-current* 0)
+  (vm-reset)
+  (vm-change #x10000000 #x1000 7 ms-normal perm-rw ma-all 0)
+  (chk-wait-address "wait-less, R5 not read" 0 4 5 1 #xEA01 4)
+  (chk-wait-address "wait-less, 0 < -1" 0 0 #xFFFFFFFF 0 #xFA01 0)
+  (chk-wait-address "wait-decrement, R5 not read" 1 4 5 1 #xEA01 3)
+  (chk-wait-address "wait-equal, -1" 2 #xFFFFFFFF #xFFFFFFFF 0 #xEA01 #xFFFFFFFF)
+  (chk-wait-address "wait-equal-64" 3 #x100000005 5 1 #xEA01 #x100000005)
+  (chk-wait-address "wait-equal-64, R5 alone differs" 3 #x100000005 5 2 #xFA01 #x100000005)
+  (chk-wait-address "wait-equal-64, -1" 3 #xFFFFFFFFFFFFFFFF #xFFFFFFFF #xFFFFFFFF #xEA01 #xFFFFFFFFFFFFFFFF)
+  nil)
+
 (test-a32-process)
 (test-elf32-mod0-reloc)
+(test-a32-wait-for-address)
 (if (= *fail* 0)
     (say 0 "PASS nx_a32proc")
     (say 0 "FAIL nx_a32proc (" (udec *fail*) " failures)"))

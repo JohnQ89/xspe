@@ -4,7 +4,7 @@ SetMemoryPermission off a page: CC01
 svc: [trace] thread 0, SetMemoryPermission at 0008000100, lr 0008000204, address 0020000000, size 0000001000, perm 00000001 -> 0x0D401
 SetMemoryPermission of free pages: D401
 SetMemoryPermission of normal pages: Success, no line: 0
-svc: [trace] thread 0, WaitForAddress at 0008000100, lr 0008000204, address 0010000000, arb-type 00000009, value FFFFFFFF, timeout-ns FFFFFFFFFFFFFFFF -> 0x0F001
+svc: [trace] thread 0, WaitForAddress at 0008000100, lr 0008000204, address 0010000000, arb-type 00000009, value 00FFFFFFFF, timeout-ns FFFFFFFFFFFFFFFF -> 0x0F001
 WaitForAddress of type 9: the value and the timeout -1: F001
 WaitSynchronization's wait ends with TimedOut
 svc: [trace] thread 0, WaitSynchronization at 0010000100, lr 0010000200, its wait ends -> 0x0EA01

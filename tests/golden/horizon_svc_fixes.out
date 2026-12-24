@@ -7,6 +7,20 @@ WaitForAddress type 3, 4 bytes before the end: D401
 WaitForAddress type 3, at the end: D401
 WaitForAddress type 3, off 8 bytes in the space: CC01
 WaitForAddress type 3, a doubleword that differs: InvalidState: FA01
+type 0, 4 < 5, 1 above the value: EA01 4
+type 0, 5 < 5, 1 above the value: FA01 5
+type 0, -2 < -1, 0 above the value: EA01 FFFFFFFE
+type 0, 0 < -1, 0 above the value: FA01 0
+type 1, 4 < 5, 1 above the value: decremented: EA01 3
+type 1, 5 < 5, 1 above the value: kept: FA01 5
+type 1, 0 < -1, 0 above the value: kept: FA01 0
+type 2, 5 = 5, 1 above the value: EA01 5
+type 2, 5 = 6, 1 above the value: FA01 5
+type 2, -1 = -1, 0 above the value: EA01 FFFFFFFF
+type 3, the same 64 bits: EA01 100000005
+type 3, the upper half alone differs: FA01 100000005
+type 3, -1 in 32 bits is not -1 in 64: FA01 FFFFFFFFFFFFFFFF
+type 3, -1 in 64 bits: EA01 FFFFFFFFFFFFFFFF
 malloc of 0x2000 at a page: in the window, on a page: 1 0
 QueryMemory of it: Normal, no attribute, RW: 0 5 0 3
 CreateTransferMemory of it, R: 0
