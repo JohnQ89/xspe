@@ -11,3 +11,4 @@
 [/a/b/] [/a/b/c] -> [c]
 [/a/b] [/a/b/] -> []
 [/a//b] [/a/b/c] -> [c]
+size: the length of the text

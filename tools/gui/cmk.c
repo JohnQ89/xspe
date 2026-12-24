@@ -2867,6 +2867,17 @@ static int cm_file(Cmk *m, Strs *a)
 		setvar(m, a->v[2], realpath(a->v[1], buf) ? buf : a->v[1]);
 		return ST_OK;
 	}
+	if (!strcmp(op, "SIZE")) { /* file(SIZE FILE VAR), in bytes */
+		if (need(m, a, 3))
+			return ST_FATAL;
+		struct stat sb;
+		if (stat(a->v[1], &sb))
+			return fail(m, "file(SIZE): %s: %s", a->v[1], strerror(errno));
+		char num[32];
+		snprintf(num, sizeof num, "%lld", (long long)sb.st_size);
+		setvar(m, a->v[2], num);
+		return ST_OK;
+	}
 	if (!strcmp(op, "RELATIVE_PATH")) {
 		/* file(RELATIVE_PATH VAR DIR FILE): FILE from DIR, by the words of the paths (no links followed, as
 		   CMake; empty words dropped): the common folders dropped, "../" for each other folder of DIR, then the
