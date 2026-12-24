@@ -818,6 +818,7 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (unless (dev.gpu.nvgpu::mx-render-on-p ch) (return-from mx-dx12-draw nil))
   (present:present-frame p)
+  (dev.gpu.nvgpu::mx-stage-look)
   (let* ((gfx *mx-gfx*) (vs 0) (ps 0) (flip-y (gfx-viewport-y-up-flip-p gfx))
          (origin-bottom (if (/= (gfx-ref gfx coordinates origin-bottom) 0) 1 0))
          (depth-neg-one (if (/= (gfx-ref gfx raster depth-negative-one) 0) 1 0)))

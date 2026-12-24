@@ -38,6 +38,7 @@
         ((arg-is 0 "mxvid") (present-mxvid-test:main))
         ((arg-is 0 "mxldg") (present-mxldg-test:main))
         ((arg-is 0 "mxops") (present-mxops-test:main))
+        ((arg-is 0 "mxstaged") (present-mxdraw-test::staged-main))
         (t
          (host-write-string "mxkit: unknown or missing test case: ")
          (if (= (host-arg-byte 0 0) -2)

@@ -10,6 +10,7 @@
 
 (define-entry main "main" ()
   (mxdx12-setup)
+  (setq *mxdx12-draw-is-job* 1)
   (let ((rc (present:present-open 64 64 2)))
     (declare (type (signed-byte 32) rc))
     (when (< rc 0)

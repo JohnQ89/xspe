@@ -257,11 +257,19 @@
   (mxm (mxi set-pipeline-program 5) pixel)
   nil)
 
+(declaim (type (unsigned-byte 8) *mxdx12-draw-is-job*))
+(defparameter *mxdx12-draw-is-job* 0)
+(defun mxdx12-job-end ()
+  "with *MXDX12-DRAW-IS-JOB* 1 each draw is a job of its own: only between jobs may a program write new vertices to the same place"
+  (when (= *mxdx12-draw-is-job* 1) (setq *mx-jobs* (+ *mx-jobs* 1)))
+  nil)
+
 (defun mxdx12-draw-direct ()
   (mxm (mxi set-vertex-array-start) 0)
   (mxm (mxi begin) 4)
   (mxm (mxi draw-vertex-array) 3)
   (mxm (mxi end) 0)
+  (mxdx12-job-end)
   nil)
 
 (defun mxdx12-draw-indexed ()
@@ -269,6 +277,7 @@
   (mxm (mxi begin) 4)
   (mxm (mxi draw-index-buffer) 3)
   (mxm (mxi end) 0)
+  (mxdx12-job-end)
   nil)
 
 (defun mxdx12-draw-instanced (first-p)

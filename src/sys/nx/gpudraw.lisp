@@ -990,6 +990,7 @@
       (return-from mx-vk-draw (mx-vk-unshaded p 2))))
   (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+ (/= (present:rtcache-dirty-p) 0) mx-before-read)
   (present:present-frame p)
+  (mx-stage-look)
   (let ((zpass (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count))))
     (declare (type (unsigned-byte 32) zpass))
     (when (and (= zpass 1) (= (present:present-query-room) 0))
