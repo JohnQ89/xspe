@@ -70,6 +70,12 @@ static inline int prog_msys_bins(const char *cc, char *out, size_t size)
 	return 0;
 }
 
+/* a kit's machine and mode by its file's NAME, kit.<machine>.<model>.<mode>, on Windows with .exe; 0 for another name */
+static inline int prog_kit_name(const char *name, char m[32], char mode[8])
+{
+	return sscanf(name, "kit.%31[^.].%*[^.].%7[^.]", m, mode) == 2;
+}
+
 /* xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder, tools/dist/dist.sh), else in LIST */
 static inline int prog_xcc(const char *self, const char *list, int dos, ProgRuns *runs, char *out, size_t size)
 {

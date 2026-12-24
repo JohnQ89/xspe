@@ -146,9 +146,31 @@ static int msys_cases(void)
 	return bad;
 }
 
+static int kit_cases(void)
+{
+	static const struct {
+		const char *name, *want;
+	} c[] = {
+		{"kit.a2600.mos6507.hle", "a2600 hle"}, {"kit.a2600.mos6507.hle.exe", "a2600 hle"},
+		{"kit.ps3.cell.lle.exe", "ps3 lle"},	{"kit.exe", ""},
+		{"kit", ""},
+	};
+	int bad = 0;
+	for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+		char m[32], mode[8], got[48] = "";
+		if (prog_kit_name(c[i].name, m, mode))
+			snprintf(got, sizeof got, "%s %s", m, mode);
+		if (strcmp(got, c[i].want)) {
+			printf("FAIL kit \"%s\": \"%s\", want \"%s\"\n", c[i].name, got, c[i].want);
+			bad++;
+		}
+	}
+	return bad;
+}
+
 int main(void)
 {
-	int bad = prog_cases() + msys_cases();
+	int bad = prog_cases() + msys_cases() + kit_cases();
 	size_t n = sizeof cases / sizeof cases[0];
 	for (size_t i = 0; i < n; i++) {
 		const char *p = cases[i].path;

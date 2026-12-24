@@ -240,7 +240,15 @@ static Node *target_node(Graph *g, Target *t);
 static char *target_file(Graph *g, Target *t)
 {
 	(void)g;
-	return cat(t->bindir, "/", t->output_name ? t->output_name : t->name);
+	char *f = cat(t->bindir, "/", t->output_name ? t->output_name : t->name);
+#ifdef _WIN32 /* as CMake names it; the compiler puts .exe only behind a name without a dot, not behind a kit's */
+	if (t->kind == TGT_EXE) {
+		char *exe = cat(f, ".exe", NULL);
+		free(f);
+		return exe;
+	}
+#endif
+	return f;
 }
 
 /* the generator expressions the build uses: $<TARGET_FILE:t>, $<TARGET_OBJECTS:t> (as a list), $<CONFIG> */
@@ -1515,7 +1523,8 @@ int kit_build(const BuildOpts *o)
 		snprintf(s, sizeof s, "-std=%s%s", ext && (!strcmp(ext, "OFF") || !strcmp(ext, "0")) ? "c" : "gnu", std);
 		g.std = xstrdup(s);
 	}
-	printf("-- the build: the target %s, %s/%s\n", pre, kit->bindir, kit->output_name);
+	char *file = target_file(&g, kit);
+	printf("-- the build: the target %s, %s\n", pre, file);
 	fflush(stdout);
 	Node *root = target_node(&g, kit);
 #ifdef __DJGPP__
@@ -1524,9 +1533,10 @@ int kit_build(const BuildOpts *o)
 	int rc = run_graph(&g, root, o->jobs > 0 ? o->jobs : 1);
 #endif
 	if (rc == 0)
-		printf("== made %s/%s\n", kit->bindir, kit->output_name);
+		printf("== made %s\n", file);
 	else
 		printf("== the build failed\n");
+	free(file);
 	fflush(stdout);
 	for (size_t i = 0; i < g.nnodes; i++) {
 		Node *n = g.nodes[i];

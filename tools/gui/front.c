@@ -347,7 +347,7 @@ void kit_machine(const char *path, char *out, size_t size)
 	const char *b = strrchr(path, '/');
 	b = b ? b + 1 : path;
 	char m[32] = "", md[8] = "";
-	if (sscanf(b, "kit.%31[^.].%*[^.].%7s", m, md) == 2) {
+	if (prog_kit_name(b, m, md)) {
 		snprintf(out, size, "%s %s", m, md);
 		return;
 	}
