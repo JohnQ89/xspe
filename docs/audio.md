@@ -17,6 +17,7 @@
   * [A real OPL](#a-real-opl)
   * [Synth hosts](#synth-hosts)
 * [A guest's buffer played in place](#a-guests-buffer-played-in-place)
+* [A sound chip as a declaration](#a-sound-chip-as-a-declaration)
 * [FM voices](#fm-voices)
 * [Wavetable voices](#wavetable-voices)
 * [Sources at their own rates](#sources-at-their-own-rates)
@@ -886,6 +887,41 @@ paces the machine, whose latency is the period), and then the interface
 is a stream's open with its format and rate, its put with a guest
 address and frames, and the machine's release point as the time the
 host must give it back by.
+
+## A sound chip as a declaration
+
+What a chip plays is written as lines and the functions are made from
+them. Three forms, each with its manual at the head of its file:
+
+| Form | File | It says |
+|---|---|---|
+| `defvoice`, `defsoundchip` | `src/core/soundchip.lisp` | a chip on any board: each voice's counters, wave, envelope and level, the chip's divider, how the levels are added |
+| `deffm` | `src/dev/audio/fm/fm.lisp` | a voice of FM operators: phases, levels, envelopes, feedback and the algorithm |
+| `define-machine-sound`, `define-sound-out` | `src/lib/sound.lisp` | a board: which chips, their clocks, the mix, the frames for the host; or a machine that mixes by itself and only has samples to give |
+
+The SN76489's tones, three equal voices, and the chip:
+
+    (defvoice sn-tone (ch 3)
+      (:held (<= (aref *sn-tone* ch) 1) (aref *sn-out* ch) 1)
+      (:every (aref *sn-tone* ch) :down (aref *sn-cnt* ch))
+      (:toggle (aref *sn-out* ch))
+      (:square (= (aref *sn-out* ch) 1) (aref *sn-vol-tab* (aref *sn-vol* ch))))
+    (defsoundchip sn76489 :divider 16 :reset (sn-reset) :step (sn-step)
+      :out ((sn-sample)) :voices (sn-tone sn-noise))
+
+The lines are data as well as code. `(voice-facts voice)` reads off them
+what another synthesizer needs to play the same note: the kind of wave
+(square, noise, bits, ramp, wave memory, sample, FM), the period, the
+level, the gates, the envelope. What it cannot read it names under
+`:hidden`, so a decision inside a function shows. A decoder (ADPCM, LPC)
+is a function that a line names. `dev_voice_facts` holds the facts of the
+chips, `dev_voice_words` and `dev_voice_slips` the form's words and what
+it refuses.
+
+A change to a chip's or a machine's sound is held against the file before
+it by `tools/ci/step-sweep.py MACHINE [--file FILE]`: both versions in the
+evaluator, the same random registers and clocks, every sample and every
+variable compared. A condition that never went both ways is no pass.
 
 ## FM voices
 

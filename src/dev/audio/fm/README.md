@@ -4,6 +4,8 @@
 Shared Data-Oriented FM synthesis primitives (`:dev.audio.fm`) reused across Yamaha OPM/OPN/OPLL/OPNB
 chips (`src/dev/audio/ym2151`, `ym2203`, `ym2413`, `ym2610`):
 
+- **`deffm`:** a voice of operators as lines (pitch, levels, envelopes, feedback, algorithm), from which its function is made and
+  `fm-facts` reads what an OPL needs. The form's manual is above it in `fm.lisp`; the YM2151 is the example.
 - **Tables:** 64-entry quarter-sine (`*fm-qsin*`), 64-entry exponential attenuation (`*fm-exp64*`),
   and OPM/OPN register-slot permutation (`*fm-slot-from-reg*`).
 - **Operator maths:** `fm-sin-eval`, `fm-sine`, `fm-atten`, `fm-feedback`, `fm-mul-inc`, `fm-clamp16`.
