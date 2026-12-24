@@ -65,6 +65,6 @@
        "; gsp GX commands " (udec *gsp-gx*) " (DMA " (udec *gsp-dma*) "), other registers "
        (udec *gsp-other-regs*))
   (say 0 "run: dsp frames " (udec *dsp-frames*) ", audio frames out " (udec *out-frames*) ", host periods "
-       (udec *out-periods*))
+       (udec *sound-periods*))
   (say 0 "run: soc calls " (udec *soc-calls*) ", waits " (udec *soc-parks*) ", network changes "
        (udec *net-changes*)))
