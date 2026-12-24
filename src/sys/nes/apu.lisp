@@ -121,17 +121,24 @@
 (defparameter *dmc-abort* 0)            ; 1: cut (DMC-CYCLE): its halt cycle only, no read
 (defparameter *dmc-start-in* 0)         ; CPU cycles to a $4015 write's start of the sample
 
-(defun envelope-clock (i)
-  (declare (type u8 i))
-  (if (= (aref *env-start* i) 1)
-      (setf (aref *env-start* i) 0 (aref *env-decay* i) 15 (aref *env-div* i) (aref *env-param* i))
-      (if (= (aref *env-div* i) 0)
-          (progn (setf (aref *env-div* i) (aref *env-param* i))
-                 (cond ((> (aref *env-decay* i) 0) (setf (aref *env-decay* i) (- (aref *env-decay* i) 1)))
-                       ((= (aref *len-halt* i) 1) (setf (aref *env-decay* i) 15))
-                       (t nil)))
-          (setf (aref *env-div* i) (- (aref *env-div* i) 1))))
-  nil)
+;;; ---- the channels' units, a frame counter's step each --------------------------------------------------
+
+(defvoice nes-envelope (i 4)            ; the pulses' and the noise's: the triangle (2) has none
+  (:while (/= i 2))
+  (:let (start u8 (aref *env-start* i)) (decay u8 (aref *env-decay* i)))
+  (:branch (:while (= start 1))
+           (:set (aref *env-start* i) 0)
+           (:set (aref *env-decay* i) 15)
+           (:set (aref *env-div* i) (aref *env-param* i)))
+  (:while (/= start 1))
+  (:every (aref *env-param* i) :through (aref *env-div* i))
+  (:branch (:while (> decay 0)) (:set (aref *env-decay* i) (- decay 1)))
+  (:branch (:while (and (= decay 0) (= (aref *len-halt* i) 1))) (:set (aref *env-decay* i) 15)))
+
+(defvoice nes-linear ()                 ; the triangle's linear counter
+  (:branch (:while (= *lin-flag* 1)) (:set *lin-counter* *lin-reload*))
+  (:branch (:while (and (/= *lin-flag* 1) (> *lin-counter* 0))) (:set *lin-counter* (- *lin-counter* 1)))
+  (:branch (:while (= (aref *len-halt* 2) 0)) (:set *lin-flag* 0)))
 
 (defun sweep-target (i)
   (declare (type u8 i))
@@ -141,17 +148,20 @@
         (max 0 (- p d (if (= i 0) 1 0)))
         (+ p d))))
 
-(defun sweep-clock (i)
-  (declare (type u8 i))
-  (let ((r (aref *sweep-reg* i)))
-    (declare (type u8 r))
-    (when (and (= (aref *sweep-div* i) 0) (logbitp 7 r) (/= (logand r 7) 0)
-               (>= (aref *sweep-period* i) 8) (<= (sweep-target i) #x7FF))
-      (setf (aref *sweep-period* i) (sweep-target i)))
-    (if (or (= (aref *sweep-div* i) 0) (= (aref *sweep-reload* i) 1))
-        (setf (aref *sweep-div* i) (logand (ash r -4) 7) (aref *sweep-reload* i) 0)
-        (setf (aref *sweep-div* i) (- (aref *sweep-div* i) 1))))
-  nil)
+(defvoice nes-length (i 4)
+  (:while (and (= (aref *len-halt* i) 0) (> (aref *len* i) 0)))
+  (:set (aref *len* i) (- (aref *len* i) 1)))
+
+(defvoice nes-sweep (i 2)               ; the pulses' period, moved to its target
+  (:let (r u8 (aref *sweep-reg* i)) (div u8 (aref *sweep-div* i)))
+  (:let (reload u8 (if (or (= div 0) (= (aref *sweep-reload* i) 1)) 1 0)))
+  (:branch (:while (and (= div 0) (logbitp 7 r) (/= (logand r 7) 0)
+                        (>= (aref *sweep-period* i) 8) (<= (sweep-target i) #x7FF)))
+           (:set (aref *sweep-period* i) (sweep-target i)))
+  (:branch (:while (= reload 1))
+           (:set (aref *sweep-div* i) (logand (ash r -4) 7))
+           (:set (aref *sweep-reload* i) 0))
+  (:branch (:while (= reload 0)) (:set (aref *sweep-div* i) (- div 1))))
 
 ;; the sound's timers and sequencers
 (declaim (type (simple-array u16 (4)) *ch-timer*) (type (simple-array u8 (4)) *ch-step*)
@@ -174,74 +184,63 @@
 (defparameter *hp-x* 0.0)
 (defparameter *hp-y* 0.0)
 
-(defun pulse-out (i)
-  "pulse I's output, 0-15"
-  (declare (type u8 i))
-  (if (or (= (aref *len* i) 0) (< (aref *sweep-period* i) 8) (> (sweep-target i) #x7FF)
-          (not (logbitp (- 7 (aref *ch-step* i)) (case (aref *pulse-duty* i) (0 #x40) (1 #x60) (2 #x78) (t #x9F)))))
-      0
-      (if (= (aref *env-const* i) 1) (aref *env-param* i) (aref *env-decay* i))))
+;;; ---- the channels ----------------------------------------------------------------------------------------
 
-(defun noise-out ()
-  (if (or (= (aref *len* 3) 0) (logbitp 0 *nz-lfsr*))
-      0
-      (if (= (aref *env-const* 3) 1) (aref *env-param* 3) (aref *env-decay* 3))))
+(defvoice nes-pulse (i 2)               ; a timer of the period + 1, then 8 steps of the duty's sequence
+  (:every (aref *sweep-period* i) :through (aref *ch-timer* i))
+  (:add (aref *ch-step* i) 1 3)
+  (:on-off (logbitp (- 7 (aref *ch-step* i)) (case (aref *pulse-duty* i) (0 #x40) (1 #x60) (2 #x78) (t #x9F)))
+         (if (or (= (aref *len* i) 0) (< (aref *sweep-period* i) 8) (> (sweep-target i) #x7FF))
+             0
+             (if (= (aref *env-const* i) 1) (aref *env-param* i) (aref *env-decay* i)))))
 
-(defun triangle-out ()
-  (let ((s (aref *ch-step* 2)))
-    (declare (type u8 s))
-    (if (< s 16) (- 15 s) (- s 16))))
+(defvoice nes-triangle ()               ; 32 steps, down and up, while both of its counters are not 0
+  (:every *tri-period* :through (aref *ch-timer* 2))
+  (:while (and (> (aref *len* 2) 0) (> *lin-counter* 0)))
+  (:add (aref *ch-step* 2) 1 5)
+  (:wave (let ((s (aref *ch-step* 2)))
+           (declare (type u8 s))
+           (if (< s 16) (- 15 s) (- s 16)))
+         1))
 
+(defvoice nes-noise ()                  ; a 15-bit LFSR at the rate table's period
+  (:every (- (aref *nz-periods* (logand *nz-ctrl* 15)) 1) :through (aref *ch-timer* 3))
+  (:shift *nz-lfsr* :right 15
+          (logxor (logand *nz-lfsr* 1) (logand (ash *nz-lfsr* (if (logbitp 7 *nz-ctrl*) -6 -1)) 1)))
+  (:on-off (not (logbitp 0 *nz-lfsr*))
+         (if (= (aref *len* 3) 0)
+             0
+             (if (= (aref *env-const* 3) 1) (aref *env-param* 3) (aref *env-decay* 3)))))
+
+(defvoices nes-pulses (nes-pulse))
+(defvoices nes-triangle-noise (nes-triangle nes-noise))
+
+;;; BY HAND (#4131): the DMC's output unit and the console's nonlinear mix and high-pass filter. Wanted: a form of a mix
+;;; that is no sum.
 (defun sound-cycle ()
   "one CPU cycle of the channels' timers, and a sample when one is due"
   (when (not (get-cycle-p))
-    (dotimes (i 2)
-      (if (= (aref *ch-timer* i) 0)
-          (setf (aref *ch-timer* i) (aref *sweep-period* i) (aref *ch-step* i) (logand (+ (aref *ch-step* i) 1) 7))
-          (setf (aref *ch-timer* i) (- (aref *ch-timer* i) 1)))))
-  (if (= (aref *ch-timer* 2) 0)
-      (progn (setf (aref *ch-timer* 2) *tri-period*)
-             (when (and (> (aref *len* 2) 0) (> *lin-counter* 0))
-               (setf (aref *ch-step* 2) (logand (+ (aref *ch-step* 2) 1) 31))))
-      (setf (aref *ch-timer* 2) (- (aref *ch-timer* 2) 1)))
-  (if (= (aref *ch-timer* 3) 0)
-      (let ((fb (logxor (logand *nz-lfsr* 1) (logand (ash *nz-lfsr* (if (logbitp 7 *nz-ctrl*) -6 -1)) 1))))
-        (declare (type u16 fb))
-        (setf (aref *ch-timer* 3) (- (aref *nz-periods* (logand *nz-ctrl* 15)) 1))
-        (setq *nz-lfsr* (logior (ash *nz-lfsr* -1) (ash fb 14))))
-      (setf (aref *ch-timer* 3) (- (aref *ch-timer* 3) 1)))
+    (nes-pulses))                       ; the pulses count APU cycles
+  (nes-triangle-noise)
   (when (= *audio-on* 1)
     (setq *snd-acc* (+ *snd-acc* 48000))
     (when (>= *snd-acc* *cpu-hz*)
       (setq *snd-acc* (- *snd-acc* *cpu-hz*))
-      (let* ((p (+ (pulse-out 0) (pulse-out 1)))
+      (let* ((p (voices-level (nes-pulse)))
              (pa (if (= p 0) 0.0 (/ 95.88 (+ (/ 8128.0 (float p 1.0)) 100.0))))
-             (tt (+ (/ (float (triangle-out) 1.0) 8227.0) (/ (float (noise-out) 1.0) 12241.0)
+             (tt (+ (/ (float (voices-level (nes-triangle)) 1.0) 8227.0)
+                    (/ (float (voices-level (nes-noise)) 1.0) 12241.0)
                     (/ (float *dmc-out* 1.0) 22638.0)))
              (tn (if (= tt 0.0) 0.0 (/ 159.79 (+ (/ 1.0 tt) 100.0))))
              (x (+ pa tn))
              (y (+ (- x *hp-x*) (* 0.99517 *hp-y*))))
-        (declare (type u8 p) (type single-float pa tt tn x y))
+        (declare (type s32 p) (type single-float pa tt tn x y))
         (setq *hp-x* x *hp-y* y)
         (audio-put y y))))
   nil)
 
-(defun quarter-frame ()
-  "the envelopes and the triangle's linear counter"
-  (envelope-clock 0) (envelope-clock 1) (envelope-clock 3)
-  (if (= *lin-flag* 1)
-      (setq *lin-counter* *lin-reload*)
-      (when (> *lin-counter* 0) (setq *lin-counter* (- *lin-counter* 1))))
-  (when (= (aref *len-halt* 2) 0) (setq *lin-flag* 0))
-  nil)
-
-(defun half-frame ()
-  "the length counters and the sweeps"
-  (dotimes (i 4)
-    (when (and (= (aref *len-halt* i) 0) (> (aref *len* i) 0))
-      (setf (aref *len* i) (- (aref *len* i) 1))))
-  (sweep-clock 0) (sweep-clock 1)
-  nil)
+(defvoices quarter-frame (nes-envelope nes-linear))
+(defvoices half-frame (nes-length nes-sweep))
 
 (defun dmc-irq-set (on)
   (declare (type u8 on))

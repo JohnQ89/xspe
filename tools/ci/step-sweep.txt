@@ -91,6 +91,9 @@ nds --file src/sys/nds/spu.lisp
     --shake *ch-len*=0,4,10,40 --shake *ch-keyon*=0,1 --shake *ch-pos*=-3,-2,-1,0,1,6,7,8,9,f,10,3f,4f,7f --shake *ch-timer*=0,fe00,ffff --shake *ch-adi*=0,1,10,57,58 --shake *ch-adv*=0,1,7fff,-7fff,1000
     --shake *ch-noise*=1,2,7fff,6000 --shake *ch-vol*=0,1,7f,80 --shake *ch-shift*=0,1,2,4 --shake *ch-pan*=0,40,80 --shake *soundcnt*
     --shake *cap-cnt*
+# the step is SOUND-CYCLE, a name that says no step
+nes --file src/sys/nes/apu.lisp
+    --steps sound-cycle
 odyssey2
 pacman
 # three voices; what is below 6 and 11 went to the clauses before
