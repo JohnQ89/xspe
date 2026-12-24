@@ -1,9 +1,9 @@
 ;;;; paramconst.lisp - constant-specialized function parameter mutated inside a macro (lower_paramconst).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Regression test for tools/btil/src/lower.c: when a function is called with a constant argument,
-;;;; body_assigns cannot see assignments hidden inside user macros. Lowering must still invalidate
-;;;; parameter constant propagation and re-lower once lw_setq assigns the parameter.
+;;;; Regression test for tools/btil/src/lower.c: when a function is called with a constant argument
+;;;; and mutates the parameter inside a macro, body_assigns must see through macro expansion and
+;;;; lower_spec / lw_setq must also invalidate parameter constant propagation if assigned.
 
 (in-package :core)
 

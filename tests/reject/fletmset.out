@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/fletmset.lisp:<line>: FLET function BUMP assigns C of the function around it: a lifted function has a copy, not the variable: (FLET ((CORE::BUMP NIL (CORE::CAP-BUMP CORE::C))) (DOTIMES (CORE::I CORE::N) (CORE::BUMP)) CORE::C)
+[exit 1]

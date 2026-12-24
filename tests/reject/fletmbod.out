@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/fletmbod.lisp:<line>: FLET: X is assigned while its local functions may read it: a lifted function has a copy: (FLET ((CORE::READ-X NIL (+ CORE::X 500))) (CORE::CAP-BUMP CORE::X) (CORE::READ-X))
+[exit 1]
