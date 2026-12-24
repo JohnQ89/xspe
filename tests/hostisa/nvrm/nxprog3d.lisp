@@ -1,0 +1,57 @@
+;;;; nxprog3d.lisp - SM53 programs with their headers, for the tests that draw by a Pascal card.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; HEADER makes the 20 words of a program's header, CODE-WORDS its scheduled code, PROGRAMS the four that nxcard3d.lisp
+;;;; draws with.
+
+(defpackage :nxcard3d
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo))
+(in-package :nxcard3d)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sph-bits (words kind field n &optional (w 1) (v 1))
+    (let ((lo (mx-sph-lo kind field)))
+      (dotimes (k n words)
+        (let ((b (+ lo (* k w))))
+          (setf (nth (ash b -5) words) (logior (nth (ash b -5) words) (ash v (logand b 31))))))))
+  (defun header (word0 &rest maps)
+    (let ((w (make-list 20 :initial-element 0)))
+      (setf (nth 0 w) word0)
+      (dolist (m maps w) (apply #'sph-bits w m))))
+  (defun code-words (&rest items)
+    (loop for x across (sm53-program items :sched t) append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
+  (defun programs ()
+    "attribute 0 to the position, the constant bank's words 0 to 3 to varying 0; varying 0, flat, to the target"
+    (list (cons #x000 (append (header #x20461 '(:vtg generic-imap-x 4) '(:vtg omap-position-x 4) '(:vtg generic-omap-x 4))
+                              (code-words '(ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255 :wr-bar 0)
+                                          '(ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255 :wait 1 :rd-bar 1)
+                                          '(mov-c :rd 4 :cbuf-bank 0 :cbuf-offset 0 :mask 15)
+                                          '(mov-c :rd 5 :cbuf-bank 0 :cbuf-offset 1 :mask 15)
+                                          '(mov-c :rd 6 :cbuf-bank 0 :cbuf-offset 2 :mask 15)
+                                          '(mov-c :rd 7 :cbuf-bank 0 :cbuf-offset 3 :mask 15)
+                                          '(ast :rd 4 :ra 255 :offset #x80 :size 3 :rc 255 :rd-bar 2)
+                                          '(exit :wait 6))))
+          (cons #x400 (let ((h (header #x21462 '(:ps generic-imap-x 4 2 1) '(:ps imap-position-w 1))))
+                        (setf (nth 18 h) #xF)
+                        (append h (code-words '(ipa :rd 0 :ra 255 :attr #x80 :mode 2 :rb 255 :rc 255 :pred-d 7 :wr-bar 0)
+                                              '(ipa :rd 1 :ra 255 :attr #x84 :mode 2 :rb 255 :rc 255 :pred-d 7 :wr-bar 1)
+                                              '(ipa :rd 2 :ra 255 :attr #x88 :mode 2 :rb 255 :rc 255 :pred-d 7 :wr-bar 2)
+                                              '(ipa :rd 3 :ra 255 :attr #x8C :mode 2 :rb 255 :rc 255 :pred-d 7 :wr-bar 3)
+                                              '(exit :wait 15)))))
+          ;; attribute 1 to varying 0; varying 0, by the perspective, to the target
+          (cons #x800 (append (header #x20461 '(:vtg generic-imap-x 8) '(:vtg omap-position-x 4) '(:vtg generic-omap-x 4))
+                              (code-words '(ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255 :wr-bar 0)
+                                          '(ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255 :wait 1 :rd-bar 1)
+                                          '(ald :rd 4 :ra 255 :offset #x90 :size 3 :rc 255 :wr-bar 0)
+                                          '(ast :rd 4 :ra 255 :offset #x80 :size 3 :rc 255 :wait 1 :rd-bar 2)
+                                          '(exit :wait 6))))
+          (cons #xC00 (let ((h (header #x21462 '(:ps generic-imap-x 4 2 2) '(:ps imap-position-w 1))))
+                        (setf (nth 18 h) #xF)
+                        (append h (code-words '(ipa :rd 4 :ra 255 :attr #x7C :mode 0 :rb 255 :rc 255 :pred-d 7 :wr-bar 0)
+                                              '(mufu :rd 4 :ra 4 :fn 4 :wait 1 :wr-bar 1)
+                                              '(ipa :rd 0 :ra 255 :attr #x80 :mode 1 :rb 4 :rc 255 :pred-d 7 :wait 2 :wr-bar 0)
+                                              '(ipa :rd 1 :ra 255 :attr #x84 :mode 1 :rb 4 :rc 255 :pred-d 7 :wr-bar 1)
+                                              '(ipa :rd 2 :ra 255 :attr #x88 :mode 1 :rb 4 :rc 255 :pred-d 7 :wr-bar 2)
+                                              '(ipa :rd 3 :ra 255 :attr #x8C :mode 1 :rb 4 :rc 255 :pred-d 7 :wr-bar 3)
+                                              '(exit :wait 15))))))))

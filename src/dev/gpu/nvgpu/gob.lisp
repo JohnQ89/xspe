@@ -114,13 +114,13 @@
   (wrap 64 (+ (mx-bl-x x bh bd) (mx-bl-yz y z wb h bh bd))))
 
 (defun mx-mip-bh (bh rows level)
-  "the block height (log2 GOBs) of LEVEL, ROWS rows of blocks high, of a texture of BH: halved while the level is low"
-  (declare (type (unsigned-byte 32) bh rows level))
+  "the block height (log2 GOBs) of LEVEL, ROWS rows of blocks high, of a texture of BH: halved while the level is low.
+   Level 0 too, whatever the header says (seen on a GTX 1050 and a GTX 1060, nvrm_nxcard3d_hw)"
+  (declare (type (unsigned-byte 32) bh rows level) (ignorable level))
   (let ((b bh))
     (declare (type (unsigned-byte 32) b))
-    (when (> level 0)
-      (loop while (and (> b 0) (<= rows (ash 4 b)))
-            do (setq b (- b 1))))
+    (loop while (and (> b 0) (<= rows (ash 4 b)))
+          do (setq b (- b 1)))
     b))
 
 (defun mx-mip-bd (bd depth level)

@@ -716,7 +716,7 @@
              (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (if d3 (ash tile -4) 0))
              (pitch (gs texture u pitch)) (gva (gs texture u address))
              (layer-stride (if (or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0))
-                               0 (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd d3 nil)))
+                               0 (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd d3)))
              (size (* (wrap 64 layers) layer-stride)) (gbytes (if (= w 0) 0 (floor wb w)))
              (d32s8 (present:present-dx12gfx-d32s8-p host-dxf))
              (copy-bpp (if (/= dec-kind 0) (present:present-dx12gfx-tex-decode-bytes code)

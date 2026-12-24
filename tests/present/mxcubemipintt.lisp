@@ -23,9 +23,9 @@
           (isel:mxgfx-mip-bh 1 16 0)
           (isel:mxgfx-mip-bh 1 8 1)
           (isel:mxgfx-mip-bh 1 4 2)
-          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 5 t 64 1 0 nil nil)
-          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 1 t 64 1 0 nil nil)
-          (isel:mxgfx-tex-layer-bytes #x08 8 8 1 4 t 32 0 0 nil nil)))
+          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 5 t 64 1 0 nil)
+          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 1 t 64 1 0 nil)
+          (isel:mxgfx-tex-layer-bytes #x08 8 8 1 4 t 32 0 0 nil)))
 
 ;; SPIR-V integer interface adaptation checks
 (flet ((spv-stats (words n)

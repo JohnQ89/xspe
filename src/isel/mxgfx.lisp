@@ -1217,22 +1217,18 @@
       (dev.gpu.nvgpu::mx-sph-dual (mxgfx-sph-read a sph-a) sph-b sph-out))
   (dev.gpu.nvgpu::mx-sph-iface sph-out stage iface in-map in-scale out-word out-reg))
 
-(defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd &optional (is-3d (> d 1)) (shrink-l0 t))
-  "Guest byte stride from one array/cube layer to the next across LEVELS mip levels."
+(defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd &optional (is-3d (> d 1)))
+  "Guest byte stride from one array/cube layer to the next across LEVELS mip levels. The blocks of level 0 shrink as
+   those of the others do, and a layer ends with a block of level 0 (seen on a GTX 1050 and a GTX 1060, nvrm_place3d_hw)."
   (declare (type (unsigned-byte 32) comps w h d levels pitch bh bd))
   (let ((ed (if is-3d d 1))
         (sz 0))
     (declare (type (unsigned-byte 32) ed) (type (unsigned-byte 64) sz))
     (dotimes (l levels)
-      (setq sz (+ sz (if (or shrink-l0 (not bl))
-                         (mxgfx-tex-level-bytes comps w h ed bl pitch bh bd l)
-                         (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h ed l)
-                           (declare (ignore lw lh) (type (unsigned-byte 32) ld lwb lrows))
-                           (dev.gpu.nvgpu:mx-bl-size lwb lrows ld (mxgfx-mip-bh bh lrows l)
-                                                (if is-3d (mxgfx-mip-bd bd ld l) 0)))))))
+      (setq sz (+ sz (mxgfx-tex-level-bytes comps w h ed bl pitch bh bd l))))
     (if (and bl (not is-3d) (> levels 1))
         (let* ((rows0 (dev.gpu.nvgpu::mx-tex-block-rows comps h))
-               (abh (if shrink-l0 (gfx-bl-level-bh rows0 bh) bh))
+               (abh (gfx-bl-level-bh rows0 bh))
                (al (ash 512 abh)))
           (declare (type (unsigned-byte 32) rows0 abh) (type (unsigned-byte 64) al))
           (* (floor (+ sz al -1) al) al))

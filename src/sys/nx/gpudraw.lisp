@@ -355,7 +355,7 @@
                            (mx-band-step present::+detile-window+ bl (/= vkf 0) dec-kind tx-mode w h wb rows bh fmt-bh out-bpp host-bpp)
                            0))
            (band-fits0 (/= band-plan0 0))
-           (layer-stride (isel:mxgfx-tex-layer-bytes comps w h d eff-levels bl pitch bh bd is-3d nil))
+           (layer-stride (isel:mxgfx-tex-layer-bytes comps w h d eff-levels bl pitch bh bd is-3d))
            (total-bytes (* layers64 layer-stride))
            (srgb-astc (if (= dec-kind present:+texdec-astc+) (logand (gs texture u srgb) 1) 0))
            (kind-tag (cond (is-cube-arr 4) (is-d2-arr 3) (is-cube 2) (is-3d 1) (t 0)))
