@@ -45,69 +45,73 @@
   (setq *pf-disc* 0 *pf-raw* 0)
   (when (= *pf-sector* 0) (setq *pf-sector* (stage-alloc +opera-block+)))
   ;; a raw sector's sync: 00, ten FF, 00
-  (when (and (= (portfolio-disc-read 0 *pf-sector* 12) 12) (= (pf-r8 *pf-sector*) 0) (= (pf-r8 (+ *pf-sector* 11)) 0))
+  (when (and (= (portfolio-disc-read 0 *pf-sector* 12) 12) (= (pf-s8 *pf-sector*) 0) (= (pf-s8 (+ *pf-sector* 11)) 0))
     (let ((ff 0))
       (declare (type u32 ff))
-      (dotimes (i 10) (when (= (pf-r8 (+ *pf-sector* 1 i)) #xFF) (setq ff (+ ff 1))))
+      (dotimes (i 10) (when (= (pf-s8 (+ *pf-sector* 1 i)) #xFF) (setq ff (+ ff 1))))
       (when (= ff 10) (setq *pf-raw* 1))))
   (if (= (pf-read-block 0 *pf-sector*) 0)
       1
       (let ((b *pf-sector*) (z 0))
         (declare (type u32 b z))
-        (dotimes (i 5) (when (= (pf-r8 (+ b 1 i)) #x5A) (setq z (+ z 1))))
+        (dotimes (i 5) (when (= (pf-s8 (+ b 1 i)) #x5A) (setq z (+ z 1))))
         (cond
-          ((or (/= (pf-r8 b) 1) (/= z 5))
+          ((or (/= (pf-s8 b) 1) (/= z 5))
            (say 0 "portfolio: the image has no Opera volume header")
            1)
-          ((/= (pf-r32 (+ b #x4C)) +opera-block+)
-           (say 0 "portfolio: an Opera volume with blocks of " (udec (pf-r32 (+ b #x4C))) " bytes is not implemented")
+          ((/= (pf-s32 (+ b #x4C)) +opera-block+)
+           (say 0 "portfolio: an Opera volume with blocks of " (udec (pf-s32 (+ b #x4C))) " bytes is not implemented")
            1)
           (t
-           (setq *pf-root-blocks* (pf-r32 (+ b #x58))
-                 *pf-root-block* (pf-r32 (+ b #x64))
+           (setq *pf-root-blocks* (pf-s32 (+ b #x58))
+                 *pf-root-block* (pf-s32 (+ b #x64))
                  *pf-disc* 1)
            0)))))
 
 (defun pf-name-is (ea name len)
-  "is the 32-byte name at EA the LEN bytes at NAME, letter case aside?"
+  "is the 32-byte name at EA, in the staging, the LEN bytes at NAME, letter case aside?"
   (declare (type u32 ea name len))
   (if (>= len 32)
       nil
       (let ((same 1))
         (declare (type u8 same))
         (dotimes (i len)
-          (when (/= (upcase8 (pf-r8 (+ ea i))) (upcase8 (pf-r8 (+ name i)))) (setq same 0)))
-        (and (= same 1) (= (pf-r8 (+ ea len)) 0)))))
+          (when (/= (upcase8 (pf-s8 (+ ea i))) (upcase8 (pf-r8 (+ name i)))) (setq same 0)))
+        (and (= same 1) (= (pf-s8 (+ ea len)) 0)))))
+
+(defconstant +opera-dir-max+ 4096)
 
 (defun pf-find-in-dir (first blocks name len)
   "find NAME (LEN bytes) in the directory of BLOCKS blocks from FIRST -> 1 with *PF-ENT-...*, else 0"
   (declare (type u32 first blocks name len))
   (let ((found 0) (end-of-dir 0) (k 0))
     (declare (type u32 k) (type u8 found end-of-dir))
-    (loop while (and (= found 0) (= end-of-dir 0) (< k blocks) (< k 4096)) do
+    (loop while (and (= found 0) (= end-of-dir 0) (< k blocks) (< k +opera-dir-max+)) do
       (if (= (pf-read-block (+ first k) *pf-sector*) 0)
           (setq end-of-dir 1)
-          (let ((end (pf-r32 (+ *pf-sector* 12))) (off (pf-r32 (+ *pf-sector* 16))) (go 1))
+          (let ((end (pf-s32 (+ *pf-sector* 12))) (off (pf-s32 (+ *pf-sector* 16))) (go 1))
             (declare (type u32 end off) (type u8 go))
             (when (> end +opera-block+) (setq end +opera-block+))
             (loop while (and (= go 1) (<= (+ off 72) end)) do
               (let* ((e (+ *pf-sector* off))
-                     (flags (pf-r32 e))
-                     (last (pf-r32 (+ e 64))))
+                     (flags (pf-s32 e))
+                     (last (pf-s32 (+ e 64))))
                 (declare (type u32 e flags last))
                 (cond
                   ((or (= flags #xFFFFFFFF) (> last 255)) (setq go 0))
                   ((pf-name-is (+ e 32) name len)
                    (setq *pf-ent-flags* flags
-                         *pf-ent-size* (pf-r32 (+ e 16))
-                         *pf-ent-blocks* (pf-r32 (+ e 20))
-                         *pf-ent-block* (pf-r32 (+ e 68))
+                         *pf-ent-size* (pf-s32 (+ e 16))
+                         *pf-ent-blocks* (pf-s32 (+ e 20))
+                         *pf-ent-block* (pf-s32 (+ e 68))
                          found 1 go 0))
                   (t
                    (setq off (+ off 68 (* 4 (+ last 1))))
                    (when (/= (logand flags +opera-last-in-dir+) 0) (setq end-of-dir 1 go 0))
                    (when (/= (logand flags +opera-last-in-block+) 0) (setq go 0))))))))
       (setq k (+ k 1)))
+    (when (and (= found 0) (= end-of-dir 0) (< k blocks))
+      (pf-refuse "a directory of " (udec blocks) " blocks is not implemented (" (udec +opera-dir-max+) " at most)"))
     found))
 
 (defun pf-lookup (path len)

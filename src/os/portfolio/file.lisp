@@ -13,12 +13,11 @@
 (defconstant +ferr-nofile+ #xD556F101)  ; [3DOKIT]
 
 (defpf open-disk-file (path)
-  (let ((len (pf-strlen path)))
-    (declare (type u32 len))
+  (pf-with-string (len path +pf-name-max+) "OpenDiskFile"
     (cond
       ((= *pf-disc* 0)
        (pf-refuse "OpenDiskFile: the program was not booted from a disc") 0)
-      ((or (= len 0) (> len 255) (= (pf-r8 path) 47) (= (pf-r8 path) 36) (= (pf-r8 path) 94))
+      ((or (= len 0) (= (pf-r8 path) 47) (= (pf-r8 path) 36) (= (pf-r8 path) 94))
        (pf-refuse "OpenDiskFile: an empty path, an absolute one, an alias ($) or a parent (^) is not implemented") 0)
       ((= (pf-lookup path len) 0) +ferr-nofile+)
       (t

@@ -64,6 +64,25 @@ portfolio: refused: a command line for the program's startup is not implemented
 portfolio: refused: OpenDiskFile: the program was not booted from a disc
 close D57B9001
 disc's file and staging: the run's
+portfolio: refused: Kernel vector -24 RemNode: the address 00300000 is not in DRAM or VRAM
+portfolio: refused: Kernel vector -4 RemHead: the address 00300004 is not in DRAM or VRAM
+portfolio: refused: Kernel vector -12 RemTail: the address 00300004 is not in DRAM or VRAM
+portfolio: refused: Kernel vector -20 InsertNodeFromTail: the address 0030000A is not in DRAM or VRAM
+portfolio: refused: Kernel vector -16 AddTail: the address 00300000 is not in DRAM or VRAM
+portfolio: refused: Kernel vector -20 InsertNodeFromTail: the address FFFFFFF8 is not in DRAM or VRAM
+rom ROM! 00000000
+portfolio: refused: InsertNodeFromTail: the list at 00080600 does not end in 65536 nodes
+portfolio: refused: kprintf: the string at 00300000 leaves DRAM and VRAM or is longer than 4096 bytes
+[
+portfolio: refused: kprintf: the string of %s at 00300000 leaves DRAM and VRAM or is longer than 4096 bytes
+[
+portfolio: refused: kprintf: the string of %s at 002FFFFF leaves DRAM and VRAM or is longer than 4096 bytes
+[
+portfolio: refused: kprintf: the string of %s at 00081000 leaves DRAM and VRAM or is longer than 4096 bytes
+portfolio: refused: TAG_ITEM_NAME: the string at 00081000 leaves DRAM and VRAM or is longer than 127 bytes
+portfolio: refused: TAG_ITEM_NAME: the string at 00300000 leaves DRAM and VRAM or is longer than 127 bytes
+portfolio: refused: OpenDiskFile: the string at 00300000 leaves DRAM and VRAM or is longer than 127 bytes
+portfolio: refused: Kernel vector -120 Startup: the address 00300000 is not in DRAM or VRAM
 portfolio: refused: SWI 010018 SendIO is not implemented
 portfolio: refused: SWI 020018 FillEllipse is not implemented
 portfolio: refused: SWI 01FFFF unknown is not implemented

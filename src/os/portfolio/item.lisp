@@ -60,13 +60,29 @@
 
 ;;; ---- guest strings -------------------------------------------------------------------
 
-(defun pf-strlen (a)
-  "the length of the string at A, 256 when no NUL comes in 255 bytes"
-  (declare (type u32 a))
-  (let ((n 0))
-    (declare (type u32 n))
-    (loop while (and (< n 256) (/= (pf-r8 (+ a n)) 0)) do (setq n (+ n 1)))
+(defconstant +pf-no-string+ #xFFFFFFFF)
+(defconstant +pf-name-max+ 127)         ; what an item's block has room for
+
+(defun pf-strlen (a max)
+  "the length of the string at A, +PF-NO-STRING+ when it leaves the RAM or has no NUL after MAX bytes; it says nothing"
+  (declare (type u32 a max))
+  (let ((n 0) (go 1))
+    (declare (type u32 n) (type u8 go))
+    (loop while (= go 1) do
+      (cond ((or (> n max) (not (pf-ram-p a (+ n 1)))) (setq n +pf-no-string+ go 0))
+            ((= (pf-r8 (+ a n)) 0) (setq go 0))
+            (t (setq n (+ n 1)))))
     n))
+
+(defmacro pf-with-string ((len a max) call &body body)
+  "run BODY with LEN the length of the string at A, else refuse CALL -> 0"
+  `(let ((,len (pf-strlen ,a ,max)))
+     (declare (type u32 ,len))
+     (if (= ,len +pf-no-string+)
+         (progn (pf-refuse ,call ": the string at " (hex ,a 8) " leaves DRAM and VRAM or is longer than " (udec ,max)
+                           " bytes")
+                0)
+         (progn ,@body))))
 
 (defun pf-same-name-p (a b)
   "the strings at A and B, letter case aside"
@@ -74,7 +90,7 @@
   (let ((i 0) (same 1) (go 1))
     (declare (type u32 i) (type u8 same go))
     (loop while (= go 1) do
-      (let ((x (upcase8 (pf-r8 (+ a i)))) (y (upcase8 (pf-r8 (+ b i)))))
+      (let ((x (upcase8 (pf-r8 (wrap 32 (+ a i))))) (y (upcase8 (pf-r8 (wrap 32 (+ b i))))))
         (declare (type u8 x y))
         (cond ((/= x y) (setq same 0 go 0))
               ((or (= x 0) (>= i 255)) (setq go 0))
@@ -146,7 +162,8 @@
     i))
 
 (defun pf-item-new (subsys type pri size name)
-  "a new item of SIZE bytes owned by the task, with a copy of the string at NAME (0: none) -> its number, 0 on failure"
+  "a new item of SIZE bytes owned by the task, with a copy of the string at NAME (0: none), which the caller has
+  checked -> its number, 0 on failure"
   (declare (type u32 subsys type pri size name))
   (let ((i (pf-item-slot)))
     (declare (type u32 i))
@@ -162,9 +179,8 @@
               (pf-node-init node subsys type pri size i)
               (pf-w32 (+ node 28) (pf-r32 (+ *pf-task* 24)))
               (when (/= name 0)
-                (let ((n (pf-strlen name)))
+                (let ((n (pf-strlen name +pf-name-max+)))
                   (declare (type u32 n))
-                  (when (> n 127) (setq n 127))
                   (dotimes (k n) (pf-w8 (+ node +item-name+ k) (pf-r8 (+ name k))))
                   (pf-node-name node (+ node +item-name+))))
               (setf (aref *pf-item-nodes* i) node

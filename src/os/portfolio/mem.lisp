@@ -47,24 +47,12 @@
   (portfolio-halt reason status)
   nil)
 
-;; say why, one time, and stop the program: a call that is not implemented never answers
+;; say why, one time, and stop the program: a call that is not implemented never answers. What the
+;; same call would refuse after that follows from the first and is not said
 (defmacro pf-refuse (&rest items)
-  `(progn
+  `(when (= *pf-halted* 0)
      (say 0 "portfolio: refused: " ,@items)
      (pf-halt +pf-halt-refused+ 0)))
-
-(defun pf-r8 (a)
-  (declare (type u32 a))
-  (mem-read 8 a))
-(defun pf-r32 (a)
-  (declare (type u32 a))
-  (mem-read 32 a :be))
-(defun pf-w8 (a v)
-  (declare (type u32 a v))
-  (mem-write 8 a (wrap 8 v)))
-(defun pf-w32 (a v)
-  (declare (type u32 a v))
-  (mem-write 32 a v :be))
 
 ;;; ---- the board's memory -------------------------------------------------------------
 
@@ -84,6 +72,50 @@
     (or (and (>= a *pf-dram*) (<= end *pf-dram-end*))
         (and (>= a *pf-vram*) (<= end *pf-vram-end*)))))
 
+;;; Core's flat memory also holds what the board keeps for itself (its ROM, the screen, the
+;;; staging), and on a 32-bit host an address can be the host's own. So every access at an
+;;; address that a program may have written goes through these four, which stop it outside
+;;; the RAM. PF-S8 and PF-S32 read the staging, whose addresses are ours.
+
+(declaim (type u32 *pf-call*))
+(defparameter *pf-call* 0)             ; the number of the call that is running
+
+(defun pf-in-ram (a n)
+  "are the N bytes at A in DRAM or VRAM? If not, the program is stopped, by the call's name, and the rest of the call
+  reads 0 and writes nothing"
+  (declare (type u32 a n))
+  (cond
+    ((/= *pf-halted* 0) nil)
+    ((pf-ram-p a n) t)
+    (t (when (>= *fmt-verbose* 0)
+         (host-write-string "portfolio: refused: ")
+         (pf-say-call *pf-call*))
+       (say 0 ": the address " (hex a 8) " is not in DRAM or VRAM")
+       (pf-halt +pf-halt-refused+ *pf-call*)
+       nil)))
+
+(defun pf-r8 (a)
+  (declare (type u32 a))
+  (if (pf-in-ram a 1) (mem-read 8 a) 0))
+(defun pf-r32 (a)
+  (declare (type u32 a))
+  (if (pf-in-ram a 4) (mem-read 32 a :be) 0))
+(defun pf-w8 (a v)
+  (declare (type u32 a v))
+  (when (pf-in-ram a 1) (mem-write 8 a (wrap 8 v)))
+  nil)
+(defun pf-w32 (a v)
+  (declare (type u32 a v))
+  (when (pf-in-ram a 4) (mem-write 32 a v :be))
+  nil)
+
+(defun pf-s8 (a)
+  (declare (type u32 a))
+  (mem-read 8 a))
+(defun pf-s32 (a)
+  (declare (type u32 a))
+  (mem-read 32 a :be))
+
 (defun pf-os-alloc (n)
   "N zeroed bytes of Portfolio's own area -> their address, 0 (said) when it is full"
   (declare (type u32 n))
@@ -102,6 +134,7 @@
 (defconstant +list-tail+ #x18)
 (defconstant +list-last+ #x1C)
 (defconstant +list-size+ #x20)
+(defconstant +pf-list-max+ 65536)       ; a walk of more nodes is refused: the links make a ring
 
 (defun pf-list-init (l name)
   (declare (type u32 l name))
@@ -117,12 +150,12 @@
 
 (defun pf-insert-before (at n)
   (declare (type u32 at n))
-  (let ((prev (pf-r32 (+ at 4))))
+  (let ((prev (pf-r32 (wrap 32 (+ at 4)))))
     (declare (type u32 prev))
     (pf-w32 n at)
     (pf-w32 (+ n 4) prev)
     (pf-w32 prev n)
-    (pf-w32 (+ at 4) n))
+    (pf-w32 (wrap 32 (+ at 4)) n))
   nil)
 
 (defun pf-add-head (l n)
@@ -142,7 +175,7 @@
         (let ((next (pf-r32 n)))
           (declare (type u32 next))
           (pf-w32 (+ l +list-head+) next)
-          (pf-w32 (+ next 4) (+ l +list-head+))
+          (pf-w32 (wrap 32 (+ next 4)) (+ l +list-head+))
           n))))
 
 (defun pf-rem-tail (l)
@@ -151,7 +184,7 @@
     (declare (type u32 n))
     (if (= n (+ l +list-head+))
         0
-        (let ((prev (pf-r32 (+ n 4))))
+        (let ((prev (pf-r32 (wrap 32 (+ n 4)))))
           (declare (type u32 prev))
           (pf-w32 (+ l +list-last+) prev)
           (pf-w32 prev (+ l +list-tail+))
@@ -163,18 +196,21 @@
     (declare (type u32 next prev))
     (when (/= next 0)
       (pf-w32 prev next)
-      (pf-w32 (+ next 4) prev)
+      (pf-w32 (wrap 32 (+ next 4)) prev)
       (pf-w32 n 0)))
   nil)
 
 (defun pf-insert-from-tail (l n)
   "after the last node whose priority is at least N's"
   (declare (type u32 l n))
-  (let ((at (pf-r32 (+ l +list-last+))))
-    (declare (type u32 at))
-    (loop while (and (/= at (+ l +list-head+)) (< (pf-r8 (+ at 10)) (pf-r8 (+ n 10))))
-          do (setq at (pf-r32 (+ at 4))))
-    (pf-insert-before (pf-r32 at) n))
+  (let ((at (pf-r32 (+ l +list-last+))) (steps 0))
+    (declare (type u32 at steps))
+    (loop while (and (= *pf-halted* 0) (/= at (+ l +list-head+))
+                     (< (pf-r8 (wrap 32 (+ at 10))) (pf-r8 (+ n 10))))
+          do (setq at (pf-r32 (wrap 32 (+ at 4))) steps (+ steps 1))
+             (when (> steps +pf-list-max+)
+               (pf-refuse "InsertNodeFromTail: the list at " (hex l 8) " does not end in " (udec +pf-list-max+) " nodes")))
+    (when (= *pf-halted* 0) (pf-insert-before (pf-r32 at) n)))
   nil)
 
 ;;; ---- the allocator -------------------------------------------------------------------

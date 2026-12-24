@@ -51,9 +51,14 @@ here gives has `:signature :unknown` and cannot have a `DEFPF`.
 ## Refused
 
 Everything else, by name: tasks and threads, messages and ports, IO (`SendIO`, `DoIO`, devices), timers, file
-reads, disk streams, and every call of the Graphics, Audio and Math folios. The International folio is not made. A vector with no known
-name is refused with its offset. A refusal is also the answer to an unknown folio name, node type or item tag, to a
-non-executable or 26-bit image, and to a wait that nothing can end.
+reads, disk streams, and every call of the Graphics, Audio and Math folios. The International folio is not made. A
+vector with no known name is refused with its offset. A refusal is also the answer to an unknown folio name, node type
+or item tag, to a non-executable or 26-bit image, and to a wait that nothing can end.
+
+An address that a program gives, or that it wrote into a list, a node or its stack pointer, is followed only inside DRAM
+and VRAM. Outside them the call is refused by name and touches nothing more. So is a string that does not end
+(127 bytes for a name or a path, 4096 for `kprintf`'s format and each `%s`), a list of more than 65536 nodes and a
+directory of more than 4096 blocks.
 
 ## Composing from a machine
 

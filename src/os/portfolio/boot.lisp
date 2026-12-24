@@ -32,7 +32,7 @@
 (defun pf-boot (os os-size dram dram-size vram vram-size)
   "start Portfolio over the board's memory: its own area of OS-SIZE bytes at OS, in DRAM -> 0, 1 (said) on failure"
   (declare (type u32 os os-size dram dram-size vram vram-size))
-  (setq *pf-halted* 0 *pf-status* 0 *pf-disc* 0 *pf-blk-count* 0
+  (setq *pf-halted* 0 *pf-status* 0 *pf-disc* 0 *pf-blk-count* 0 *pf-call* 0
         *pf-dram* dram *pf-dram-end* (+ dram dram-size)
         *pf-vram* vram *pf-vram-end* (+ vram vram-size)
         *pf-os-next* os *pf-os-end* (+ os os-size))
@@ -97,9 +97,8 @@
 (defun pf-boot-disc (base)
   "load LaunchMe from the root of the disc that PF-DISC-OPEN read to BASE and enter it -> 0, or 1 (said)"
   (declare (type u32 base))
-  (let ((name (stage-alloc 16)))
+  (let ((name (pf-name "LaunchMe")))
     (declare (type u32 name))
-    (put-literal name "LaunchMe")
     (cond
       ((= *pf-disc* 0) (say 0 "portfolio: no Opera volume is open") 1)
       ((= (pf-lookup name 8) 0) (say 0 "portfolio: the disc has no LaunchMe") 1)

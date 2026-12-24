@@ -102,6 +102,9 @@ def main():
     put('pf.bin', b''.join(sync + bytes(4) + iso[i:i + BLOCK] + bytes(288) for i in range(0, len(iso), BLOCK)))
     put('nolaunch.iso', iso.replace(b'LaunchMe\0', b'Launch_e\0'))
     put('cut.iso', iso[:BLOCK * 3])            # LaunchMe's blocks are past the image's end
+    bad = bytearray(iso)                        # the root's first entry is far outside its block
+    struct.pack_into('>I', bad, BLOCK + 16, 0xFFFFFFC0)
+    put('offset.iso', bytes(bad))
     put('flat.bin', bytes(256))
 
 main()

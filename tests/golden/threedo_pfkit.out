@@ -47,6 +47,9 @@ portfolio: the disc has no LaunchMe
 == cut.iso
 portfolio: refused: the disc image has no block 3
 [exit 1]
+== offset.iso
+portfolio: the disc has no LaunchMe
+[exit 1]
 == flat.bin
 portfolio: no AIF image (no SWI #x11 at +#x10)
 [exit 1]

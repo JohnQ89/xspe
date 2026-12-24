@@ -39,21 +39,27 @@
 
 (declaim (notinline pf-say-name))
 
+(defun pf-say-call (n)
+  "write which call N is: its number, or its folio and offset, and its name"
+  (declare (type u32 n))
+  (if (>= n #xF00000)
+      (progn
+        (pf-say-folio (logand (ash n -16) 15))
+        (host-write-string " vector -")
+        (host-write-udec (* 4 (logand n #xFFFF))))
+      (progn
+        (host-write-string "SWI ")
+        (host-write-hex n 6)))
+  (host-write-string " ")
+  (pf-say-name n)
+  nil)
+
 (defun pf-refuse-call (n)
   "say which call N is and that it is not implemented, and stop the program"
   (declare (type u32 n))
   (when (>= *fmt-verbose* 0)
     (host-write-string "portfolio: refused: ")
-    (if (>= n #xF00000)
-        (progn
-          (pf-say-folio (logand (ash n -16) 15))
-          (host-write-string " vector -")
-          (host-write-udec (* 4 (logand n #xFFFF))))
-        (progn
-          (host-write-string "SWI ")
-          (host-write-hex n 6)))
-    (host-write-string " ")
-    (pf-say-name n)
+    (pf-say-call n)
     (host-write-string " is not implemented")
     (host-newline))
   (pf-halt +pf-halt-refused+ n)
@@ -65,5 +71,6 @@
   "software interrupt N of the program"
   (declare (type u32 n))
   (when (= *pf-halted* 0)
+    (setq *pf-call* n)
     (pf-run-call n))
   nil)

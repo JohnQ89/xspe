@@ -33,6 +33,11 @@
                   (t (pf-refuse "item tag " (udec tag) " is not implemented") (setq ok 0))))))
     ok))
 
+(defun pf-tag-name-ok ()
+  "is the name that PF-READ-TAGS found none, or one that an item can have? If not, the program is stopped"
+  (or (= *pf-tag-name* 0)
+      (/= (pf-with-string (n *pf-tag-name* +pf-name-max+) "TAG_ITEM_NAME" (+ n 1)) 0)))
+
 ;;; ---- items ---------------------------------------------------------------------------
 
 (defconstant +sem-bit+ #x24)
@@ -44,7 +49,7 @@
 (defpf create-sized-item (ctype tags size)
   (if (/= ctype #x107)                  ; MKNODEID(KERNELNODE, SEMA4NODE)
       (progn (pf-refuse "CreateSizedItem of node type " (hex (wrap 32 ctype) 8) " is not implemented") 0)
-      (if (= (pf-read-tags tags) 0)
+      (if (or (= (pf-read-tags tags) 0) (not (pf-tag-name-ok)))
           0
           (let ((i (pf-item-new +kernel-node+ +semaphore-node+ *pf-tag-pri* +sem-size+ *pf-tag-name*)))
             (declare (type u32 i))
@@ -81,12 +86,13 @@
       ((= *pf-tag-name* 0)
        (pf-refuse "FindItem with no TAG_ITEM_NAME is not implemented")
        0)
+      ((not (pf-tag-name-ok)) 0)
       (t
        (let ((i (pf-find-named subsys type *pf-tag-name*)))
          (declare (type u32 i))
          (cond ((/= i 0) i)
                ((= type +folio-node+)
-                (pf-refuse "folio \"" (text *pf-tag-name* (pf-strlen *pf-tag-name*)) "\" is not implemented")
+                (pf-refuse "folio \"" (text *pf-tag-name* (pf-strlen *pf-tag-name* +pf-name-max+)) "\" is not implemented")
                 0)
                (t +err-notfound+)))))))
 
@@ -311,8 +317,11 @@
     (setq *pf-va* (+ i 1))
     (portfolio-arg i)))
 
+(defconstant +pf-print-max+ 4096)       ; a longer format or %s is refused
+
 (defun pf-printf (fmt)
-  "the string at FMT with %d, %u, %x, %c, %s and %%, its arguments from word 1 of the call"
+  "the string at FMT, whose end the caller has found, with %d, %u, %x, %c, %s and %%, its arguments from word 1 of the
+  call"
   (declare (type u32 fmt))
   (setq *pf-va* 1)
   (let ((i 0) (go 1))
@@ -322,7 +331,7 @@
         (declare (type u8 c))
         (setq i (+ i 1))
         (cond
-          ((or (= c 0) (> i 4096)) (setq go 0))
+          ((= c 0) (setq go 0))
           ((/= c 37) (host-write-char c))
           (t
            (let ((f (pf-r8 (+ fmt i))))
@@ -341,10 +350,19 @@
                    ((= f 99) (host-write-char (logand (pf-next-va) #xFF)))
                    ((= f 115) (let ((s (pf-next-va)))
                                 (declare (type u32 s))
-                                (host-write-bytes s (pf-strlen s))))
+                                (let ((n (pf-strlen s +pf-print-max+)))
+                                  (declare (type u32 n))
+                                  (if (= n +pf-no-string+)
+                                      (progn (host-newline)
+                                             (pf-refuse "kprintf: the string of %s at " (hex s 8)
+                                                        " leaves DRAM and VRAM or is longer than " (udec +pf-print-max+)
+                                                        " bytes")
+                                             (setq go 0))
+                                      (host-write-bytes s n)))))
                    (t (host-newline)
                       (pf-refuse "kprintf: a format other than %d %u %x %c %s %% is not implemented")
                       (setq go 0)))))))))
   nil)
 
-(defpf kprintf (fmt) (pf-printf fmt))
+(defpf kprintf (fmt)
+  (pf-with-string (n fmt +pf-print-max+) "kprintf" (pf-printf fmt) n))

@@ -254,6 +254,42 @@
                                              "in the state")))
   nil)
 
+;; addresses that a program wrote and that leave the RAM. $00300000 is nothing to the guest, and in core's memory
+;; the board's copy of its ROM: no call reads or writes it
+(defun pft-outside-tests ()
+  (let ((l (+ +s+ #x600)) (n1 (+ +s+ #x640)) (n2 (+ +s+ #x660)) (rom #x00300000) (print (pft-str #x240 "[%s]")))
+    (declare (type u32 l n1 n2 rom print))
+    (put-literal rom "ROM!")
+    (mem-write 8 (+ rom 4) 0)
+    (pft-w n1 n2) (pft-w (+ n1 4) rom) (pfc rem-node n1) (pft-again)
+    (pfc init-list l 0)
+    (pfc add-tail l (pft-node n1 5))
+    (pft-w n1 rom) (pfc rem-head l) (pft-again)
+    (pft-w (+ l #x1C) rom)
+    (pfc rem-tail l) (pft-again)
+    (pfc insert-node-from-tail l (pft-node n2 9)) (pft-again)
+    (pfc add-tail l n2) (pft-again)
+    (pft-w (+ l #x1C) #xFFFFFFF8)
+    (pfc insert-node-from-tail l n2) (pft-again)
+    (say 0 "rom " (text rom 4) " " (hex (pft-r (+ rom 4)) 8))
+    ;; a node that is its own neighbour
+    (pfc init-list l 0)
+    (pfc add-tail l (pft-node n1 5))
+    (pft-w (+ n1 4) n1) (pfc insert-node-from-tail l (pft-node n2 9)) (pft-again)
+    ;; strings: outside, past the RAM's end, and with no end
+    (pfc kprintf rom) (pft-again)
+    (pfc kprintf print rom) (pft-again)
+    (mem-write 8 #x002FFFFF 65)
+    (pfc kprintf print #x002FFFFF) (pft-again)
+    (pfc pf-memset (+ +s+ #x1000) 65 4097)
+    (pfc kprintf print (+ +s+ #x1000)) (pft-again)
+    (pfc create-sized-item #x107 (pft-tags (+ +s+ #x1000)) 0) (pft-again)
+    (pfc find-item #x104 (pft-tags rom)) (pft-again)
+    (pfc open-disk-file rom) (pft-again)
+    (setf (aref (arm-r *cpu*) 13) rom)
+    (pfc startup) (pft-again))
+  nil)
+
 (defun pft-refusal-tests ()
   (pf-call #x10018) (pft-again)          ; SWI, declared
   (pf-call #x20018) (pft-again)          ; SWI that [3DOSWI] calls defunct
@@ -288,5 +324,6 @@
   (pft-list-tests)
   (pft-console-tests)
   (pft-file-tests)
+  (pft-outside-tests)
   (pft-refusal-tests)
   0)
