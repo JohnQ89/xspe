@@ -29,7 +29,8 @@ and there is NO PASS. Not asked for are those of a function that both files have
 or struct that it names changed (--every asks for them too): what it calls is compared by itself.
 What was not seen both ways there is said, and is no fault.
 
-What a reader of the result has to believe instead is an option, and the output repeats it:
+What a reader of the result has to believe instead is an option, and the output repeats it. The options that a file always
+takes stand in step-sweep.txt, which lists every run there is:
 
     --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it. Also a parameter, by its name: ch=0,1
     --real tiasound            this chip, or file of functions, is not made up: for one whose levels or answers have a
@@ -41,6 +42,7 @@ What a reader of the result has to believe instead is an option, and the output 
                                that file's variables are, one of this file by --shake 'd.ctrl' or 'd.pos[0-3]=0,1'
     --steps 'spu-sample'       this function advances, as those do that are called *-step, *-tick, *-advance ...: each call of
                                the row ends in one of them
+    --made 'ym2610-adpcma-read' a function of the file that is made up as another file's: a ROM that a machine defines
     --void 'msm-step'          this function's result is not compared: nobody reads it
 
 Exit code 0: pass. 1: a difference, the first ones shown with the calls before it; or NO PASS. 2: could not run.
@@ -51,6 +53,7 @@ import concurrent.futures
 import importlib.util
 import random
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -58,42 +61,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# what the sweep of a file takes as given, as its options
-GIVEN = {
-    # the write's registers are the TIA's; nothing sets *AUDIO-ON* there, and with 0 the old file stood still
-    'src/sys/a2600/audio.lisp': [
-        '--real', 'tiasound', '--among', 'r=15,16,17,18,19,1a', '--among', '*audio-on*=1', '--never', '(= *audio-on* 1)'],
-    'src/dev/audio/tiasound/tiasound.lisp': ['--among', 'ch=0,1'],
-    # 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
-    'src/dev/audio/ay8910/ay8910.lisp': ['--never', '(= next 0)'],
-    # as the AY's: each counter starts with all its bits 1, and none but 0 leads to 0
-    'src/dev/audio/pokey/pokey.lisp': [
-        '--among', 'ch=0,1,2,3', '--clocks', '600', '--never', '(= *pokey-poly4* 0)', '--never', '(= *pokey-poly5* 0)',
-        '--never', '(= *pokey-poly9* 0)', '--never', '(= *pokey-poly17* 0)'],
-    # three voices; what is below 6 and 11 went to the clauses before
-    'src/dev/audio/namcowsg/namcowsg.lisp': ['--among', 'v=0,1,2', '--never', '(>= r 6)', '--never', '(>= r 11)'],
-    # 17 bits from 1 on, as the AY's
-    'src/dev/audio/ym2151/ym2151.lisp': [
-        '--among', 'ch=0,1,2,3,4,5,6,7', '--among', 'slot=0,1,2,3', '--clocks', '300', '--never', '(= next 0)', '--real', 'fm',
-        '--never', '(max 1 (- 32 (logand nreg 31)))', '--shake', '*opm-eg-state*=0,1,2,3,4', '--shake', '*opm-regs*',
-        '--shake', '*opm-regs*[20-27]', '--shake', '*opm-regs*[60-7f]=0', '--shake', '*opm-eg*[0-1f]=0',
-        '--shake', '*opm-regs*[7f-7f]', '--shake', '*opm-eg*[1f-1f]=0,200,3e8,3ff'],
-    'src/dev/audio/msm6295/msm6295.lisp': ['--among', 'ch=0,1,2,3', '--clocks', '600', '--void', 'msm-step', '--shake', '*msm-end*=10,11,12,13,3ffff',
-        '--shake', '*msm-addr*=10,11,12,13'],
-    # the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
-    'src/dev/audio/sb16/dsp.lisp': [
-        '--object', 'b=(make-sb)', '--object', 'dma=(make-isadma)', '--steps', 'dsp-catch-up', '--clocks', '40',
-        *(word for text in (
-            'auto=0,1', 'out=0,1', 'signed=0,1', 'stereo=0,1', 'ref=0,1', 'bit=0,1,2,3,4,5,6,7,8', 'fmt=0,1,2,3,4,5,6', 'len=0,1,2,5,-1',
-            'now=0,1,2,3,7,18,40') for word in ('--among', text)),
-        *(word for text in (
-            'b.version=1,2,3,4,5', 'b.fmt8=0,1,2,3,4,5,6', 'b.len8=0,1,2,3', 'b.len16=0,1,2,3', 'b.en8=0,1', 'b.en16=0,1', 'b.pause8=0,1',
-            'b.pause16=0,1', 'b.out8=0,1', 'b.out16=0,1', 'b.auto8=0,1', 'b.auto16=0,1', 'b.exit8=0,1', 'b.exit16=0,1', 'b.stereo16=0,1',
-            'b.signed16=0,1', 'b.speaker=0,1', 'b.mixreg[e]=0,2', 'b.dat2=0,1,5a,80,a5,ff', 'b.dacpos=0,1', 'b.rate=0,1,2', 'b.silence=-1,0,1',
-            'b.stp=-8,0,8,10,18,20,28,30,38,3f', 'b.ref=0,1,80,fe,ff') for word in ('--shake', text))],
-    # the pitch is above 0 there, so twice the pitch is 2 or more
-    'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
-}
+RUNS = Path(__file__).with_suffix('.txt')
 ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up|render|sample-event|(?:^|-)run$', re.I)
 RESETS = re.compile(r'reset|power-on', re.I)
 TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|"(?:[^"\\]|\\.)*"|[^\s()\'`,"]+)')
@@ -123,6 +91,18 @@ def without_comments(text: str) -> str:
             out.append(text[i:m.start()])
             i = m.end()
     return ''.join(out) + text[i:]
+
+
+def runs(text):
+    """what step-sweep.txt lists: {file: its options}"""
+    out, options = {}, []
+    for line in text.splitlines():
+        if line.startswith(' '):
+            options += shlex.split(line)
+        elif line and not line.startswith('#'):
+            machine, *file = line.split()
+            out[file[1] if file else f'src/sys/{machine}/audio.lisp'] = options = []
+    return out
 
 
 def bare(name: str) -> str:
@@ -465,6 +445,7 @@ def program(package, unchanged, forms, stubs, setters, calls, rows, numbers, com
             'reset': f"(sweep-event {k} 'reset) (setf {count} 0) nil",
             'step': f'(setf {count} (sweep-mix {count} (sweep-args {chip} args))) nil',
             'level': f'(sweep-level (sweep-args (sweep-mix {k} {count}) args))',
+            'byte': f'(logand (sweep-stir (sweep-args (sweep-mix *sweep-epoch* {k}) args)) 255)',
             'read': f'(sweep-answer (sweep-args (sweep-mix *sweep-epoch* {k}) args))',
             'event': f'(apply #\'sweep-event {k} args) (sweep-answer (sweep-args {k} args))',
         }[kind]
@@ -513,6 +494,7 @@ def main() -> int:
     ap.add_argument('--every', action='store_true', help='ask for the conditions of the functions that did not change too')
     ap.add_argument('--real', action='append', default=[], metavar='CHIP', help='a chip, or a file by its name, that runs as written')
     ap.add_argument('--steps', action='append', default=[], metavar='FN', help='a function that takes a clock on, if its name does not say so')
+    ap.add_argument('--made', action='append', default=[], metavar='FN', help="a function of the file that is made up: a ROM's read that a machine defines")
     ap.add_argument('--void', action='append', default=[], metavar='FN', help='a function whose result nobody reads')
     ap.add_argument('--object', action='append', default=[], metavar='NAME=FORM', help='the struct or array that a parameter or variable is')
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
@@ -523,7 +505,7 @@ def main() -> int:
     argv = sys.argv[1:]
     first = ap.parse_known_args(argv)[0]
     file = first.file or f'src/sys/{first.machine}/audio.lisp'
-    args = ap.parse_args([*argv, *GIVEN.get(file, [])] if not first.lisp else argv)
+    args = ap.parse_args([*argv, *runs(RUNS.read_text(encoding='utf-8')).get(file, [])] if not first.lisp else argv)
     root = args.root.resolve()
     if not args.ctil.is_file():
         print(f'step-sweep: no ctil at {args.ctil}', file=sys.stderr)
@@ -533,6 +515,9 @@ def main() -> int:
         work = args.keep.resolve() if args.keep else Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
         files = [Path(f).resolve() for f in [*(args.lisp or machine_files(root, args.machine, work)), *args.also]]
+        here = (root / file).resolve()
+        if args.file and not args.lisp and here not in files:  # a chip that no machine has: after the machine's files
+            files += [p for p in (here.parent / 'package.lisp', here) if p.is_file()]
         base = (git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
         changed = set((git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split())
         new_side, old_side, texts, structs = [], [], {}, {}
@@ -605,6 +590,11 @@ def main() -> int:
                         continue
                     stubs.append((form[0], kind, number_of))
                     seen.add(bare(form[0]))
+        for f in map(bare, args.made):
+            if f not in old.functions:
+                print(f'step-sweep: --made {f}: no function of {file}', file=sys.stderr)
+                return 2
+            stubs.append((f'{old.package.lstrip(":").lstrip("#:")}::{f}', 'byte', 0))
         used = [f[1] for f in old.functions.values()] + [f[1] for f in new.functions.values()] + [f for f, _ in new.forms]
         named = {bare(a): a for f in used for a in atoms(f)}
         where = {}
@@ -778,7 +768,7 @@ def main() -> int:
             print(f'  only handed to those: {" ".join(given)}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
                             ('word for word as before', sorted(same)),
-                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real), ('result not compared', args.void)):
+                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real), ('result not compared', args.void), ('made up too', args.made)):
             if what:
                 print(f'  {label}: {", ".join(what)}')
         if a != b or len(a) != len(rows):
@@ -796,18 +786,21 @@ def main() -> int:
         once = sorted({x.split(' ', 2)[2].strip() for x in results[0][0].splitlines() if x.startswith('u ') and int(x.split(' ', 2)[1]) & 3 != 3})
         if once:
             print(f'  {len(once)} conditions of those were not seen both ways, which is no fault: {"; ".join(once)[:600]}')
-        never = {re.sub(r'\s+', ' ', x).lower() for x in args.never}
+        def plain(text):  # a macro's own names without their numbers, which change with every word added to the files
+            return re.sub(r'(#:[a-z-]+)\d+', r'\1', re.sub(r'\s+', ' ', text).lower())
+
+        never = {plain(x) for x in args.never}
         for (o, _, _), name in zip(results, ('old', 'new')):
             seen_all = {}
             for x in o.splitlines():
                 if x.startswith('c '):
                     _, s, text = x.split(' ', 2)
                     seen_all[text.strip()] = seen_all.get(text.strip(), 0) | int(s)
-            missed = {t: s & 3 for t, s in seen_all.items() if s & 3 != 3 and t.lower() not in never}
+            missed = {t: s & 3 for t, s in seen_all.items() if s & 3 != 3 and plain(t) not in never}
             for t, s in missed.items():
                 print(f'  NO PASS, {name}: {("never seen", "never false", "never true")[s]}: {t}')
             for t, s in seen_all.items():
-                if s & 12 == 4 and t not in missed and t.lower() not in never:
+                if s & 12 == 4 and t not in missed and plain(t) not in never:
                     print(f'  {name}, never at its edge (< and <= would look the same): {t}')
             bad += len(missed)
             print(f'  {name}: {len(seen_all) - len(missed)} of {len(seen_all)} conditions seen both ways')

@@ -1,0 +1,65 @@
+# The runs of tools/ci/step-sweep.py: each file whose sound is declared, against what stood there before.
+#
+# A line that begins at its first column is a run, tools/ci/step-sweep.py THAT-LINE; below it stand the options that the file
+# always takes (tools/ci/step-sweep.py says what each means), so nobody types them: what is given there, and why it is so.
+# All of them, as a list of commands:
+#     sed -n 's,^[a-z],tools/ci/step-sweep.py &,p' tools/ci/step-sweep.txt
+
+# the write's registers are the TIA's; nothing sets *AUDIO-ON* there, and with 0 the old file stood still
+a2600
+    --real tiasound --among r=15,16,17,18,19,1a --among *audio-on*=1 --never '(= *audio-on* 1)'
+a2600 --file src/dev/audio/tiasound/tiasound.lisp
+    --among ch=0,1
+apple2
+# the pitch is above 0 there, so twice the pitch is 2 or more
+arcadia
+    --never '(max 2 (* p1 2))' --never '(max 2 (* p2 2))'
+atari800
+# as the AY's: each counter starts with all its bits 1, and none but 0 leads to 0
+atari800 --file src/dev/audio/pokey/pokey.lisp
+    --among ch=0,1,2,3 --clocks 600 --never '(= *pokey-poly4* 0)' --never '(= *pokey-poly5* 0)' --never '(= *pokey-poly9* 0)'
+    --never '(= *pokey-poly17* 0)'
+bbcmicro
+cave
+coco
+coleco
+cpc
+cps1
+cps1 --file src/dev/audio/msm6295/msm6295.lisp
+    --among ch=0,1,2,3 --clocks 600 --void msm-step --shake *msm-end*=10,11,12,13,3ffff --shake *msm-addr*=10,11,12,13
+# 17 bits from 1 on, as the AY's
+cps1 --file src/dev/audio/ym2151/ym2151.lisp
+    --among ch=0,1,2,3,4,5,6,7 --among slot=0,1,2,3 --clocks 300 --never '(= next 0)' --real fm --never '(max 1 (- 32 (logand nreg 31)))'
+    --shake *opm-eg-state*=0,1,2,3,4 --shake *opm-regs* --shake *opm-regs*[20-27] --shake *opm-regs*[60-7f]=0 --shake *opm-eg*[0-1f]=0
+    --shake *opm-regs*[7f-7f] --shake *opm-eg*[1f-1f]=0,200,3e8,3ff
+dkong
+galaxian
+mc10
+midway8080
+msx1
+# 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
+msx1 --file src/dev/audio/ay8910/ay8910.lisp
+    --never '(= next 0)'
+odyssey2
+pacman
+# three voices; what is below 6 and 11 went to the clauses before
+pacman --file src/dev/audio/namcowsg/namcowsg.lisp
+    --among v=0,1,2 --never '(>= r 6)' --never '(>= r 11)'
+# the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
+q35 --file src/dev/audio/sb16/dsp.lisp
+    --object b=(make-sb) --object dma=(make-isadma) --steps dsp-catch-up --clocks 40 --among auto=0,1 --among out=0,1 --among signed=0,1
+    --among stereo=0,1 --among ref=0,1 --among bit=0,1,2,3,4,5,6,7,8 --among fmt=0,1,2,3,4,5,6 --among len=0,1,2,5,-1 --among now=0,1,2,3,7,18,40
+    --shake b.version=1,2,3,4,5 --shake b.fmt8=0,1,2,3,4,5,6 --shake b.len8=0,1,2,3 --shake b.len16=0,1,2,3 --shake b.en8=0,1 --shake b.en16=0,1
+    --shake b.pause8=0,1 --shake b.pause16=0,1 --shake b.out8=0,1 --shake b.out16=0,1 --shake b.auto8=0,1 --shake b.auto16=0,1 --shake b.exit8=0,1
+    --shake b.exit16=0,1 --shake b.stereo16=0,1 --shake b.signed16=0,1 --shake b.speaker=0,1 --shake b.mixreg[e]=0,2 --shake b.dat2=0,1,5a,80,a5,ff
+    --shake b.dacpos=0,1 --shake b.rate=0,1,2 --shake b.silence=-1,0,1 --shake b.stp=-8,0,8,10,18,20,28,30,38,3f --shake b.ref=0,1,80,fe,ff
+segas16
+sg1000
+sg1000 --file src/dev/audio/sn76489/sn76489.lisp
+sms
+taitof2
+ti99
+toaplan1
+vectrex
+williams
+zxspec --file src/sys/zxspec/ula.lisp
