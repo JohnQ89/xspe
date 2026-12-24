@@ -59,8 +59,9 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
 - **The generator (`tools/dexpar`)** is Lisp that ctil runs: it parses Java (`lex.lisp`, `parse.lisp`),
   attributes each name and type as a compiler does (`enter.lisp`, `attr.lisp`, [JLS21]), lowers each body
   (`lower.lisp`) and writes the short forms (`emit.lisp`). It needs no JDK: the declarations of the Java SE
-  API that the sources use are in `jdk.lisp` (*(unverified)*, see its head), and a class or member that is not
-  there, or a construct that it does not parse, is refused by name. A call that it cannot translate becomes a
+  API that the sources use are in `jdk.lisp` (compared with javac's own for Java SE 21; an error in one added
+  later is not noticed, see its head), and a class or member that is not there, or a construct that it does not
+  parse, is refused by name. A call that it cannot translate becomes a
   `dex-todo` and is counted. The files of `java/` are written again by it, never by hand, from
   `SRC` = ScarletNX's `src/android/framework` and `LIST`, a file with one `.java` path under `SRC` a line:
 

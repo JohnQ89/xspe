@@ -2,9 +2,15 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; javac reads these from the JDK; the generator reads them here: each class with its supertypes, and the members
-;;;; the sources name, as Java declarations with no bodies [JAVASE21]. *(unverified)*: written from memory and from
-;;;; the descriptors of the classes marked :foreign, not checked against the API's pages. A class or member that is
-;;;; not here is refused by name. Add it here.
+;;;; the sources name, as Java declarations with no bodies [JAVASE21]. They were written from memory and from the
+;;;; descriptors of the classes marked :foreign, then compared (2026-12-24) with the signatures that javac itself has
+;;;; for Java SE 21 (--release 21): each of the 322 classes and 1309 members is there with this descriptor, these
+;;;; generic types and this static. A supertype that no source needs is not said (MessageDigestSpi,
+;;;; AbstractStringBuilder).
+;;;;
+;;;; A class or member that is not here is refused by name: add it here. A wrong declaration is not noticed: the call
+;;;; written from it names a method that the class does not have, or misses a cast. So an added one is read from the
+;;;; API's pages, not from memory.
 
 (in-package :dexpar)
 
@@ -293,7 +299,7 @@ public interface Cloneable {
 public interface Comparable<T> {
     int compareTo(T o);
 }
-public interface Deprecated {
+public @interface Deprecated {
 }
 public final class Double extends Number implements Comparable<Double> {
     static double NaN;
@@ -488,7 +494,7 @@ public class Object {
     public final void wait(long a);
     public final void wait(long a, int b);
 }
-public interface Override {
+public @interface Override {
 }
 public class Package {
     java.lang.String getName();
@@ -544,8 +550,8 @@ public class StackTraceElement {
 public final class StackWalker {
     static java.lang.StackWalker getInstance(java.lang.StackWalker.Option x0);
     <T> T walk(java.util.function.Function<? super java.util.stream.Stream<StackWalker.StackFrame>, ? extends T> f);
-    public static class Option {
-        static java.lang.StackWalker.Option RETAIN_CLASS_REFERENCE;
+    public enum Option {
+        RETAIN_CLASS_REFERENCE;
     }
     public static interface StackFrame {
         Class<?> getDeclaringClass();
@@ -690,7 +696,7 @@ public class ThreadLocal<T> {
 }
 public class Throwable implements java.io.Serializable {
     java.lang.Throwable getCause();
-    java.lang.Class getClass();
+    java.lang.Class<?> getClass();
     java.lang.String getMessage();
     java.lang.StackTraceElement[] getStackTrace();
     void printStackTrace(java.io.PrintWriter x0);
@@ -704,7 +710,7 @@ public class Throwable implements java.io.Serializable {
     public synchronized Throwable fillInStackTrace();
     public final synchronized void addSuppressed(Throwable t);
 }
-public final class UnsatisfiedLinkError extends LinkageError {
+public class UnsatisfiedLinkError extends LinkageError {
     UnsatisfiedLinkError(java.lang.String x0);
 }
 public class UnsupportedOperationException extends RuntimeException {
@@ -744,11 +750,11 @@ public abstract class MethodHandle {
 public class MethodHandles {
     static java.lang.invoke.MethodHandles.Lookup lookup();
     public static final class Lookup {
-        java.lang.invoke.MethodHandle findStatic(java.lang.Class x0, java.lang.String x1, java.lang.invoke.MethodType x2);
+        java.lang.invoke.MethodHandle findStatic(java.lang.Class<?> x0, java.lang.String x1, java.lang.invoke.MethodType x2);
     }
 }
 public class MethodType {
-    static java.lang.invoke.MethodType methodType(java.lang.Class x0, java.lang.Class x1);
+    static java.lang.invoke.MethodType methodType(java.lang.Class<?> x0, java.lang.Class<?> x1);
 }
 ")
 ("java.lang.management" "
@@ -782,19 +788,19 @@ public class AccessibleObject {
 public class Array {
     static java.lang.Object get(java.lang.Object x0, int x1);
     static int getLength(java.lang.Object x0);
-    static java.lang.Object newInstance(java.lang.Class x0, int x1);
+    static java.lang.Object newInstance(java.lang.Class<?> x0, int x1);
 }
 public final class Constructor<T> extends Executable {
     public T newInstance(Object... a);
 }
 public abstract class Executable extends AccessibleObject {
-    java.lang.Class[] getParameterTypes();
+    java.lang.Class<?>[] getParameterTypes();
 }
 public final class Field extends AccessibleObject {
     java.lang.Object get(java.lang.Object x0);
     int getInt(java.lang.Object x0);
     int getModifiers();
-    java.lang.Class getType();
+    java.lang.Class<?> getType();
     void setAccessible(boolean x0);
 }
 public interface InvocationHandler {
@@ -806,8 +812,8 @@ public class InvocationTargetException extends ReflectiveOperationException {
 public final class Method extends Executable {
     java.lang.String getName();
     int getParameterCount();
-    java.lang.Class[] getParameterTypes();
-    java.lang.Class getReturnType();
+    java.lang.Class<?>[] getParameterTypes();
+    java.lang.Class<?> getReturnType();
     java.lang.Object invoke(java.lang.Object x0, java.lang.Object... x1);
 }
 public class Modifier {
@@ -842,7 +848,7 @@ public abstract class HttpURLConnection extends URLConnection {
     long getContentLengthLong();
     java.lang.String getContentType();
     java.io.InputStream getErrorStream();
-    java.util.Map getHeaderFields();
+    java.util.Map<java.lang.String, java.util.List<java.lang.String>> getHeaderFields();
     java.io.InputStream getInputStream();
     java.io.OutputStream getOutputStream();
     int getResponseCode();
@@ -877,8 +883,8 @@ public class MalformedURLException extends java.io.IOException {
 public class Proxy {
     static java.net.Proxy NO_PROXY;
     Proxy(java.net.Proxy.Type x0, java.net.SocketAddress x1);
-    public static class Type {
-        static java.net.Proxy.Type SOCKS;
+    public enum Type {
+        SOCKS;
     }
 }
 public abstract class ProxySelector {
@@ -932,7 +938,7 @@ public class UnknownHostException extends java.io.IOException {
 ("java.net.spi" "
 public interface InetAddressResolver {
     java.lang.String lookupByAddress(byte[] x0);
-    java.util.stream.Stream lookupByName(java.lang.String x0, java.net.spi.InetAddressResolver.LookupPolicy x1);
+    java.util.stream.Stream<java.net.InetAddress> lookupByName(java.lang.String x0, java.net.spi.InetAddressResolver.LookupPolicy x1);
     public static class LookupPolicy {
         static int IPV4;
         static int IPV6;
@@ -1062,13 +1068,13 @@ public class FileSystems {
 }
 public class Files {
     static java.nio.file.Path copy(java.nio.file.Path x0, java.nio.file.Path x1, java.nio.file.CopyOption... x2);
-    static java.nio.file.Path createSymbolicLink(java.nio.file.Path x0, java.nio.file.Path x1, java.nio.file.attribute.FileAttribute... x2);
+    static java.nio.file.Path createSymbolicLink(java.nio.file.Path x0, java.nio.file.Path x1, java.nio.file.attribute.FileAttribute<?>... x2);
     static boolean exists(java.nio.file.Path x0, java.nio.file.LinkOption... x1);
     static java.nio.file.attribute.FileTime getLastModifiedTime(java.nio.file.Path x0, java.nio.file.LinkOption... x1);
     static boolean isDirectory(java.nio.file.Path x0, java.nio.file.LinkOption... x1);
     static boolean isSymbolicLink(java.nio.file.Path x0);
     static byte[] readAllBytes(java.nio.file.Path x0);
-    static java.util.List readAllLines(java.nio.file.Path x0);
+    static java.util.List<java.lang.String> readAllLines(java.nio.file.Path x0);
     static java.nio.file.Path readSymbolicLink(java.nio.file.Path x0);
     static long size(java.nio.file.Path x0);
     static java.nio.file.Path write(java.nio.file.Path x0, byte[] x1, java.nio.file.OpenOption... x2);
@@ -1082,26 +1088,25 @@ public interface OpenOption {
 public interface Path extends Comparable<Path>, Iterable<Path> {
     boolean equals(java.lang.Object x0);
     static java.nio.file.Path of(java.lang.String x0, java.lang.String... x1);
-    java.nio.file.WatchKey register(java.nio.file.WatchService x0, java.nio.file.WatchEvent.Kind... x1);
     java.lang.String toString();
-    WatchKey register(WatchService w, WatchEvent.Kind<?>... k);
+    default WatchKey register(WatchService w, WatchEvent.Kind<?>... k);
 }
 public class Paths {
     static java.nio.file.Path get(java.lang.String x0, java.lang.String... x1);
 }
 public class StandardWatchEventKinds {
-    static java.nio.file.WatchEvent.Kind ENTRY_CREATE;
-    static java.nio.file.WatchEvent.Kind ENTRY_DELETE;
-    static java.nio.file.WatchEvent.Kind ENTRY_MODIFY;
+    static java.nio.file.WatchEvent.Kind<java.nio.file.Path> ENTRY_CREATE;
+    static java.nio.file.WatchEvent.Kind<java.nio.file.Path> ENTRY_DELETE;
+    static java.nio.file.WatchEvent.Kind<java.nio.file.Path> ENTRY_MODIFY;
 }
 public interface WatchEvent<T> {
-    java.lang.Object context();
-    java.nio.file.WatchEvent.Kind kind();
+    T context();
+    java.nio.file.WatchEvent.Kind<T> kind();
     public static interface Kind<T> {
     }
 }
 public interface WatchKey {
-    java.util.List pollEvents();
+    java.util.List<java.nio.file.WatchEvent<?>> pollEvents();
     boolean reset();
 }
 public interface WatchService extends java.io.Closeable {
@@ -1159,7 +1164,7 @@ public abstract class X509Certificate extends Certificate {
     javax.security.auth.x500.X500Principal getIssuerX500Principal();
     java.util.Date getNotAfter();
     java.util.Date getNotBefore();
-    java.util.Collection getSubjectAlternativeNames();
+    java.util.Collection<java.util.List<?>> getSubjectAlternativeNames();
     javax.security.auth.x500.X500Principal getSubjectX500Principal();
 }
 ")
@@ -1434,8 +1439,8 @@ public class Collections {
     static <K, V> Map<K, V> synchronizedMap(Map<K, V> l);
     static <T> Set<T> synchronizedSet(Set<T> l);
     static <T> Comparator<T> reverseOrder();
-    static <T> T max(Collection<? extends T> c);
-    static <T> T min(Collection<? extends T> c);
+    static <T extends Object & Comparable<? super T>> T max(Collection<? extends T> c);
+    static <T extends Object & Comparable<? super T>> T min(Collection<? extends T> c);
 }
 public interface Comparator<T> {
     int compare(T a, T b);
@@ -1577,8 +1582,8 @@ public interface Map<K, V> {
     default V computeIfAbsent(K k, java.util.function.Function<? super K, ? extends V> f);
     boolean containsKey(java.lang.Object x0);
     boolean containsValue(java.lang.Object x0);
-    static java.util.Map copyOf(java.util.Map x0);
-    static java.util.Map.Entry entry(java.lang.Object x0, java.lang.Object x1);
+    static <K, V> Map<K, V> copyOf(Map<? extends K, ? extends V> x0);
+    static <K, V> Map.Entry<K, V> entry(K x0, V x1);
     Set<Map.Entry<K, V>> entrySet();
     V get(Object k);
     boolean isEmpty();
@@ -1594,7 +1599,7 @@ public interface Map<K, V> {
     static <K, V> Map<K, V> of(K k0, V v0, K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6, K k7, V v7);
     static <K, V> Map<K, V> of(K k0, V v0, K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6, K k7, V v7, K k8, V v8);
     static <K, V> Map<K, V> of(K k0, V v0, K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6, K k7, V v7, K k8, V v8, K k9, V v9);
-    static java.util.Map ofEntries(java.util.Map.Entry... x0);
+    static <K, V> Map<K, V> ofEntries(Map.Entry<? extends K, ? extends V>... x0);
     V put(K k, V v);
     void putAll(Map<? extends K, ? extends V> m);
     default V putIfAbsent(K k, V v);
@@ -1653,7 +1658,7 @@ public class Random implements java.io.Serializable {
 public interface RandomAccess {
 }
 public interface Set<E> extends Collection<E> {
-    static java.util.Set copyOf(java.util.Collection x0);
+    static <E> Set<E> copyOf(Collection<? extends E> x0);
     static <E> Set<E> of();
     static <E> Set<E> of(E e0);
     static <E> Set<E> of(E e0, E e1);
@@ -1843,7 +1848,7 @@ public interface IntStream {
 }
 public interface Stream<T> {
     java.util.Optional<T> findFirst();
-    java.util.stream.IntStream mapToInt(java.util.function.ToIntFunction x0);
+    java.util.stream.IntStream mapToInt(java.util.function.ToIntFunction<? super T> x0);
     static <T> Stream<T> of(T t);
     static <T> Stream<T> of(T... a);
     Stream<T> skip(long n);
@@ -2025,7 +2030,7 @@ public interface XMLReader {
 ")
 ("sun.misc" "
 public final class Unsafe {
-    int arrayBaseOffset(java.lang.Class x0);
+    int arrayBaseOffset(java.lang.Class<?> x0);
     void copyMemory(java.lang.Object x0, long x1, java.lang.Object x2, long x3, long x4);
     byte getByte(long x0);
     int getInt(long x0);

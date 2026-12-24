@@ -4013,7 +4013,8 @@ effects, rules) and short quotes, never their text as a whole.
   Kit, Version 21 API Specification*,
   https://docs.oracle.com/en/java/javase/21/docs/api/. Facts only: the
   supertypes and member signatures that tools/dexpar/jdk.lisp declares.
-  *(unverified)*: written from memory, not checked against the pages.
+  Written from memory, then compared with the signatures that javac (OpenJDK
+  25.0.4) has for `--release 21`: every one is there as declared.
 
 ### Flash (src/isa/avm1, src/isa/avm2, src/lib/swf.lisp, src/lib/abc.lisp)
 
