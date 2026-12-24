@@ -31,6 +31,13 @@
 ;;;; gives (PREFIX-POWER-ON) and (PREFIX-ADVANCE CLOCKS), and the machine's *AUDIO-ON* (0: nothing goes to the host),
 ;;;; *AUDIO-SAMPLES* and *AUDIO-NONZERO* (frames made, and those that were not silent).
 ;;;;
+;;;; A machine that mixes by itself and only has samples to give away says what they are:
+;;;;
+;;;;   (define-sound-out NAME (:rate HZ [PER]) (:full LEVEL))
+;;;;
+;;;; gives (NAME LEFT RIGHT), called with each sample, HZ / PER a second (forms, read at each sample: a rate that a register
+;;;; changes), LEVEL being 1.0 for the host; and (NAME-RESET). A frame takes the last sample that is there.
+;;;;
 ;;;; The order in one ADVANCE: each chip but the one of :at runs up to the new time, in the order of :chips; then that chip,
 ;;;; and at each of its steps the frames that are due. Without :at the frames come last, all from where the chips stand at the
 ;;;; end of the call: a caller that advances by many frames at once hears only that.
@@ -88,6 +95,28 @@
                          mix)))
       (let ((sum (if (rest terms) `(+ ,@terms) (first terms))))
         (if saturate `(max -32768 (min 32767 ,sum)) sum)))))
+
+(defmacro define-sound-out (name &rest clauses)
+  (let ((who (format nil "DEFINE-SOUND-OUT ~A" name)) (phase (intern (format nil "*~A-PHASE*" (symbol-name name)) *package*))
+        (rate (rest (assoc :rate clauses))) (full (second (assoc :full clauses))))
+    (dolist (c clauses)
+      (unless (and (consp c) (member (first c) '(:rate :full))) (error "~A: ~S is no clause of it" who c)))
+    (unless (and rate full) (error "~A: (:rate HZ [PER]) and (:full LEVEL) are needed" who))
+    (when (constantp (first rate)) (sound-number who (first rate)))
+    (let* ((full (float (sound-number who full) 1.0))
+           (frame `((sound-frame (/ (float left 1.0) ,full) (/ (float right 1.0) ,full))))
+           (straight (and (null (rest rate)) (constantp (first rate)) (= (sound-number who (first rate)) 48000))))
+      `(progn
+         ,@(unless straight `((declaim (type u64 ,phase)) (defparameter ,phase 0)))
+         (defun ,(intern (format nil "~A-RESET" (symbol-name name)) *package*) ()
+           ,@(unless straight `((setq ,phase 0)))
+           (sound-frames-restart))
+         (defun ,name (left right)
+           (declare (type s32 left right))
+           ,@(if straight
+                 frame
+                 (sound-due phase (if (rest rate) `(* 48000 (the u64 ,(second rate))) 48000) (first rate) frame))
+           nil)))))
 
 (defmacro define-machine-sound (prefix &rest clauses)
   (let ((who (format nil "DEFINE-MACHINE-SOUND ~A" prefix))

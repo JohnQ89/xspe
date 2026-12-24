@@ -77,6 +77,7 @@
 ;;;;   (:let (NAME TYPE FORM) ...)       values as they are now, for the lines after it
 ;;;;   (:branch LINE ...)        lines of their own on a branch: what stops the clock there does not stop it here
 ;;;;   (:pulse WIRE [N])         bit N (0) of WIRE is 1 for the rest of this step: voices after this one read it
+;;;;   (:keep PLACE)             PLACE is the voice's level now (its left one), for a mixer that comes later
 ;;;;   (:do FORM)                what the rest of the chip is told, as an interrupt
 ;;;; The level, one line; RIGHT is the right side's, for a chip with two of :out. Lines after it come when the level has been
 ;;;; taken, with gates of their own:
@@ -245,6 +246,7 @@
             (:set `((setf ,a ,b) ,@then))
             (:branch `(,@(voice-clock who args) ,@then))
             (:pulse `((setq ,a (logior ,a ,(if b `(ash 1 ,b) 1))) ,@then))
+            (:keep `((setf ,a ,(or (voice-level who) (error "DEFVOICE ~S: :keep without a level" who))) ,@then))
             (:do `(,a ,@then))
             (:let `((let ,(mapcar (lambda (v) (list (first v) (third v))) args)
                       (declare ,@(mapcar (lambda (v) `(type ,(second v) ,(first v))) args))
