@@ -1,0 +1,138 @@
+imdct 64 against the direct sum, within 1e-6 of its largest value ok
+slope 64 squares add to 1 ok
+imdct 128 against the direct sum, within 1e-6 of its largest value ok
+slope 128 squares add to 1 ok
+imdct 256 against the direct sum, within 1e-6 of its largest value ok
+slope 256 squares add to 1 ok
+imdct 512 against the direct sum, within 1e-6 of its largest value ok
+slope 512 squares add to 1 ok
+imdct 1024 against the direct sum, within 1e-6 of its largest value ok
+slope 1024 squares add to 1 ok
+imdct 2048 against the direct sum, within 1e-6 of its largest value ok
+slope 2048 squares add to 1 ok
+imdct 4096 against the direct sum, within 1e-6 of its largest value ok
+slope 4096 squares add to 1 ok
+imdct 8192 against the direct sum, within 1e-6 of its largest value ok
+slope 8192 squares add to 1 ok
+codewords of the example of 3.2.1: 8
+  entry 0 00
+  entry 1 0100
+  entry 2 0101
+  entry 3 0110
+  entry 4 0111
+  entry 5 10
+  entry 6 110
+  entry 7 111
+overpopulated tree: -1
+underpopulated tree: -1
+single entry of length 1: 1
+single entry of length 2: -1
+float32: -3 * 2^-2 ok
+float32: 5 * 2^4 ok
+lookup1_values 81 4: 3
+lookup1_values 80 4: 2
+lookup1_values 16777215 1: 16777215
+lookup1_values 7 24: 1
+lookup 1 sequence 0 setup: 0
+  entry 0 is -2/4 -2/4
+  entry 1 is 0/4 -2/4
+  entry 2 is -2/4 0/4
+  entry 3 is 0/4 0/4
+lookup 2 sequence 0 setup: 0
+  entry 0 is -2/4 0/4
+  entry 1 is 2/4 4/4
+  entry 2 is 6/4 8/4
+  entry 3 is 10/4 12/4
+lookup 2 sequence 1 setup: 0
+  entry 0 is -2/4 -2/4
+  entry 1 is 2/4 6/4
+  entry 2 is 6/4 14/4
+  entry 3 is 10/4 22/4
+render_point rising ok
+render_point falling ok
+render_line ok
+identification: 0
+version 1: -4
+no channels: -4
+nine channels: -5
+no rate: -4
+block of 32: -4
+block of 16384: -4
+short block above long: -4
+no framing bit: -3
+comments first: -3
+identification cut short: -3
+three headers: 0
+a fourth: -2
+setup fault 1: -6
+setup fault 2: -6
+setup fault 3: -6
+setup fault 4: -7
+setup fault 5: -8
+setup fault 6: -8
+setup fault 7: -8
+setup fault 8: -9
+setup fault 9: -9
+setup fault 10: -10
+setup fault 11: -11
+setup fault 12: -3
+the setup header cut at any byte is refused ok
+audio before the headers: -2
+an empty packet: -12
+a header packet: -12
+the first packet gives no samples: 0
+the second packet, no room: -14
+the second packet: 32
+a packet cut inside its floor: 32
+position 20 after 32 samples cuts the start, leaving: 20
+  the next: 32
+  the last, ending at 60: 8
+position 100 after 32 samples is a later start: 32
+  the last, ending at 101: 1
+one page that is first and last, at 5, cuts the end: 5
+after a lost packet, none: 0
+  then: 32
+crc ok
+one stream, a packet across two pages, the last page:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  packet of 520 bytes of 2 bos 0 eos 1 granule 500
+  result -1
+a packet longer than the buffer:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  result -5
+  result -1
+a changed byte:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  result -3
+  result -4
+  result -1
+a page that is missing:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  result -4
+  packet of 20 bytes of 3 bos 0 eos 0 granule 64
+  packet of 20 bytes of 4 bos 0 eos 1 granule 128
+  result -1
+cut inside the last page:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  result -4
+  packet of 20 bytes of 3 bos 0 eos 0 granule 64
+  result -2
+two streams multiplexed, then one chained:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  packet of 20 bytes of 3 bos 0 eos 1 granule 64
+  packet of 22 bytes of 5 bos 1 eos 0 granule 0
+  packet of 23 bytes of 6 bos 0 eos 1 granule 77
+  result -1
+the first stream refused:
+  its first packet 30
+  packet of 31 bytes of 8 bos 1 eos 0 granule 0
+  packet of 21 bytes of 9 bos 0 eos 1 granule 99
+  packet of 22 bytes of 5 bos 1 eos 0 granule 0
+  packet of 23 bytes of 6 bos 0 eos 1 granule 77
+  result -1
+a stream that lost its last page, then another:
+  packet of 30 bytes of 1 bos 1 eos 0 granule 0
+  packet of 20 bytes of 3 bos 0 eos 0 granule 64
+  packet of 22 bytes of 5 bos 1 eos 0 granule 0
+  packet of 23 bytes of 6 bos 0 eos 1 granule 77
+  result -1

@@ -387,6 +387,102 @@
         "url": "https://fate-suite.ffmpeg.org/atrac3p/at3p_sample1.pcm",
         "version": "fate-suite"
     },
+    "fate-vorbis-1.0-test_small-ogg": {
+        "hash": "4a641a96b338508f7372eb26ed7f6106390d922009eecbaf7c61cabe4ef31f793ecf3f8e5ac85abfea0b1c6152777c59d297df4fc45e24d9193f566c539f9601",
+        "package": "fate-vorbis-1.0-test_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/1.0-test_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-6-ogg": {
+        "hash": "6b453c671cf7f3bd32e532e723c3485ea798b21d3c9651ea57efdc9fbef64274f05bc8b0e43e3e6d7e02dfe263aec2eca4ff427885deb173c030a645278c261e",
+        "package": "fate-vorbis-6-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/6.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-beta3-test_small-ogg": {
+        "hash": "e606412900e9ef049fee7721311debb59b388ad5ac2d17c16704b6dddbf1eb086a44d5cb4332731ea1b21727f4bbf7008960b2772ee228f9c2c1c2698fab829c",
+        "package": "fate-vorbis-beta3-test_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/beta3-test_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-beta4-test_small-ogg": {
+        "hash": "2bc4c396e67e8910d2e83e25805a78e278486c5a41df03ab9fd8f97af918de80b007c10558de09db45abb6a5603940a390e8cbb5d6273fd644c64e21f3659763",
+        "package": "fate-vorbis-beta4-test_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/beta4-test_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-chain-test2_small-ogg": {
+        "hash": "7c73e6c37ea441edde0ef1efb26fb6ba033a6fceb8825ab0852c1eaf807c6c64c336461d048e41e994c5327a6ce1c9e5241a45e2b9d27dc1eb760443e5958110",
+        "package": "fate-vorbis-chain-test2_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/chain-test2_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-lsp-test_small-ogg": {
+        "hash": "8336a7fa526b3b3b0bddfc9ae1e653f8842deb9da408225cb5649d40014f875a1a8bdf84714f43bc4c01c4a5505cc1f9aa4ad2a6ff518699f83a047bd3c84066",
+        "package": "fate-vorbis-lsp-test_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/lsp-test_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-mono_small-ogg": {
+        "hash": "4a85b2c1be130048d11c1171425836f204518ad3d096e2816b7095a6cdd6910bfcc73a597f62d4f8cfcd374cb036d93db2a23c64c47f228cf5e70e2e6095f702",
+        "package": "fate-vorbis-mono_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/mono_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-moog_small-ogg": {
+        "hash": "e4b1bb909293fc152619df4fa0d274d8f3e4915bf8e811f01e54fc63952cde5a3ad4a20545c280f708e8c7c325ed6ddf98b8ac1763537ff896551ee0cbfc0626",
+        "package": "fate-vorbis-moog_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/moog_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-rc2-test2_small-ogg": {
+        "hash": "89aaf6009f537c52c8123b330859a1bd2b1c928f9cc6ac145fb997a1a2e4012eb41927c3edf702a4d537658e2c5b0ff19b129cd3bc4c4a2a828433da630f45e4",
+        "package": "fate-vorbis-rc2-test2_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/rc2-test2_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-test-short2_small-ogg": {
+        "hash": "f69ada136968aa9800c5ab79c942bd3b5676ffbc6a8bce3cf77ef95b550ac9c90de8d5680957275eb94438ae89fc448d88e93155d18f9f835eeb3dc796a8435d",
+        "package": "fate-vorbis-test-short2_small-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/test-short2_small.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-vorbis_chapter_extension_demo-ogg": {
+        "hash": "d09f5de0f86dac8538c4bedc6aec20197c8a5f32ed48d8f8d06856dcbfcf20a16060082e44a2587b7f16b04007215d56edfd86ab851955a9243655f5bf0f83f4",
+        "package": "fate-vorbis-vorbis_chapter_extension_demo-ogg",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/vorbis_chapter_extension_demo.ogg",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-1.0-test_small-pcm": {
+        "hash": "7c7c2b39c7119cc531926cd2b45671dc7a1a603f10a19c9aba8f61277338102714653b37679a4baebe33f4b65f8ae5dbc657a58b7818558503a8fb95ffb680c8",
+        "package": "fate-vorbis-1.0-test_small-pcm",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/1.0-test_small.pcm",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-6-pcm": {
+        "hash": "5ee1897d87e6f1e7733a4f9da2629eaaaf188d72f76a0675fff25cb363c1dabf5007dd853e3f3d11cd63ea054d4370424e665299f82360df337ca20c88271328",
+        "package": "fate-vorbis-6-pcm",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/6.pcm",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-beta3-test_small-pcm": {
+        "hash": "097085ffcaee8d11bb0a181bffa90858dfcefe9201cef1bb096321fa042928be735f91624cd9cc3d128e1bfd8afef873b5109e6c16b7ef7986bb1f757e442e13",
+        "package": "fate-vorbis-beta3-test_small-pcm",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/beta3-test_small.pcm",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-lsp-test_small-pcm": {
+        "hash": "37bf328d357723b1ee274aedd5334efa86a0ea5e657a578bf61dc6846e90daf56be6ce7c6c1b8d06018e1c498182462def69b2895d8ea88634ee5202416d9469",
+        "package": "fate-vorbis-lsp-test_small-pcm",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/lsp-test_small.pcm",
+        "version": "fate-suite"
+    },
+    "fate-vorbis-mono_small-pcm": {
+        "hash": "f2362e645d305bcc31596c70b8ad5775582b79e62ce9dcfe25493ee85810a9aab78235a929a524dfb4d74a285c85f1ddc73653f978dc12b9562729e4adc99304",
+        "package": "fate-vorbis-mono_small-pcm",
+        "url": "https://fate-suite.ffmpeg.org/vorbis/mono_small.pcm",
+        "version": "fate-suite"
+    },
     "sdl3": {
         "hash": "929dc9e8b8ef75eed1a54cb8d9cecdcf6b47e56851ae47323499361cef96d5f1469a4f7109d9fe37fa50c83737972957e974a3309764a07e78dfd973f89ee447",
         "package": "SDL3",

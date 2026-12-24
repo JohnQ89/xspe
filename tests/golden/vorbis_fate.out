@@ -1,0 +1,16 @@
+1.0-test_small.ogg: 2 channels, 44100 Hz, blocks 256/2048, floor type bits 2, residue type bits 4, 1 links, 258624 samples, 0 bad packets, 1 faults
+6.ogg: 6 channels, 44100 Hz, blocks 256/2048, floor type bits 2, residue type bits 6, 1 links, 257411 samples, 0 bad packets, 0 faults
+beta3-test_small.ogg: 2 channels, 44100 Hz, blocks 256/2048, floor type bits 1, residue type bits 1, 1 links, 193344 samples, 0 bad packets, 1 faults
+beta4-test_small.ogg: 1 channels, 44100 Hz, blocks 256/2048, floor type bits 1, residue type bits 1, 1 links, 343744 samples, 0 bad packets, 1 faults
+chain-test2_small.ogg: 1 channels, 44100 Hz, blocks 256/2048, floor type bits 2, residue type bits 2, 1 links, 487872 samples, 0 bad packets, 1 faults
+lsp-test_small.ogg: 2 channels, 44100 Hz, blocks 512/2048, floor type bits 1, residue type bits 1, 1 links, 300416 samples, 0 bad packets, 1 faults
+mono_small.ogg: 1 channels, 44100 Hz, blocks 256/2048, floor type bits 2, residue type bits 2, 1 links, 374592 samples, 0 bad packets, 1 faults
+moog_small.ogg: 2 channels, 44100 Hz, blocks 256/2048, floor type bits 1, residue type bits 1, 1 links, 296256 samples, 0 bad packets, 1 faults
+rc2-test2_small.ogg: 2 channels, 44100 Hz, blocks 256/2048, floor type bits 2, residue type bits 4, 1 links, 533952 samples, 0 bad packets, 1 faults
+test-short2_small.ogg: 2 channels, 44100 Hz, blocks 256/2048, floor type bits 1, residue type bits 1, 1 links, 185664 samples, 0 bad packets, 1 faults
+vorbis_chapter_extension_demo.ogg: 1 channels, 44100 Hz, blocks 512/4096, floor type bits 2, residue type bits 2, 1 links, 875346 samples, 0 bad packets, 0 faults
+1.0-test_small.ogg against FATE's PCM: within 1 of each sample
+6.ogg against FATE's PCM: within 1 of each sample
+beta3-test_small.ogg against FATE's PCM: within 1 of each sample
+lsp-test_small.ogg against FATE's PCM: within 1 of each sample
+mono_small.ogg against FATE's PCM: within 1 of each sample
