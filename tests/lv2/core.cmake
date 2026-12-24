@@ -19,10 +19,10 @@ if(TXT)
 endif()
 set(rt ${SRC}/tools/ctil/resolute)
 list(TRANSFORM MORE PREPEND ${rt}/ OUTPUT_VARIABLE more)
-# guest memory as the GBA's, less of it, and the code region that a kit has (code.c fills it). The window is an address
-# area of the mapper's, and 512 MiB of areas is what a kit on a 32-bit host has (docs/design.md)
+# guest memory as the GBA's, less of it, and the code region that a kit has (code.c fills it). The window is one of the
+# mapper's areas: a kit on a 32-bit host has two (docs/design.md), and fault.c takes one more
 file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS \\
-	{0x0u,1u},{0x02000000u,1u},{0x03000000u,1u},{0x08000000u,4u},{0x0E000000u,1u},{0x18000000u,2u}\n#define CTIL_LV2_CODE_MIB 64\n")
+	{0x0u,1u},{0x02000000u,1u},{0x03000000u,1u},{0x08000000u,4u},{0x0E000000u,1u},{0x0FE00000u,2u}\n#define CTIL_LV2_CODE_MIB 64\n")
 # LISP: a host layer's files after the description's, lowered and linked with the program, whose C leaves out what the
 # layer has (HOSTDEF). HOST_H: the C has what the two share from ctil --emit-host-h, as a kit's
 set(lisp_c)
@@ -47,7 +47,7 @@ endif()
 xspe_lv2_program(${OUT}/${NAME}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
     -isystem ${rt}/common/inc -I${rt}/unix -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
     -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE
-    -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x20000000u ${DEFS}
+    -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x10000000u ${DEFS}
     -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${more} ${lisp_c} ${CMAKE_CURRENT_LIST_DIR}/${NAME}.c)
 set(flash)
 if(FLASH)
