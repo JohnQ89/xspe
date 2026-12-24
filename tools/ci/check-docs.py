@@ -1079,7 +1079,7 @@ def check_kit(root, kit, machine, owner, pages, refused, failures, optin=frozens
         )
     for s in sorted(variables - pages['shared'][1] - pages[owner][1]):
         failures.add(kit, 0, f'--help lists KIT_{s}, which has no row under <!-- settings --> in {where}')
-    if not re.search(rf'^this build: machine {re.escape(machine)}, mode (hle|mle|lle) ', done.stdout, re.M):
+    if not re.search(rf'^this build: machine {re.escape(machine)}, mode (hle|mle|lle)[ ,]', done.stdout, re.M):
         failures.add(kit, 0, f'--help has no line "this build: machine {machine}, mode ..."')
 
 
