@@ -38,6 +38,19 @@
 ;;;;   (end-block)              ends a translation block (nothing at run time)
 ;;;;   (step-begin) (step-end)  the step's fall-through and its move forward
 ;;;;
+;;;; A state that runs several instruction sets says which one a field of it
+;;;; picks, with :SETS,
+;;;;
+;;;;   :sets ((cpsr thumb)
+;;;;          (0 (a32 :bytes 4 :carried nil :decode a32-word-decode))
+;;;;          (1 (t32 :bytes 4 :when thumb32-first-p) (t16 :bytes 2)))
+;;;;
+;;;; the field, then for each of its values the sets. Where a value has two, the
+;;;; first is the longer: its instructions start with a unit of the other's length for
+;;;; which :WHEN holds, and are read as units, the first one the high bits. :CARRIED
+;;;; nil: no block-carried predicate state (DEFPREDICATE's :carried) in this set.
+;;;; :DECODE: a function of the word, where the set's <SET>-DECODE is not all of it.
+;;;;
 ;;;; A control stack: an ISA that keeps the targets of later branches on a
 ;;;; stack of tokens, each of a kind (SM53's reconvergence stack: SSY pushes
 ;;;; a SYNC token that SYNC pops), declares it once,
@@ -85,6 +98,13 @@
   (defun env-control (env form)
     (find-control (isa-in-scope env form)))
 
+  (defun control-sets (state)
+    "the instruction sets that STATE's DEFCONTROL names in :sets, in order: ((ISA :mode VALUE :code K . its keys) ...), VALUE the
+     field's and K the set's place in the list"
+    (let ((k -1))
+      (loop for (value . in) in (rest (getf (find-control state) :sets))
+            append (loop for (isa . keys) in in collect (list* isa :mode value :code (incf k) keys)))))
+
   (defun control-place (c key form)
     (or (getf c key) (error "~S: the ISA declares no ~S (DEFCONTROL)" form key)))
 
@@ -113,7 +133,7 @@
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
                                              (addr-width 64) storage align (insn-bytes (or (declared-insn-bytes state) 4))
-                                             insn-align (rel-base :pc) carried)
+                                             insn-align (rel-base :pc) carried sets)
   "declare the ISA's control flow (see the header): the places of PC, NPC and
    NNPC (with a delay slot), TAKEN (1 when a branch was taken), DELAY (0 or 1),
    DELAY-STATE (the places and model conditions for a slot),
@@ -121,16 +141,23 @@
    places' width in the state when wider than ADDR-WIDTH), ALIGN,
    INSN-BYTES (defaults to the state's DEFISA length, then 4), INSN-ALIGN, REL-BASE (:pc, :next or :npc, or a model form giving one), CARRIED (the places a step leaves
    for the next instruction: in a delay slot, a load in flight, a hazard; all 0 at a clean boundary, where a
-   recompiled block may start)"
+   recompiled block may start), SETS (the instruction sets a field of the state picks among: the header)"
   (declare (ignore props))
   (unless (member delay '(0 1)) (error "DEFCONTROL ~S: :delay is 0 or 1" state))
   (when (and (= delay 1) (null nnpc)) (error "DEFCONTROL ~S: a delay slot needs :nnpc" state))
+  (loop for (value . in) in (rest sets)
+        unless (and (integerp value)
+                    (or (= (length in) 1)
+                        (and (= (length in) 2) (getf (cdr (first in)) :when)
+                             (= (getf (cdr (first in)) :bytes) (* 2 (getf (cdr (second in)) :bytes))))))
+          do (error "DEFCONTROL ~S: :sets gives ~S the sets ~S: one, or two of which the first has :when and twice the other's :bytes"
+                    state value in))
   (let ((insn-align (or insn-align (if (integerp insn-bytes) insn-bytes 1))))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (setf (gethash ',state *controls*)
              '(:pc ,pc :npc ,npc :nnpc ,nnpc :taken ,taken :delay ,delay :delay-state ,delay-state :load-delay ,load-delay
                :addr-width ,addr-width :storage ,storage :align ,align :insn-bytes ,insn-bytes :insn-align ,insn-align
-               :rel-base ,rel-base :carried ,carried))
+               :rel-base ,rel-base :carried ,carried :sets ,sets))
        ',state)))
 
 (defmacro insn-pc (&environment env)

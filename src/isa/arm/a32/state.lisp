@@ -167,7 +167,12 @@
   :kinds ((:illegal +exc-illegal+) (:unpredictable +exc-unpredictable+) (:syscall +exc-syscall+)
           (:breakpoint +exc-breakpoint+) (:alignment +exc-alignment+)))
 ;; the length is the step's (2 or 4 bytes): LINK-ADDRESS is the next instruction's address
-(defcontrol arm :pc (arm-pc cpu) :npc (arm-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc)
+;; CPSR.T picks the set (Arm ARM E1.2); Thumb's first halfword says which of its two the instruction is of. ITSTATE is
+;; Thumb's (0 in A32)
+(defcontrol arm :pc (arm-pc cpu) :npc (arm-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc
+  :sets ((cpsr thumb)
+         (0 (a32 :bytes 4 :carried nil :decode a32-word-decode))
+         (1 (t32 :bytes 4 :when thumb32-first-p) (t16 :bytes 2))))
 (defmem arm :order :le :addr-width 32)
 
 ;;; ---- the instruction set in scope ------------------------------------------------

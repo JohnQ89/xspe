@@ -41,7 +41,13 @@
        ,(decode-tree (a32-uncond-insns (a32-isa 'a32 m)) 0 (lambda (i) `(,(insn-fn i) cpu insn)) '(arm-illegal cpu insn)))
      (defun ,(a32-model-name 'a32-uncond-decode m) (insn)
        (declare (type (unsigned-byte 32) insn))
-       ,(decode-tree (a32-uncond-insns (a32-isa 'a32 m)) 0 (lambda (i) (insn-index i)) -1))))
+       ,(decode-tree (a32-uncond-insns (a32-isa 'a32 m)) 0 (lambda (i) (insn-index i)) -1))
+     (defun ,(a32-model-name 'a32-word-decode m) (insn)
+       "the index of the A32 word INSN as the step takes it, or -1"
+       (declare (type (unsigned-byte 32) insn))
+       (if (= (ash insn -28) 15)
+           (,(a32-model-name 'a32-uncond-decode m) insn)
+           (,(a32-model-name 'a32-decode m) insn)))))
 
 ;; One instruction of the set CPSR.T selects (Arm ARM E1.2). A32: the word
 ;; at the pc, which must be word-aligned (a BX to an A32 address with bit 1

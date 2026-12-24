@@ -407,6 +407,10 @@ wherever `(:trap)` is.
 
 (defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width 64 :insn-bytes 4 :rel-base :pc)
 (defcontrol spu :pc (spu-pc cpu) :npc (spu-npc cpu) :addr-width 18 :storage 32 :align 4 :insn-bytes 4 :rel-base :pc)
+(defcontrol arm :pc (arm-pc cpu) :npc (arm-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc
+  :sets ((cpsr thumb)                    ; the field that picks among its instruction sets
+         (0 (a32 :bytes 4 :carried nil :decode a32-word-decode))
+         (1 (t32 :bytes 4 :when thumb32-first-p) (t16 :bytes 2))))
 ```
 
 The model, for every ISA: `pc` is the instruction executing; `npc` the
