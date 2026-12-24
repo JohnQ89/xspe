@@ -449,6 +449,7 @@ CASES = [
 
 KIT_CASES = [
     ('a binary whose --help is documented', HELP, ''),
+    ('a binary whose plans are a set\'s', HELP.replace('mode hle (', 'mode hle, plans of the set aa-hle-1 ('), ''),
     (
         'a binary with an option that has no row',
         HELP.replace('  --cpi N ', '  --exe                  an EXE\n  --cpi N '),
