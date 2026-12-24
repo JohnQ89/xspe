@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Random C programs of floats, doubles and integers that share registers, with calls of the host's math library and
 the loops cbcaot writes as one idiom (tools/cbcaot/idiom.lisp) among them. Each program is xcc's bitcode through
-cbcaot, linked with the host's C library, and must print what the build's C compiler makes of it.
+cbcaot, linked with the host's C library, and must print what clang makes of it (randrun.py).
 
   randfloat.py XCC LIBC CBCAOT RUNTIME CC OUT FIRST LAST [CBCAOT OPTIONS]    the seeds FIRST to LAST
   randfloat.py SEED                                                          that program alone, to stdout
