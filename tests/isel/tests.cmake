@@ -107,6 +107,8 @@ xspe_eval_test(isel_c16tiles ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE
 # the generic part of G10 (RV32I on the UNIVAC 1219): a sign extension and a MIN that ranges make no-ops fold
 # (SIMP), and a shift by a register count refused with its name (GUEST-SEARCH-ENTRY)
 xspe_eval_test(isel_shiftrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/shiftrange.lisp)
+# a plan's conditions (tile.lisp's PLAN-STATIC-GUARDS) stand once each, however many ways lead to them
+xspe_eval_test(isel_plguards ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/plguards.lisp)
 # core's identities (src/core/rules.lisp) proved, and SIMP's normal form of a NOT of tests (an address map's guard)
 xspe_eval_test(isel_corerules ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/corerules.lisp)
 # the UNIVAC 1219's words (src/isa/u1219): a right shift by a constant has a range (CONST-RANGE), core's
