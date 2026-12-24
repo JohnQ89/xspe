@@ -39,7 +39,7 @@ The Ogg reader needs the file in guest memory. A caller that gets the stream in 
 | Code | Cause |
 |---|---|
 | `+vorbis-e-version+` | A version but 0, no channel, no rate, or bad block sizes. |
-| `+vorbis-e-capacity+` | More than 8 channels, more than 131072 used codebook entries or 262144 multiplicands in all. |
+| `+vorbis-e-capacity+` | More than 8 channels, a codebook of more than 65536 entries, more than 131072 used entries or 262144 multiplicands in all. |
 | `+vorbis-e-codebook+`, `-time-`, `-floor-`, `-residue-`, `-mapping-`, `-mode-` | An invalid configuration of the setup header: for example an over- or underpopulated Huffman tree. |
 | `+vorbis-e-header+` | A header that is cut short, out of order or without its framing bit. |
 | `+vorbis-e-not-audio+`, `+vorbis-e-packet+` | A packet that is not audio, or that ends before its window flags. The caller drops it. |
@@ -47,7 +47,8 @@ The Ogg reader needs the file in guest memory. A caller that gets the stream in 
 | `+vorbis-e-gap+`, `+vorbis-e-ogg+` | A lost Ogg page, or a damaged or cut one. The next call goes on. |
 
 A residue classword outside `classifications ^ dimensions` ends the residue and is counted (`rs-odd-codewords`). An
-audio packet that ends early is not an error: 4.3.2 and 8.6.2 say what it gives.
+audio packet that ends early is not an error: 4.3.2 and 8.6.2 say what it gives. A granule position below 0 or past
+2^62, as a changed page can hold, counts as none.
 
 ## Where [VORBIS1] and libvorbis differ
 
