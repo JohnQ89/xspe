@@ -12,6 +12,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #define A0 car(args)
 #define A1 car(cdr(args))
@@ -3140,9 +3144,7 @@ DEF(p_finish_output)
  * 1000000), for timing build-time work; transpile time only */
 DEF(p_get_internal_real_time)
 {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return mk_int(iv_from_u64((uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u));
+	return mk_int(iv_from_u64(ctil_now_us()));
 }
 
 /* ---- ctil --time (lisp.h): the steps' times, kept in one array and sorted once at the end ---- */
@@ -3150,9 +3152,17 @@ int ctil_time_on;
 
 uint64_t ctil_now_us(void)
 {
+#ifdef _WIN32
+	LARGE_INTEGER f, c;
+	QueryPerformanceFrequency(&f);
+	QueryPerformanceCounter(&c);
+	uint64_t hz = (uint64_t)f.QuadPart, t = (uint64_t)c.QuadPart;
+	return t / hz * 1000000u + t % hz * 1000000u / hz;
+#else
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+#endif
 }
 
 #define CTIL_TIME_MAX 4096

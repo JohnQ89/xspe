@@ -76,7 +76,9 @@ function(ctil_program name dir engines)
         if(MSVC)
             target_link_options(${name} PRIVATE /STACK:8388608)
         else()
-            target_link_options(${name} PRIVATE -Wl,--stack,8388608)
+            # --strip-debug: ctil's static arrays take nearly 2 GiB of address space, the most a PE image may
+            # span, and debug sections are mapped too: with them Windows refuses ctil3 as no valid program
+            target_link_options(${name} PRIVATE -Wl,--stack,8388608 -Wl,--strip-debug)
         endif()
     else()
         target_link_libraries(${name} PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
