@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cmake/hostos.cmake names the host OS of each system that XSPE_NET_HOST=auto takes sockets on (iOS and DragonFly
+# too). The probe reads this machine's headers: only the OS's arm is under test.
+# cmake -DSRC=<source tree> -DOUT=<scratch dir> -P hostos.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+set(proj ${OUT}/proj)
+file(WRITE ${proj}/CMakeLists.txt "cmake_minimum_required(VERSION 3.28)
+project(hostos C)
+set(CMAKE_SYSTEM_NAME \"\${TEST_SYS}\")
+set(XSPE_PLATFORM unix)
+include(\"${SRC}/cmake/hostos.cmake\")
+xspe_write_hostos(\${CMAKE_BINARY_DIR}/hostos.lisp sockets)
+")
+set(failed "")
+foreach(c "iOS;darwin" "DragonFly;dragonfly" "Darwin;darwin" "FreeBSD;freebsd")
+    list(GET c 0 sys)
+    list(GET c 1 want)
+    execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${OUT}/${sys} -DTEST_SYS=${sys}
+        OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
+    set(lisp "")
+    if(rc EQUAL 0)
+        file(READ ${OUT}/${sys}/hostos.lisp lisp)
+    endif()
+    if(NOT lisp MATCHES ":sys :${want} ")
+        string(APPEND failed "\n  ${sys}: exit ${rc}, want :sys :${want}\n${out}${lisp}")
+    else()
+        message(STATUS "${sys}: ok")
+    endif()
+endforeach()
+if(failed)
+    message(FATAL_ERROR "hostos:${failed}")
+endif()
