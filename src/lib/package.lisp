@@ -99,9 +99,9 @@
     #:hid-script-layer-p #:hid-ops-price #:hid-ops-add #:hid-path-choose #:hid-path-report #:*hid-path-decisions*
     #:hid-path-forced #:hid-build-prop #:*hid-set1* #:hid-set1-inverse #:*hid-set1-replies* #:hid-set1-step #:hid-pad-kbd-table
     #:hid-pad-kbd-refusal #:hid-keypad-bits #:hid-pad-kbd-byte #:hid-pad-guest-bit
-    ;; the audio state's output: the host's ring, AUDIO-PUT's stream (audout.lisp)
     ;; a machine's sound output, declared (sound.lisp)
     #:define-machine-sound #:define-sound-out #:sound-frame #:sound-frames-restart #:*sound-periods*
+    ;; the audio state's output: the host's ring, AUDIO-PUT's stream (audout.lisp)
     #:host-audio-info #:host-audio-open #:host-audio-commit #:host-audio-played #:host-audio-wait #:aout-start #:aout-pos #:aout-synth-chip #:aout-synth-notes #:syn-release #:*ref-synth-chip* #:*ref-synth-log* #:host-synth-open #:host-synth-write #:host-synth-pending #:aout-dropped #:aout-rate #:aout-interp #:aout-rule #:aout-frame
     #:*ref-aout-rate* #:*ref-aout-interp* #:*ref-aout-native* #:*ref-aout-frames* #:*ref-aout-commits*
     #:*ref-aout-hash* #:*ref-aout-opened* #:*ref-aout-keep* #:*ref-aout-kept*

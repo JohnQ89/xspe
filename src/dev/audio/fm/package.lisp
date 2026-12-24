@@ -9,8 +9,8 @@
     ;; Operator waveform, attenuation, feedback & clamping
     #:fm-reg-slot #:fm-sine #:fm-atten #:fm-sin-eval
     #:fm-feedback #:fm-mul-inc #:fm-clamp16
-    ;; Shared 4-op key-on/off, ADSR envelope, phase stepping & algorithm routing
-    #:fm-key-slots #:fm-step-op-eg-val #:fm-step-op-eg #:fm-step-phases #:fm-eval-4op-alg
+    ;; Shared 4-op key-on/off, ADSR envelope & algorithm routing
+    #:fm-key-slots #:fm-step-op-eg-val #:fm-step-op-eg #:fm-eval-4op-alg
     ;; A chip's operators, declared
     #:deffm #:fm-facts #:*fm-algorithms*
     ;; Shared OPM/OPN Timer A (10-bit) & Timer B (8-bit /16)

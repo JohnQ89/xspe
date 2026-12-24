@@ -24,17 +24,14 @@
   (chk "clamp-lo" (fm-clamp16 -50000) -32768)
   (chk "mul-0" (fm-mul-inc 100 0) 50)
   (chk "mul-3" (fm-mul-inc 100 3) 300)
-  ;; 2. Key-on/off, phase advance & OPM/OPN ADSR envelope
+  ;; 2. Key-on/off & OPM/OPN ADSR envelope
   (let ((ph (make-array 4 :element-type 'u32 :initial-element 0))
-        (inc (make-array 4 :element-type 'u32 :initial-contents '(1000 2000 3000 4000)))
         (eg (make-array 4 :element-type 'u16 :initial-element 1023))
         (st (make-array 4 :element-type 'u8 :initial-element 0)))
     (fm-key-slots ph st 0 #x50 4) ; slots 0 & 2 on
     (chk "key-s0" (aref st 0) 1)
     (chk "key-s1" (aref st 1) 0)
     (chk "key-s2" (aref st 2) 1)
-    (fm-step-phases ph inc 4)
-    (chk "phase-s2" (aref ph 2) 3000)
     (fm-step-op-eg eg st 0 31 16 0 4 15) ; instant attack -> decay1
     (chk "eg-atk-0" (aref eg 0) 0)
     (chk "eg-st-d1" (aref st 0) 2)

@@ -18,14 +18,14 @@
 ;;;;   "Loop Repeat" the voice is released with its envelope at 0; else the
 ;;;;   next block. An address is in the chip's own units: its step and its
 ;;;;   mask are the chip's.
-;;;; - The pitch counter (SPUV-STEP, SPUV-ADVANCE): 1000h is the chip's
+;;;; - The pitch counter (SPUV-STEP, the voice's :every): 1000h is the chip's
 ;;;;   sample rate, a step is at most 4000h, 12 fraction bits; with pitch
 ;;;;   modulation the step is scaled by the output of the voice before
 ;;;;   ("Pitch Modulation Enable Flags").
-;;;; - A sample (SPUV-SAMPLE): four decoded samples through the Gaussian
+;;;; - A sample (SPUV-GAUSS): four decoded samples through the Gaussian
 ;;;;   table ("4-Point Gaussian Interpolation"), or the noise generator's
 ;;;;   level, times the envelope.
-;;;; - The ADSR envelope (SPUV-ENVELOPE, "Envelope Operation depending on
+;;;; - The ADSR envelope (ENV-MOVE, "Envelope Operation depending on
 ;;;;   Shift/Step/Mode/Direction"): attack to 7FFFh, decay to the sustain
 ;;;;   level, sustain, release to 0, each linear or exponential by the
 ;;;;   voice's two ADSR registers.
@@ -39,9 +39,10 @@
 ;;;;   spelled in the audio state's stages; the chip gives its registers by
 ;;;;   name and its work area's reads and writes.
 ;;;;
-;;;; Per sample and voice the chip calls SPUV-STEP, SPUV-SAMPLE, mixes the
-;;;; output, then SPUV-ENVELOPE and SPUV-ADVANCE, and at a block's end
-;;;; SPUV-NEXT-ADDRESS, its own read of the block, SPUV-DECODE.
+;;;; DEFINE-SPU-VOICE puts them in order for one voice and one sample: the
+;;;; sample and its level's sides, the envelope, the pitch counter, and at a
+;;;; block's end SPUV-NEXT-ADDRESS and the chip's own read of the block, which
+;;;; calls SPUV-DECODE.
 ;;;;
 ;;;; In the audio state (src/core/audio/audio.lisp) the bank is a DEFAUDBANK of
 ;;;; format SPU-ADPCM (decoded by core's AUD-ADPCM-PREDICT), interpolation

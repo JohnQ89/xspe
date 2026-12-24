@@ -165,14 +165,6 @@
                  (aref ,eg-state-arr ,i) (ash ,r -16))))
        nil)))
 
-(defmacro fm-step-phases (phase-arr pinc-arr count)
-  "advance COUNT 20-bit operator phase accumulators by their increments"
-  (let ((op (gensym "OP")))
-    `(progn
-       (dotimes (,op ,count)
-         (setf (aref ,phase-arr ,op) (logand (+ (aref ,phase-arr ,op) (aref ,pinc-arr ,op)) #xFFFFF)))
-       nil)))
-
 ;; the OPM's and OPN's eight connections of four operators: for each, whose outputs modulate the operators 1, 2 and 3,
 ;; and whose are heard
 (eval-when (:compile-toplevel :load-toplevel :execute)

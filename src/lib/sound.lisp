@@ -47,24 +47,28 @@
 ;;; ---- the frames ---------------------------------------------------------------------------------------
 
 (declaim (type u32 *sound-block* *sound-at*) (type u64 *sound-periods*))
-(defparameter *sound-block* 0 "256 stereo f32 frames in staging memory, big-endian")
+(defparameter *sound-block* 0 "256 stereo f32 frames in staging memory, big-endian; 0 before the first, 1 when there was no room")
 (defparameter *sound-at* 0 "the frames in it")
 (defparameter *sound-periods* 0)
 
 (defun sound-frame (left right)
-  "one 48 kHz frame to the host, each side an f32 of -1 to 1, in blocks of 256"
+  "one 48 kHz frame to the host, each side an f32 of -1 to 1, in blocks of 256; none without a block"
   (declare (type single-float left right))
   (when (= *sound-block* 0)
-    (setq *sound-block* (stage-alloc 2048)))
-  (let ((ea (+ *sound-block* (* 8 *sound-at*))))
-    (declare (type u32 ea))
-    (mem-write 32 ea (f32-bits left))
-    (mem-write 32 (+ ea 4) (f32-bits right)))
-  (setq *sound-at* (+ *sound-at* 1))
-  (when (>= *sound-at* 256)
-    (host-audio-block 0 *sound-block* 2 #x3F800000)
-    (host-audio-period *sound-periods*)
-    (setq *sound-periods* (+ *sound-periods* 1) *sound-at* 0))
+    (setq *sound-block* (stage-alloc 2048))
+    (when (= *sound-block* 0)
+      (setq *sound-block* 1)            ; no address: so it is asked for once, and said once
+      (say 0 "sound: the staging area is full, no sound is heard")))
+  (when (> *sound-block* 1)
+    (let ((ea (+ *sound-block* (* 8 *sound-at*))))
+      (declare (type u32 ea))
+      (mem-write 32 ea (f32-bits left))
+      (mem-write 32 (+ ea 4) (f32-bits right)))
+    (setq *sound-at* (+ *sound-at* 1))
+    (when (>= *sound-at* 256)
+      (host-audio-block 0 *sound-block* 2 #x3F800000)
+      (host-audio-period *sound-periods*)
+      (setq *sound-periods* (+ *sound-periods* 1) *sound-at* 0)))
   nil)
 
 (defun sound-frames-restart ()

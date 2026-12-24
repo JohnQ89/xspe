@@ -529,6 +529,9 @@ endforeach()
 # run-until-frame-end (src/lib/sched.lisp): frame completion, insn/frame limits, and preserving fault/exit stop codes;
 # define-event-slots: what a handler that runs late finds in *NOW*, the cycle it was due or the one reached
 xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sched.lisp)
+# a machine's sound with no room for its block in the staging area (src/lib/sound.lisp): said, and nothing is written
+xspe_eval_test(lib_sound_full ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/soundcatch.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/soundfull.lisp)
 # arch-neutral periodic runtime profiling counters (src/lib/prof.lisp)
 xspe_eval_test(lib_prof ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/prof.lisp)
 # Optimized texfmt, surface (standard-tile + 64B x 8 GOB), and picture paths: bit-exact parity, evaluated and lowered
