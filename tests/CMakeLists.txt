@@ -586,6 +586,14 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 set(core_addrspace_files ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
 xspe_eval_test(core_addrspace ${core_addrspace_files} ${xspe_tests}/core/addrspace.lisp)
 xspe_eval_test(core_addrproof ${core_addrspace_files} ${XSPE_ISEL_CORE} ${xspe_tests}/core/addrproof.lisp)
+# what a kit's build takes from the plan (src/hostisa/hostmap.lisp, cmake/hostmap.cmake), and with the map forced
+foreach(t hostmap:build hostmap_forced:forced)
+    string(REPLACE ":" ";" t "${t}")
+    list(GET t 0 n)
+    list(GET t 1 f)
+    xspe_eval_test(core_${n} ${XSPE_CORE} ${xspe_tests}/core/hostmap-${f}.lisp ${XSPE_CORE_ADDRSPACE}
+        ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/hostmap.lisp)
+endforeach()
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -1886,6 +1894,32 @@ if(XSPE_HAVE_M32)
     endforeach()
     # the window's top: the program stops with the offset
     set_tests_properties(lower_hostmem_past PROPERTIES PASS_REGULAR_EXPRESSION "aborted.: kit: guest memory offset")
+    # the lines that a machine declares, where the plan puts them: the same program on the PS3's mapper areas; and with a page
+    # of the host's in the way, which the start names (hostmem-taken.c)
+    set(hostmem_map ${CMAKE_CURRENT_BINARY_DIR}/hostmap)
+    set(hostmem_space ${xspe_tests}/core/hostmap-build.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
+    file(MAKE_DIRECTORY ${hostmem_map})
+    add_test(NAME lower_hostmem_map COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        "-DINPUT=${XSPE_CORE};${hostmem_space};${PROJECT_SOURCE_DIR}/src/hostisa/hostmap.lisp"
+        -DOUT=${hostmem_map}/hostmap.h -DLINK=${hostmem_map}/hostmap.rsp -P ${PROJECT_SOURCE_DIR}/cmake/hostmap.cmake)
+    set_tests_properties(lower_hostmem_map PROPERTIES FIXTURES_SETUP hostmem_map)
+    set(cc ${CMAKE_C_COMPILER} -m32 -msse2 -mfpmath=sse -DCTIL_MEM_LINED -I${hostmem_map} -fno-pie -no-pie @${hostmem_map}/hostmap.rsp)
+    string(REPLACE ";" "\\;" cc "-DCC=${cc}")
+    foreach(c lines taken)
+        set(more)
+        if(c STREQUAL "taken")
+            set(more ";${xspe_tests}/core/hostmem-taken.c")
+        endif()
+        add_test(NAME lower_hostmem_${c}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_hostmem_${c}.rsp -DPREFIX=${XSPE_PREFIX} ${cc}
+                -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+                "-DINPUT=${XSPE_CORE};${hostmem_space};${xspe_tests}/core/hostmem-lines.lisp;${xspe_tests}/core/hostmem.lisp${more}"
+                -DNAME=hostmem_${c} -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_hostmem_${c}.out ${xspe_golden_args}
+                ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+        set_tests_properties(lower_hostmem_${c} PROPERTIES FIXTURES_REQUIRED hostmem_map)
+    endforeach()
+    set_tests_properties(lower_hostmem_taken PROPERTIES
+        PASS_REGULAR_EXPRESSION "guest memory's areas, 50000000..5FFFFFFF, has no room at the host's 90010000..A000FFFF")
 endif()
 
 # Everything at once (the packages keep the areas apart).

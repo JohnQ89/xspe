@@ -54,7 +54,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
         -DDOS86=${PROJECT_SOURCE_DIR}/tools/dosload/dos86.py -DPYTHON=${XSPE_PYTHON3} -DBOX=${XSPE_86BOX}
         -DROMS=${XSPE_86BOX_ROMS} -DFREEDOS=${XSPE_FREEDOS_ZIP} -DCACHE=${XSPE_DOS_CACHE}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dos ${xspe_golden_args})
-    set(dos_hello_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_hello_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/hello.lisp)
     add_test(NAME dos_hello
@@ -62,7 +62,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
             "-DARGS=alpha;beta-gamma;@1" -DDATA=${dos_data} -DSTATUS=3
             -DEXPECTED=${XSPE_GOLDEN_DIR}/dos_hello.out -P ${xspe_tests}/doscmp.cmake)
     # the real clock read in a tight loop: never back (the loader's PIT clock, no TSC on the i486)
-    set(dos_clock_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_clock_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/clock.lisp)
     add_test(NAME dos_clock
@@ -70,7 +70,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
             -DEXPECTED=${XSPE_GOLDEN_DIR}/dos_clock.out -P ${xspe_tests}/doscmp.cmake)
     # the dos input back end (hid.lisp, tools/ctil/resolute/dos/hiddos.c): keys typed into 86Box's keyboard come
     # back as HID usages through the 8042, the loader's IRQ 1 and X_KBREAD; no gameport on the board
-    set(dos_hid_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_hid_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/hid.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/hid.lisp)
@@ -81,7 +81,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
     # the 8042's own bytes into the guest keyboard's queue; the same keys as dos_hid, read back at port 60h; and the
     # three paths' bench (their times said, not compared)
     set(dos_kbdpath_in ${XSPE_CORE} ${xspe_tests}/dos/kbdbuild.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
-        ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+        ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/hid.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/hidkeys.lisp ${PROJECT_SOURCE_DIR}/src/lib/hidpc.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/hidpath.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
@@ -120,7 +120,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
     # the audio state's ring on a Sound Blaster (tools/ctil/resolute/dos/sbhost.c), 86Box's card muted: the SB16
     # (16-bit stereo), the Pro 2 (8-bit stereo), the 2.0 (8-bit mono); guest memory regions 0 and 6 (the
     # staging area at 60000000h, where the ring is)
-    set(dos_sbout_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_sbout_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/audout.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/sbout.lisp)
@@ -137,7 +137,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
         list(APPEND dos_sbout_tests dos_sbout_${tname})
     endforeach()
     # the real OPL at 388h (oplhost.c): the SB16's YMF262, the 2.0's YM3812
-    set(dos_fmout_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_fmout_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/audout.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/fmout.lisp)
@@ -173,7 +173,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
     # direct display"), 86Box's Bochs VBE card (VBE 2.0, 32 bpp): vbe.lisp's picture stored in place, 86Box's display
     # written once it is shown and compared with it at the places the resolute said (vbeshot.py); one screen, and
     # the DS's two (CTIL_SCREEN_RECTS as src/sys/nds/machine.cmake's) arranged in the one framebuffer
-    set(dos_vbe_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+    set(dos_vbe_in ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
         ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/vbe.lisp)
     set(dos_vbe_check ${XSPE_PYTHON3} ${xspe_tests}/dos/vbeshot.py)
@@ -196,7 +196,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
         list(GET t 2 card)
         string(REPLACE "speaker" "spkr" model ${host})
         set(dos_synout_in ${XSPE_CORE} ${xspe_tests}/lib/aud${model}.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
-            ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+            ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
             ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/audout.lisp
             ${PROJECT_SOURCE_DIR}/src/lib/synchip.lisp ${PROJECT_SOURCE_DIR}/src/lib/synth.lisp
             ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${xspe_tests}/dos/synout.lisp)

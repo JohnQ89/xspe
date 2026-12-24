@@ -36,6 +36,9 @@
 (defconstant mm-area-unit #x10000000)          ; areas are multiples of 256 MiB
 (defconstant mm-search-start #x10000000)
 (defconstant mm-search-end #xC0000000)
+;; what the machine holds is below this, and what this build has no room for is past this (src/sys/ps3/space.lisp)
+(defconstant mm-areas-base (build-line-at ps3 areas))
+(defconstant mm-areas-end (+ mm-areas-base (build-line-size ps3 areas #x70000000)))
 
 ;; the areas: base 0 is a free slot
 (defconstant vm-max 8)
@@ -85,7 +88,7 @@
 
 (defun mm-not-memory-p (addr size)
   "T when [ADDR, ADDR+SIZE) (areas are whole 256 MiB regions) holds a region that is not memory in this build
-   (:mem-regions: the PS3 on DOS has 0 to 7, C and D, docs/design.md)"
+   (:mem-regions: the PS3 on 32-bit Windows has 0 to 6, C and D, docs/design.md)"
   (declare (type (unsigned-byte 64) addr size))
   (let ((hit 0))
     (declare (type (unsigned-byte 1) hit))
@@ -98,9 +101,9 @@
   "T when [ADDR, ADDR+SIZE) meets what the machine holds, an area, or what is not memory in this build"
   (declare (type (unsigned-byte 64) addr size))
   (or (mm-not-memory-p addr size)
-      (mm-overlap-p addr size 0 #x50000000)               ; main, HLE, user memory, RSX context
+      (mm-overlap-p addr size 0 mm-areas-base)            ; main, HLE, user memory, RSX context
       (mm-overlap-p addr size lib:stage-base lib:stage-size)      ; the loader's staging area
-      (mm-overlap-p addr size mm-search-end #x40000000)
+      (mm-overlap-p addr size mm-areas-end (- #x100000000 mm-areas-end))
       (let ((hit 0))
         (declare (type (unsigned-byte 1) hit))
         (dotimes (i mm-area-max)

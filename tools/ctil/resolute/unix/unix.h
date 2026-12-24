@@ -403,7 +403,13 @@ void CTIL_N(host_n64_rdp_record)(uint32_t kind, uint32_t a, uint32_t b);
  * 64-bit host reserves all 4 GiB at start-up, unless its build gives CTIL_MEM_WINDOW (the lv2 resolute, on a
  * console of 256 MiB: the window layout below). A 32-bit host (XSPE_HOST=i386)
  * cannot: its program, libraries and stack share its 4 GiB. Its build chooses
- * one of two layouts (XSPE_HOST_MEM, cmake/i386host.cmake):
+ * one of three layouts (XSPE_HOST_MEM, cmake/i386host.cmake):
+ *   lines    CTIL_MEM_LINED: the lines that the guest's machine declares
+ *            (src/core/addrspace.lisp), each mapped at CTIL_MEM_BASE plus its
+ *            offset, modulo 2^32, where the build's search found that none
+ *            meets the host's own; <build>/gen/hostmap.h has the base and the
+ *            lines. The base is a constant: an access adds nothing for it.
+ *            Outside the lines an access faults or reaches the host's own
  *   window   CTIL_MEM_WINDOW bytes (default 1 GiB) reserved at CTIL_N(mem);
  *            an access past them stops the program (host_mem_outside)
  *   regions  CTIL_MEM_REGIONS, a mask of the 16 regions of 256 MiB: each one
@@ -440,7 +446,17 @@ extern uint8_t *CTIL_N(mem) CTIL_KIT_GLOBAL;
    which pairs with the release store that published the table (C11 7.17.4) */
 extern uint8_t **CTIL_N(fmem_soft) CTIL_KIT_GLOBAL;
 #endif
-#if defined(CTIL_MEM_REGIONS)
+#ifdef CTIL_MEM_LINED
+#include "hostmap.h" /* CTIL_MEM_BASE, CTIL_MEM_LINES, the build's (cmake/hostmap.cmake) */
+#if defined(CTIL_MEM_REGIONS) || defined(CTIL_MEM_WINDOW) || defined(CTIL_MEM_PLACED) || CTIL_SOFT_ALIAS
+#error "CTIL_MEM_LINED is a layout of its own, on a host of 4 KiB pages"
+#endif
+struct CTIL_N(mem_line) {
+	uint32_t at, size;
+	const char *name;
+};
+#endif
+#if defined(CTIL_MEM_REGIONS) || defined(CTIL_MEM_LINED)
 #define CTIL_MEM_TOP 0xFFFFFFFFu
 #elif UINTPTR_MAX > 0xFFFFFFFFu && !defined(CTIL_MEM_WINDOW)
 #define CTIL_MEM_TOP 0xFFFFFFFFu
@@ -479,6 +495,8 @@ static inline uint8_t *CTIL_N(mem_placed)(uint32_t ea)
 	return (uint8_t *)(uintptr_t)(pl->base + (ea & pl->mask));
 }
 #define CTIL_MEM_PTR(ea) CTIL_N(mem_placed)((uint32_t)(ea))
+#elif defined(CTIL_MEM_LINED)
+#define CTIL_MEM_PTR(ea) ((uint8_t *)(uintptr_t)(uint32_t)(CTIL_MEM_BASE + (uint32_t)(ea)))
 #else
 #define CTIL_MEM_PTR(ea) ((uint8_t *)((uintptr_t)CTIL_N(mem) + (uint32_t)(ea)))
 #endif

@@ -51,7 +51,7 @@ set_tests_properties(win32_feature PROPERTIES PASS_REGULAR_EXPRESSION "PASS: fea
 set(win32_dx12 ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12})
 list(TRANSFORM win32_dx12 REPLACE "/model/${XSPE_DX12_MODEL}\\.lisp$" "/model/fl12_0.lisp")
 add_test(NAME win32_lists COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${win32_dx12} ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dobj.lisp
+         ${XSPE_CORE} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${win32_dx12} ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dobj.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3d11.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dres.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3ddev.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3ddesc.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dlist.lisp
@@ -60,7 +60,7 @@ set_tests_properties(win32_lists PROPERTIES PASS_REGULAR_EXPRESSION "PASS: queue
 # - win32_descs, win32_cmds, win32_roots, win32_psos: the bridge's descriptor records (d3d/d3ddesc.lisp), recorded command
 #   lists run at ExecuteCommandLists (d3dcmd.lisp), root signatures and their blobs, heaps, placed resources and query heaps
 #   (d3droot.lisp), and pipeline state records (d3dpso.lisp), on the same reference state and guest memory
-set(win32_d3d_in ${XSPE_CORE} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${win32_dx12}
+set(win32_d3d_in ${XSPE_CORE} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${win32_dx12}
     ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dobj.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3d11.lisp
     ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3dres.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3ddev.lisp
     ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3ddesc.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/d3d/d3droot.lisp
@@ -76,14 +76,14 @@ foreach(t descs:descriptor\ heaps\ and\ views cmds:recorded\ command\ lists root
 endforeach()
 # - win32_thrctx: another thread's CONTEXT read and written (nt/thread.lisp, THREAD-CONTEXT-OTHER) on the x86 CPU
 add_test(NAME win32_thrctx COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp ${CMAKE_CURRENT_LIST_DIR}/thrctx.lisp)
 set_tests_properties(win32_thrctx PROPERTIES PASS_REGULAR_EXPRESSION "PASS: thread contexts" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_stdhand: the standard handles on the kit's console (nt/file.lisp, FILE-STD-HANDLES): a write reaches it
 add_test(NAME win32_stdhand COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
@@ -93,7 +93,7 @@ set_tests_properties(win32_stdhand PROPERTIES PASS_REGULAR_EXPRESSION "console l
                      FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_alert: a thread's alert set by another (nt/sync.lisp, SY-ALERT-THREAD) and a yield (nt/thread.lisp, THREAD-YIELD)
 add_test(NAME win32_alert COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
@@ -102,7 +102,7 @@ add_test(NAME win32_alert COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32
 set_tests_properties(win32_alert PROPERTIES PASS_REGULAR_EXPRESSION "PASS: alerts and yields" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_tlsblk: TLS blocks larger than a thread's block get a region of their own (nt/process.lisp, THREAD-ENV)
 add_test(NAME win32_tlsblk COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
@@ -115,7 +115,7 @@ add_test(NAME win32_tlsblk COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win3
 set_tests_properties(win32_tlsblk PROPERTIES PASS_REGULAR_EXPRESSION "PASS: TLS blocks" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_sysrand: SystemInterruptInformation (23), the bytes of Wine's RtlGenRandom (nt/sysinfo.lisp)
 add_test(NAME win32_sysrand COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
@@ -128,14 +128,14 @@ add_test(NAME win32_sysrand COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win
 set_tests_properties(win32_sysrand PROPERTIES PASS_REGULAR_EXPRESSION "PASS: system random bytes" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_thrstart: a thread's start RSP, StackBase - 28h (nt/thread.lisp, THREAD-START-RSP)
 add_test(NAME win32_thrstart COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${CMAKE_CURRENT_LIST_DIR}/thrstart.lisp)
 set_tests_properties(win32_thrstart PROPERTIES PASS_REGULAR_EXPRESSION "PASS: thread start" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_systz: the time zones (44, 102) and the machines (181) (nt/sysinfo.lisp)
 add_test(NAME win32_systz COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
@@ -147,7 +147,7 @@ add_test(NAME win32_systz COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32
 set_tests_properties(win32_systz PROPERTIES PASS_REGULAR_EXPRESSION "PASS: time zones and machines" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_lastthr: ThreadAmILastThread from the live threads (nt/thread.lisp, THREAD-LAST-P)
 add_test(NAME win32_lastthr COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${CMAKE_CURRENT_LIST_DIR}/lastthr.lisp)
@@ -163,7 +163,7 @@ if(NOT "${PROJECT_SOURCE_DIR}/src/isa/x86/guest.lisp" IN_LIST win32_x86_bus)
     list(APPEND win32_x86_bus ${PROJECT_SOURCE_DIR}/src/isa/x86/guest.lisp)
 endif()
 add_test(NAME win32_vmpage COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
-         ${XSPE_CORE} ${win32_x86_bus} ${win32_decls_in} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${XSPE_CORE} ${win32_x86_bus} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
          ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp

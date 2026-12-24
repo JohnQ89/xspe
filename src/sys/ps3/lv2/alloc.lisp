@@ -19,9 +19,10 @@
 (in-package :sys.ps3.lv2)
 
 (declaim (type arena *user-arena* *sys-arena* *stack-arena* *prx-arena*))
-(defparameter *user-arena* (make-arena :base #x30000000 :shift 16 :count (ash #x0D500000 -16)))
-(defparameter *sys-arena* (make-arena :base #x2E000000 :shift 12 :count 4096))
-(defparameter *stack-arena* (make-arena :base #xD0000000 :shift 12 :count 4096))
+(defparameter *user-arena* (make-arena :base (build-line-at ps3 user) :shift 16 :count (ash (build-line-size ps3 user) -16)))
+(defparameter *sys-arena* (make-arena :base (+ (build-line-at ps3 hle) #x100000) :shift 12
+                                      :count (ash (- (build-line-size ps3 hle) #x100000) -12)))
+(defparameter *stack-arena* (make-arena :base (build-line-at ps3 stacks) :shift 12 :count (ash (build-line-size ps3 stacks) -12)))
 (defparameter *prx-arena* (make-arena :base 0 :shift 16 :count 0))
 
 ;; HLE-internal allocation, zero-filled; 0 when out of room

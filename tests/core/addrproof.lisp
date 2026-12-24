@@ -15,6 +15,14 @@
   (low  #x00000000 #x00010000 :kept)
   (high #x80000000 #x80000000 :kept))
 
+;; a long line that has only one hole, and a short one that a displacement would then push out: the search finds an XOR
+(defspace swap-guest (:bits 32)
+  (long  #x00000000 #x20000000 :fixed)
+  (short #x40000000 #x10000000 :fixed))
+(defspace swap-host (:bits 32 :sum 2 :disp t)
+  (a #x10000000 #x30000000 :kept)
+  (b #x60000000 #xA0000000 :kept))
+
 (in-package :isel)
 
 (defun host-of (map a) (list 'core:wrap 32 (core:map-form map a)))
@@ -57,6 +65,7 @@
 
 (dolist (h '(core::xspe-com core::linux-i386 core::win98)) (prove-plan 'core::ps3 h))
 (prove-plan 'core::mirrors 'core::once)
+(prove-plan 'core::swap-guest 'core::swap-host)
 
 (format t ";; and what is wrong is not proved~%")
 (prove-map "an XOR through the program" '(:xor #x20000000 #x30000000)

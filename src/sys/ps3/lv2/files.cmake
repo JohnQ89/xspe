@@ -4,8 +4,10 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../../core/sched/files.cmake)
 # LV2's calls as a kit that runs on LV2 has them too
 include(${CMAKE_CURRENT_LIST_DIR}/../../../os/lv2/files.cmake)
-# the PS3's start state first (../start.lisp): thread.lisp's PPU-START-VALUE reads it as it expands
+# the PS3's start state first (../start.lisp): thread.lisp's PPU-START-VALUE reads it as it expands; and its address
+# space (../space.lisp), whose places the arenas and the kernel's areas take
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/../space.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../start.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nid.lisp

@@ -795,6 +795,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     target_compile_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_C_FLAGS})
     target_link_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_LINK_FLAGS})
+    if(XSPE_HOST STREQUAL "i386")
+        xspe_host_map(${XSPE_PREFIX})
+    endif()
     # the generated C: functions and variables it does not use are normal
     set(_kit_c_opts -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable)
     if(kit_thinlto)

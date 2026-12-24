@@ -2610,7 +2610,7 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 				piece[count].dst = CTIL_N(mem_at)(at);
 			} else
 #endif
-				piece[count].dst = CTIL_N(mem) + at;
+				piece[count].dst = CTIL_MEM_PTR(at);
 			piece[count].off = off + done + want;
 			piece[count].len = step;
 			want += step;
@@ -3632,7 +3632,7 @@ int64_t CTIL_N(host_fs_read)(uint32_t h, uint32_t ea, uint64_t n)
 			dst = CTIL_N(mem_at)(at);
 		} else
 #endif
-			dst = CTIL_N(mem) + at;
+			dst = CTIL_MEM_PTR(at);
 		k = read(fd, dst, step);
 		if (k < 0)
 			return FS_EIO;
@@ -3664,7 +3664,7 @@ int64_t CTIL_N(host_fs_write)(uint32_t h, uint32_t ea, uint64_t n)
 			src = CTIL_N(mem_at)(at);
 		} else
 #endif
-			src = CTIL_N(mem) + at;
+			src = CTIL_MEM_PTR(at);
 		k = write(fd, src, step);
 		if (k <= 0)
 			return FS_EIO;
@@ -5153,12 +5153,46 @@ static int state_pages_held(uint8_t *p, uint64_t size, uint64_t space, unsigned 
 /* the pages of the flat memory's shared ranges are held: defined with them, below */
 static void fmem_shared_held(unsigned char *held, size_t host_page);
 
-/* each host page of guest memory that may hold data (state_pages_held), a region not mapped
-   (XSPE_HOST_MEM=regions) none */
+#ifdef CTIL_MEM_LINED
+static const struct CTIL_N(mem_line) mem_lines[] = { CTIL_MEM_LINES };
+#define MEM_NLINES (sizeof mem_lines / sizeof mem_lines[0])
+#endif
+
+/* whether the SIZE bytes at offset EA are memory in this layout, all of them: a region of the mask, a declared line
+   (or lines with nothing between them, which come in the order of their addresses) */
+static int mem_has(uint32_t ea, uint64_t size)
+{
+#if defined(CTIL_MEM_LINED)
+	uint64_t at = ea, end = at + size;
+	size_t i;
+	for (i = 0; i < MEM_NLINES && at < end; i++)
+		if (at >= mem_lines[i].at && at - mem_lines[i].at < mem_lines[i].size)
+			at = (uint64_t)mem_lines[i].at + mem_lines[i].size;
+	return at >= end;
+#elif defined(CTIL_MEM_REGIONS)
+	uint32_t r;
+	for (r = ea >> 28; r <= (uint32_t)((ea + size - 1) >> 28); r++)
+		if (r > 15 || !(CTIL_MEM_REGIONS & (1u << r)))
+			return 0;
+	return 1;
+#else
+	return (uint64_t)ea + size <= CTIL_MEM_SIZE;
+#endif
+}
+
+/* each host page of guest memory that may hold data (state_pages_held), a region or an address not mapped
+   (XSPE_HOST_MEM=regions, =lines) none */
 static int mem_held(unsigned char *held)
 {
 	size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-#ifdef CTIL_MEM_REGIONS
+#if defined(CTIL_MEM_LINED)
+	size_t i;
+	memset(held, 0, (size_t)(CTIL_MEM_SIZE / host_page));
+	for (i = 0; i < MEM_NLINES; i++)
+		if (state_pages_held(CTIL_MEM_PTR(mem_lines[i].at), mem_lines[i].size, CTIL_MEM_SIZE,
+				     held + mem_lines[i].at / host_page) != 0)
+			return -1;
+#elif defined(CTIL_MEM_REGIONS)
 	size_t per = ((size_t)1 << 28) / host_page;
 	unsigned r;
 	for (r = 0; r < 16; r++) {
@@ -5182,7 +5216,7 @@ static void fmem_forget(void);
 static uint64_t wmem_size;
 #endif
 
-/* (re)map guest memory, zero: the window or 4 GiB at CTIL_N(mem), or each region; FIXED: over the
+/* (re)map guest memory, zero: the window or 4 GiB at CTIL_N(mem), or each region or line; FIXED: over the
    mapping there is (a state load) -> 0, or -1 */
 static int mem_map(int fixed)
 {
@@ -5202,6 +5236,31 @@ static int mem_map(int fixed)
 		return -1;
 	CTIL_N(wmem) = m;
 	CTIL_N(mem) = m;
+	return 0;
+#elif defined(CTIL_MEM_LINED)
+	extern char _end[];
+	uint32_t image = (uint32_t)(uintptr_t)_end - CTIL_HOST_IMAGE;
+	size_t i;
+	/* the plan has room for an image of CTIL_HOST_IMAGE_MAX bytes: src/hostisa/space.lisp, the host's line IMAGE */
+	if (image > CTIL_HOST_IMAGE_MAX) {
+		fprintf(stderr, CTIL_NAME ": this kit's image is %u bytes, and the plan of " CTIL_MEM_SPACE
+			" has room for %u at %08x\n", image, CTIL_HOST_IMAGE_MAX, CTIL_HOST_IMAGE);
+		return -1;
+	}
+	for (i = 0; i < MEM_NLINES; i++) {
+		const struct CTIL_N(mem_line) *l = &mem_lines[i];
+		void *at = CTIL_MEM_PTR(l->at), *m;
+		m = mmap(at, l->size, PROT_READ | PROT_WRITE,
+			 MAP_PRIVATE | MAP_ANON | MAP_FIXED | (fixed ? 0 : MAP_EXCL_IF_ANY), -1, 0);
+		if (m != at) {
+			uint32_t h = (uint32_t)(uintptr_t)at;
+			fprintf(stderr, CTIL_NAME ": " CTIL_MEM_SPACE ": guest memory's %s, %08x..%08x, has no room at the "
+				"host's %08x..%08x: %s\n", l->name, l->at, l->at + l->size - 1, h, h + l->size - 1,
+				m == MAP_FAILED ? strerror(errno) : "the system gave another place");
+			return -1;
+		}
+	}
+	CTIL_N(mem) = CTIL_MEM_PTR(0);
 	return 0;
 #elif defined(CTIL_MEM_REGIONS)
 	unsigned r;
@@ -5330,7 +5389,7 @@ int32_t CTIL_N(host_state_save)(void)
 				else
 #endif
 				if (host_res)
-					w = (const uint64_t *)(const void *)(CTIL_N(mem) + (size_t)page * STATE_PAGE);
+					w = (const uint64_t *)(const void *)CTIL_MEM_PTR(page * STATE_PAGE);
 				if (!w)
 					continue;
 				for (k = 0; k < STATE_PAGE / 8 && !w[k]; k++)
@@ -5510,8 +5569,13 @@ int32_t CTIL_N(host_state_load)(void)
 			CTIL_TRAP_HOST("the state file ends early", "CTIL_N(host_state_load)");
 		if (page == 0xFFFFFFFFu)
 			break;
-		if (page >= CTIL_MEM_SIZE / STATE_PAGE ||
-		    state_get(f, CTIL_N(mem) + (size_t)page * STATE_PAGE, STATE_PAGE))
+		if (page < CTIL_MEM_SIZE / STATE_PAGE && !mem_has(page * STATE_PAGE, STATE_PAGE)) {
+			fprintf(stderr, "state: it holds guest memory at %08x, which is not memory in this kit\n",
+				page * STATE_PAGE);
+			CTIL_TRAP_HOST("the state is of a kit with another layout of guest memory (XSPE_HOST_MEM)",
+				       "CTIL_N(host_state_load)");
+		}
+		if (page >= CTIL_MEM_SIZE / STATE_PAGE || state_get(f, CTIL_MEM_PTR(page * STATE_PAGE), STATE_PAGE))
 			CTIL_TRAP_HOST("the state file ends early", "CTIL_N(host_state_load)");
 	}
 	state_wide_load(f, path);
@@ -6922,6 +6986,12 @@ struct alias_range {
 	int fd;
 };
 
+/* byte OFF of the space at BASE: a sum of addresses, which may wrap (unix.h, CTIL_MEM_PTR) */
+static uint8_t *alias_at(uint8_t *base, uint64_t off)
+{
+	return (uint8_t *)((uintptr_t)base + (uintptr_t)off);
+}
+
 /* the memory behind the SIZE bytes at FROM of the space at BASE: the part of a shared range that holds them (its
    offset in *OFF), else a new range of them, which takes the place of a smaller one at FROM. TABLE has MAX entries,
    *N of them used. -> its fd */
@@ -6955,7 +7025,7 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 	if (view == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an alias failed", who);
 	for (k = 0; k < size; k += 4096) {
-		const uint8_t *p = base + from + k;
+		const uint8_t *p = alias_at(base, from + k);
 		unsigned j;
 		for (j = 0; j < 4096 && p[j] == 0; j++)
 			;
@@ -6963,7 +7033,7 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 			memcpy(view + k, p, 4096);
 	}
 	munmap(view, size);
-	if (mmap(base + from, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
+	if (mmap(alias_at(base, from), size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an alias failed", who);
 	if (i < *n)
 		close(table[i].fd); /* a smaller memory at from before: its bytes are in the new one */
@@ -6979,7 +7049,7 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 /* the SIZE bytes at TO of the space at BASE show the memory FD from OFF */
 static void alias_map(uint8_t *base, uint64_t to, uint64_t size, int fd, uint64_t off, const char *who)
 {
-	if (mmap(base + to, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, (off_t)off) == MAP_FAILED)
+	if (mmap(alias_at(base, to), size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, (off_t)off) == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an alias failed", who);
 }
 
@@ -7335,16 +7405,15 @@ static void fmem_shared_held(unsigned char *held, size_t host_page)
 #if defined(CTIL_FILE_MMAP)
 static int filerd_cow_ok(const void *dst, uint64_t len)
 {
-	uintptr_t p = (uintptr_t)dst, base;
+	uintptr_t off = (uintptr_t)dst - (uintptr_t)CTIL_N(mem);
 	if (!CTIL_N(mem) || fmem_nshared != 0)
 		return 0;
 #if CTIL_SOFT_ALIAS
 	if (__atomic_load_n(&CTIL_N(fmem_soft), __ATOMIC_ACQUIRE) != NULL)
 		return 0;
 #endif
-	base = (uintptr_t)CTIL_N(mem);
-	return p >= base && (uint64_t)(p - base) <= (uint64_t)CTIL_MEM_SIZE &&
-	       len <= (uint64_t)CTIL_MEM_SIZE - (uint64_t)(p - base);
+	/* a pointer below the base is an offset past the top, or, where the base wraps, one that mem_has knows */
+	return off <= CTIL_MEM_TOP && len <= CTIL_MEM_SIZE && mem_has((uint32_t)off, len);
 }
 #endif
 
@@ -7360,14 +7429,8 @@ static void fmem_check(uint32_t ea, uint32_t size, const char *who)
 	if ((ea | size) & (host_page - 1))
 		CTIL_TRAP_HOST("an alias of guest memory is not on the host's pages, which are larger than 4 KiB", who);
 #endif
-#ifdef CTIL_MEM_REGIONS
-	{
-		uint32_t r;
-		for (r = ea >> 28; r <= (uint32_t)(((uint64_t)ea + size - 1) >> 28); r++)
-			if (!(CTIL_MEM_REGIONS & (1u << r)))
-				CTIL_TRAP_HOST("an alias of guest memory is in a region that is not mapped (XSPE_HOST_MEM)", who);
-	}
-#endif
+	if (!mem_has(ea, size))
+		CTIL_TRAP_HOST("an alias of guest memory is in a region that is not mapped (XSPE_HOST_MEM)", who);
 }
 
 void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
@@ -7476,7 +7539,7 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 	}
 #endif
 	/* the flags of guest memory's own mapping (mem_map) */
-	if (mmap(CTIL_N(mem) + to, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) ==
+	if (mmap(CTIL_MEM_PTR(to), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) ==
 	    MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an unalias failed", "CTIL_N(host_fmem_unalias)");
 }
@@ -7519,9 +7582,9 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 	code_chain_t chain = code_chain;
 	uint32_t resets = CTIL_N(host_code_resets)();
 	int handled = 0;
-	if (CTIL_N(mem) && fault >= (uintptr_t)CTIL_N(mem)) {
-		uintptr_t off = fault - (uintptr_t)CTIL_N(mem);
-		if (off <= (uintptr_t)CTIL_MEM_TOP && CTIL_N(mem_fault))
+	if (CTIL_N(mem)) {
+		uintptr_t off = fault - (uintptr_t)CTIL_N(mem);   /* below the base: past the top, or no memory of it */
+		if (off <= (uintptr_t)CTIL_MEM_TOP && mem_has((uint32_t)off, 1) && CTIL_N(mem_fault))
 			handled = CTIL_N(mem_fault)((uint32_t)off) != 0;
 	}
 	if (!handled && CTIL_N(wmem) && fault >= (uintptr_t)CTIL_N(wmem)) {
@@ -7571,11 +7634,12 @@ int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
 	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
 	if (size == 0)
 		return 0;
-	if (!CTIL_N(mem) || !CTIL_N(mem_fault) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
+	if (!CTIL_N(mem) || !CTIL_N(mem_fault) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP ||
+	    !mem_has(ea, size))
 		return -1;
 	if (on && !guard_on && guard_install() != 0)
 		return -1;
-	return mprotect(CTIL_N(mem) + ea, size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
+	return mprotect(CTIL_MEM_PTR(ea), size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
 }
 
 int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)

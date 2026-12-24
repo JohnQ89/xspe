@@ -40,14 +40,11 @@ set(XSPE_THREADS_HOST ON)
 # (after its uses of the recompiler, recglue.lisp, or norec.lisp in their place in a build whose guests run
 # in their interpreters only: src/sys/ps3/files.cmake puts it in front)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
-# on a 32-bit CPU host (XSPE_HOST=i386; docs/design.md, "The PS3 on a 32-bit host"): its effective addresses are
-# 32 bits, so the map is flat, and its memory is the 256 MiB regions it uses, each at its own place: 0 to 7
-# (the program and PRXs, the HLE, user memory, the RSX's context, the first mmapper area, the staging area) and
-# C, D (RSX local memory, the stacks): mask 0x30FF
-set(XSPE_MACHINE_I386_MAP flat)
-set(XSPE_MACHINE_I386_MEM regions)
-set(XSPE_MACHINE_I386_REGIONS 0x30FF)
-# on 32-bit Windows (XSPE_PLATFORM=win32; docs/design.md, "The PS3 on 32-bit Windows") a process has 1 to 6 and
+# its address space (src/core/addrspace.lisp): where the kernel's areas and the staging area are, and on a 32-bit CPU host
+# (XSPE_HOST=i386; docs/design.md, "The PS3 on a 32-bit host") the way from its addresses to the host's
+set(XSPE_MACHINE_SPACE ${CMAKE_CURRENT_LIST_DIR}/space.lisp)
+# BY HAND (#4415): the places on 32-bit Windows, for the interpreters. Wanted: the plan on the row WIN98 of
+# src/hostisa/space.lisp, whose map the recompiler's tiles would have to take. On 32-bit Windows (XSPE_PLATFORM=win32; docs/design.md, "The PS3 on 32-bit Windows") a process has 1 to 6 and
 # 9, A (the shared arena of Windows 9x) whole, and 70000000h-77FFFFFFh of 7 (msvcrt.dll is at 78000000h): the
 # staging area keeps to 6 (src/lib/util.lisp), so mask 0x307F, and 0 (below 00400000h is not the process's) goes
 # to 9, C (256 MiB of RSX local memory) to A, D (the stacks, 16 MiB, src/sys/ps3/lv2/alloc.lisp) to 7's first
@@ -101,4 +98,7 @@ if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_GPUS vk sw)
     set(XSPE_MACHINE_AUTO_GPUS sw)
     set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/hw/main.lisp)
+    # its memory is the real map of hw/, from address 0, not the lines of a program under LV2: BY HAND (#4415), 256 MiB
+    # regions at their own addresses. Wanted: that map as a space
+    set(XSPE_MACHINE_I386_REGIONS 0x30FF)
 endif()

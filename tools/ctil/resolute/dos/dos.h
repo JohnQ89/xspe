@@ -88,7 +88,9 @@ void CTIL_N(host_scr_close)(void);
 
 /* where the loader's regions put what the resolute owns (dos.c) */
 #define DOS_MEM_BASE 0x40000000u  /* guest memory: CTIL_MEM_WINDOW bytes */
-/* or (CTIL_MEM_REGIONS, a mask of 256 MiB regions of offsets) each region at its own address, as the unix
+/* or (CTIL_MEM_LINED, <build>/gen/hostmap.h) each line that the guest's machine declares, where the build's plan
+ * puts it (src/core/addrspace.lisp; the addresses here are the host row XSPE-COM of src/hostisa/space.lisp);
+ * or (CTIL_MEM_REGIONS, a mask of 256 MiB regions of offsets) each region at its own address, as the unix
  * resolute's: CTIL_N(mem) is 0, an offset is its host address, region r at r << 28. A region whose place is
  * the loader's or the resolute's is refused: 8 (the alias of the low 4 MiB and the program), 9 and 10 (the
  * console's log, the stack), 11 (the code cache), 15 (X_MAPPHYS and the page tables). The wide space has no

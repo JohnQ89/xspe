@@ -5,7 +5,7 @@ if(NOT XSPE_PLATFORM STREQUAL "unix" OR WIN32)
     return()
 endif()
 set(acpi_gen ${CMAKE_CURRENT_BINARY_DIR})
-set(acpi_tool_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+set(acpi_tool_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_ACPI} ${CMAKE_CURRENT_SOURCE_DIR}/args.lisp)
 foreach(t acpidis acpiasm acpichk)

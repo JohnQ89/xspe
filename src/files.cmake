@@ -242,7 +242,8 @@ set(XSPE_CORE ${XSPE_LISP})
 # plan search reads it
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 # what lies where in an address space, and the searched way from a guest's to its host's: the form (core/addrspace.lisp)
-# and the hosts' rows; a guest's is its machine's (src/sys/<machine>/space.lisp). src/lib/files.cmake loads them
+# and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). src/lib/files.cmake
+# loads them all, before the staging area's place (src/lib/util.lisp)
 set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CURRENT_LIST_DIR}/hostisa/space.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)

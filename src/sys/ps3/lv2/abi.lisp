@@ -319,8 +319,8 @@
 ;;;; thunks and OPDs of the known functions; hle-bind-unknown writes its own.
 
 (declaim (type (unsigned-byte 32) *hle-thunk-base* *hle-opd-base*))
-(defparameter *hle-thunk-base* #x2DF00000)
-(defparameter *hle-opd-base* #x2DF80000)
+(defparameter *hle-thunk-base* (build-line-at ps3 hle))
+(defparameter *hle-opd-base* (+ (build-line-at ps3 hle) #x80000))
 
 (defun hle-trap-word (index)
   (declare (type (unsigned-byte 26) index))

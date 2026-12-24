@@ -73,17 +73,20 @@
 (defconstant cell_gcm_display_frequency_scanout 2)
 (defconstant cell_gcm_display_frequency_disable 3)
 
-(defconstant rsx-local-base #xC0000000)
-(defconstant rsx-local-size #x0F900000)
+(defconstant rsx-local-base (build-line-at ps3 rsx-local))
+(defconstant rsx-local-size (build-line-size ps3 rsx-local))
 (defconstant gcm-segment #x8000)          ; the default command buffer's segments: 32 KiB
 (defconstant cell_gcm_system_mode_iomap_512mb 1)
 (defconstant gcm-label-area #x9400)       ; 256 labels, then 2048 reports at +#x1400
 (defconstant gcm-report-main #x0E000000)  ; IO offset of the main-memory reports
-(defconstant lv2-rsx-control #x40100040)  ; put, get, ref in LV2's DMA control area
-(defconstant lv2-rsx-driver-info #x40200000)
+;; LV2's RSX context
+(defconstant rsx-lv2-dev-addr (build-line-at ps3 rsx-context))
+(defconstant rsx-lv2-dma-control (+ rsx-lv2-dev-addr #x100000))
+(defconstant lv2-rsx-control (+ rsx-lv2-dma-control #x40))      ; put, get, ref
+(defconstant lv2-rsx-driver-info (+ rsx-lv2-dev-addr #x200000))
 (defconstant lv2-rsx-driver-info-size #x4000)
-(defconstant lv2-rsx-reports #x40300000)  ; the label area
-(defconstant lv2-rsx-elements #x40400000) ; the immediate indices of a batch (src/isa/rsx/nv4097.lisp)
+(defconstant lv2-rsx-reports (+ rsx-lv2-dev-addr #x300000))     ; the label area
+(defconstant lv2-rsx-elements (+ rsx-lv2-dev-addr #x400000))    ; the immediate indices of a batch (src/isa/rsx/nv4097.lisp)
 
 (define-guest-struct cell-gcm-config
   (local-address u32) (io-address u32) (local-size u32) (io-size u32)
@@ -122,8 +125,6 @@
 
 (defconstant rsx-lv2-ctx-id #x55555555)
 (defconstant rsx-lv2-mem-handle #x5A5A5A5B)
-(defconstant rsx-lv2-dev-addr #x40000000)
-(defconstant rsx-lv2-dma-control #x40100000)
 (defconstant rsx-event-vblank 2)
 (defconstant rsx-event-flip-base 8)
 (defconstant rsx-event-queue-base 32)

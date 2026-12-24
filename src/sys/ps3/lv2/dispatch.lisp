@@ -307,7 +307,7 @@
         *process-authid* 0
         *process-ctrl-flags* 0
         *gcm-system-mode* 0)
-  (setf (arena-count *user-arena*) (ash #x0D500000 -16))
+  (setf (arena-count *user-arena*) (ash (build-line-size ps3 user) -16))
   (arena-reset *user-arena*)
   (dotimes (i 4096) (setf (aref *user-page-1m* i) 0))
   (arena-reset *sys-arena*)

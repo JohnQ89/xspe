@@ -10,7 +10,8 @@
  *   - the guest file system's directories moved to another directory, a file's time set to the
  *     guest's (its times are the DOS clock's)
  * Memory: guest memory is a region of zeros at DOS_MEM_BASE (CTIL_MEM_WINDOW bytes, paged in
- * when touched), or with CTIL_MEM_REGIONS one such region for each 256 MiB of offsets the mask
+ * when touched), or with CTIL_MEM_LINED one such region for each line of offsets that the machine declares
+ * (unix.h), or with CTIL_MEM_REGIONS one for each 256 MiB of offsets the mask
  * holds, at the offset itself (dos.h); the wide space at DOS_WMEM_BASE (not beside
  * the regions); the code cache at DOS_CODE_BASE. A host
  * file read into guest memory on whole pages is mapped (X_MAPFILE: its pages read from the
@@ -2286,7 +2287,7 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 		return;
 	if (bits > 29 || (1u << bits) + 4096u > DOS_WMEM_MAX)
 		dos_fatal("a wide guest space past 768 MiB (0xC0000000 to 0xEFFFFFFF, dos.h)", "CTIL_N(host_wmem_reserve)");
-#ifdef CTIL_MEM_REGIONS
+#if defined(CTIL_MEM_REGIONS) || defined(CTIL_MEM_LINED)
 	dos_fatal("a wide guest space beside guest memory's regions (dos.h)", "CTIL_N(host_wmem_reserve)");
 #endif
 	dos_sys(DOS_X_REGION, DOS_WMEM_BASE, (1u << bits) + 4096u, 0, 0);
@@ -2370,11 +2371,25 @@ uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n)
  * the frames of the pages at FROM at TO as well (X_ALIAS), and give TO pages of its own again (X_UNALIAS). A frame
  * is one memory already, so a share needs nothing more than the checks, and there is no table of shared ranges
  * (CTIL_FMEM_ALIASES is no limit here). A zeroed range (host_mem_zero, X_DISCARD) reads zeros at both views */
+#ifdef CTIL_MEM_LINED
+static const struct CTIL_N(mem_line) mem_lines[] = { CTIL_MEM_LINES };   /* in the order of their offsets */
+#define MEM_NLINES (sizeof mem_lines / sizeof mem_lines[0])
+#endif
 static void fmem_check(uint32_t ea, uint32_t size, const char *who)
 {
 	if ((ea | size) & 4095u || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
 		CTIL_TRAP_HOST("an alias of guest memory is not whole pages of it", who);
-#ifdef CTIL_MEM_REGIONS
+#if defined(CTIL_MEM_LINED)
+	{
+		uint64_t at = ea, end = at + size;
+		uint32_t i;
+		for (i = 0; i < MEM_NLINES && at < end; i++)
+			if (at >= mem_lines[i].at && at - mem_lines[i].at < mem_lines[i].size)
+				at = (uint64_t)mem_lines[i].at + mem_lines[i].size;
+		if (at < end)
+			CTIL_TRAP_HOST("an alias of guest memory is in a region that is not mapped (XSPE_HOST_MEM)", who);
+	}
+#elif defined(CTIL_MEM_REGIONS)
 	{
 		uint32_t r;
 		for (r = ea >> 28; r <= (uint32_t)(((uint64_t)ea + size - 1) >> 28); r++)
@@ -2533,10 +2548,16 @@ void CTIL_N(main)(void);
 extern void (*__init_array_start[])(void);
 extern void (*__init_array_end[])(void);
 
-/* guest memory (dos.h): the window, or the mask's regions, zero pages when first touched */
+/* guest memory (dos.h): the window, the declared lines, or the mask's regions, zero pages when first touched */
 static void mem_reserve(void)
 {
-#ifdef CTIL_MEM_REGIONS
+#if defined(CTIL_MEM_LINED)
+	/* the places are the plan's: none meets the loader's or the resolute's (src/hostisa/space.lisp, XSPE-COM) */
+	uint32_t i;
+	for (i = 0; i < MEM_NLINES; i++)
+		dos_sys(DOS_X_REGION, (uint32_t)(uintptr_t)CTIL_MEM_PTR(mem_lines[i].at), mem_lines[i].size, 0, 0);
+	CTIL_N(mem) = CTIL_MEM_PTR(0);
+#elif defined(CTIL_MEM_REGIONS)
 	uint32_t r;
 	if ((CTIL_MEM_REGIONS) & ~DOS_REGIONS_ALLOWED)
 		dos_fatal("a region of guest memory where the loader or the resolute is (8 to 11, 15)", "mem_reserve");

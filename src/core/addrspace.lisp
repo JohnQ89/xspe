@@ -39,7 +39,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(defspace find-space space-line-at space-line-size space-plan space-plan-or-why plan-map plan-places plan-at
-            plan-size plan-host-at plan-price plan-fault map-value map-form))
+            plan-size plan-host-at plan-price plan-fault map-value map-form build-plan build-line-at build-line-size))
 
   (defstruct (space-line (:conc-name sl-)) name at size who (align 1) least is)
   (defstruct (space (:conc-name space-)) name (bits 32) (page 4096) (sum 1) disp twice lines)
@@ -430,4 +430,25 @@
                 (when (and (spans-meet-p h (+ h size) m-h (+ m-h m-size))
                            (not (and (= h m-h) at m-at (same-name-p (or (sl-is l) (sl-name l)) (or (sl-is m) (sl-name m))))))
                   (return-from plan-fault (format nil "~(~A and ~A~) meet" (name p) (name q))))))))
-        nil))))
+        nil)))
+
+;;; ---- the build's own plan ------------------------------------------------------------------------
+
+  (defun build-plan ()
+    "the plan of the build's machine on its host, or nil: a build with no model (a test), a machine that declares no space,
+     or a host whose places are still given by hand (:host-space nil, cmake/switch.cmake). :host-space names an IA-32
+     host's row; without it the host's addresses are wider than the guest's. :space-map forces the map, for a test"
+    (let* ((b (find-model 'build nil)) (machine (and b (getf b :machine))) (host (getf b :host-space :wide)))
+      (when (and machine host (= (getf b :mem-size #x100000000) #x100000000) (space-declared-p machine))
+        (space-plan machine host :map (getf b :space-map)))))
+
+  (defun build-plan-of (space)
+    "the build's plan when it is the guest SPACE's, else nil"
+    (let ((plan (build-plan))) (and plan (same-name-p (space-name (plan-guest plan)) space) plan))))
+
+(defmacro build-line-at (space line)
+  "the guest's address of LINE of SPACE: the plan's in a build of that machine, else the declared one"
+  (let ((plan (build-plan-of space))) (if plan (plan-at plan line) (space-line-at space line))))
+(defmacro build-line-size (space line &optional other)
+  "LINE's bytes, as BUILD-LINE-AT; without a plan OTHER, when it is given"
+  (let ((plan (build-plan-of space))) (if plan (plan-size plan line) (or other (space-line-size space line)))))
