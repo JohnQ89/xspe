@@ -3754,10 +3754,12 @@ static cv lw_setq(fctx *c, L form)
 				uint32_t e = store_entry(c, lv->key, sym);
 				if (e && !ts_assigned[e]) {
 					ts_assigned[e] = 1;
-					if (lv->has_const)
+					if (lv->has_const || (lv->t && lv->t->isconst))
 						c->changed = 1;
 				}
 				lv->has_const = 0;
+				if (lv->t && lv->t->isconst)
+					lv->t = lv->t->k == LT_INT ? lt_int(lv->t->sgn, lv->t->bits) : lt_k(LT_KW);
 			}
 			if (!lv->declared && lv->key != ABSENT) {
 				lt *j = lt_clamp(lt_join(lv->t, lt_clamp(v.t)));
@@ -10767,11 +10769,24 @@ static void lower_spec(spec *s)
 		s->redo = 0;
 		s->provisional = 0;
 		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
-			var *v = bind_local(&c, CAR(p), s->plt[i], 1, ABSENT);
+			lt *pt = s->plt[i];
+			int assigned = 0;
+			if ((pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
+				uint32_t e = store_entry(&c, s->fn, CAR(p));
+				if (!e) {
+					store_seed(&c, s->fn, CAR(p), pt);
+					e = store_entry(&c, s->fn, CAR(p));
+				}
+				if (e && ts_assigned[e]) {
+					assigned = 1;
+					pt = pt->k == LT_INT ? lt_int(pt->sgn, pt->bits) : lt_k(LT_KW);
+				}
+			}
+			var *v = bind_local(&c, CAR(p), pt, 1, s->fn);
 			v->c = param_name(CAR(p), i);
-			if ((s->plt[i]->k == LT_INT || s->plt[i]->k == LT_KW) && s->plt[i]->isconst) {
+			if (!assigned && (pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
 				v->has_const = 1;
-				v->cval = s->plt[i]->cval;
+				v->cval = pt->cval;
 			}
 		}
 		body = parse_body(FN_BODY(s->fn), NULL, NULL);

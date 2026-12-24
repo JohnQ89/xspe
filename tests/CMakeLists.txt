@@ -1517,6 +1517,7 @@ xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate
 xspe_lower_test(regplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/regplace.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)
 xspe_lower_test(keyword ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/keyword.lisp)
+xspe_lower_test(paramconst ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/paramconst.lisp)
 # FLET and LABELS lifted to functions of their own (lower_flet)
 xspe_lower_test(flet ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/flet.lisp)
 # multiple values: VALUES, MULTIPLE-VALUE-BIND, NTH-VALUE, FLOOR's two (lower_mvalues)
