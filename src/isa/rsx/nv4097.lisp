@@ -1009,7 +1009,7 @@
   "once everything before is written: the value, bytes 0 and 2 swapped, at the semaphore"
   (let ((addr (rsx-semaphore-4097 rsx))
         (swapped (logior (logand value #xFF00FF00) (ash (ldb (byte 8 0) value) 16) (ldb (byte 8 16) value))))
-    (setf (rsx-sync-addr rsx) 0)
+    (setf (rsx-sync-addr rsx) 0 (rsx-sync-rows rsx) 0)
     (rsx-event rsx +rsx-event-sync+)
     (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
       (rsx-tell addr swapped)

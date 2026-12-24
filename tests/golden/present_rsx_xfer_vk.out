@@ -6,6 +6,10 @@ ok    nv0039 frame 3 buf 1 target invalidated before flip: 0
 ok    nv0039 4 transfers invalidated 4 marked targets: 4
 ok    nv3089 target invalidated before flip: 0
 ok    nv308a target invalidated before flip: 0
-ok    total invalidated targets: 6
+ok    side-by-side A target invalidated: 0
+ok    side-by-side B target kept live: T
+ok    pitch-gap transfer keeps B target live: T
+ok    pre-surface overlapping transfer invalidates B: 0
+ok    total invalidated targets: 8
 0 wrong
 [exit 0]

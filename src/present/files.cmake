@@ -57,6 +57,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texdeck.lisp
     ${XSPE_TEXDEC_SPV_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/texup.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkgfx.lisp)
 set(XSPE_PRESENT_VD
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
@@ -95,6 +96,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp)
 set(XSPE_PRESENT_DX12_GRV ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)
 # on an Intel GPU (XSPE_GPU=i915): the GPU's fills of guest memory through the freebsd-drm host (i9frame.lisp),
@@ -108,6 +110,7 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
 # Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
@@ -125,6 +128,7 @@ set(XSPE_PRESENT_AM
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # on an Adreno (XSPE_GPU=adreno): the software rasterizer's vertices and triangles, drawn by the Adreno where it takes
 # them (a8raster.lisp), shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), the pictures shown
@@ -137,6 +141,7 @@ set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8raster.lisp)
 # on the CPU (XSPE_GPU=sw): the software rasterizer over the abstract state (swraster.lisp), shared 4 KiB page/range
@@ -149,6 +154,7 @@ set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # a machine's programs as the CPU's vector code on the software rasterizer's lanes (swlanes.lisp): its pair appends it
 # after its programs' grv translator, where the build has the CPU back end (XSPE_GRVX64), and defines its hooks
@@ -179,6 +185,7 @@ set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
@@ -197,6 +204,7 @@ set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)

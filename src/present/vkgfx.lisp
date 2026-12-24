@@ -1289,26 +1289,23 @@
           (t (setf (aref (vgx-mark-address ctx) i) 0 (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
              0))))
 
-(defun present-vkgfx-invalidate-range (ctx address length)
-  "guest memory [ADDRESS, ADDRESS + LENGTH) was overwritten by a transfer: drop any marked target overlapping it"
-  (declare (type vkgfx ctx) (type u64 address) (type u32 length))
-  (when (or (= address 0) (= length 0) (= (vgx-marks ctx) 0))
-    (return-from present-vkgfx-invalidate-range 0))
-  (let ((end (+ address length)) (dropped 0))
-    (declare (type u64 end) (type u32 dropped))
+(defun present-vkgfx-invalidate-rect (ctx address stride row-bytes rows)
+  "guest memory 2D rect (ADDRESS, STRIDE, ROW-BYTES, ROWS) was overwritten: drop any marked target whose rows meet it"
+  (declare (type vkgfx ctx) (type u64 address) (type u32 stride row-bytes rows))
+  (when (or (= address 0) (= row-bytes 0) (= rows 0) (= (vgx-marks ctx) 0))
+    (return-from present-vkgfx-invalidate-rect 0))
+  (let ((dropped 0))
+    (declare (type u32 dropped))
     (dotimes (i 128 dropped)
       (let ((ma (aref (vgx-mark-address ctx) i)))
         (declare (type u64 ma))
-        (when (/= ma 0)
-          (let* ((pitch (aref (vgx-mark-pitch ctx) i))
-                 (row (aref (vgx-mark-row ctx) i))
-                 (stride (if (= pitch 0) row pitch))
-                 (m-hi (+ ma (* (wrap 64 (aref (vgx-mark-rows ctx) i)) stride))))
-            (declare (type u32 pitch row stride) (type u64 m-hi))
-            (when (and (< address m-hi) (> end ma))
-              (setf (aref (vgx-mark-address ctx) i) 0
-                    (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
-              (setq dropped (+ dropped 1)))))))))
+        (when (and (/= ma 0)
+                   (> (present-rows-overlap ma (aref (vgx-mark-pitch ctx) i)
+                                            (aref (vgx-mark-row ctx) i) (aref (vgx-mark-rows ctx) i)
+                                            address stride row-bytes rows) 0))
+          (setf (aref (vgx-mark-address ctx) i) 0
+                (vgx-overwritten ctx) (+ (vgx-overwritten ctx) 1))
+          (setq dropped (+ dropped 1)))))))
 
 (defmacro define-present-vkgfx-texel-bytes ()
   (let ((fs (remove-if-not (lambda (f) (and (not (tf-host f)) (not (tf-codec f))
@@ -2433,9 +2430,9 @@
   (declare (type u64 address))
   (present-vkgfx-target-current-p *vkgfx* address))
 
-(defun present-replay-invalidate-range (address length)
-  (declare (type u64 address) (type u32 length))
-  (present-vkgfx-invalidate-range *vkgfx* address length))
+(defun present-replay-invalidate-rect (address stride row-bytes rows)
+  (declare (type u64 address) (type u32 stride row-bytes rows))
+  (present-vkgfx-invalidate-rect *vkgfx* address stride row-bytes rows))
 
 (defun present-replay-overwritten () (vgx-overwritten *vkgfx*))
 

@@ -440,8 +440,35 @@
           (rsh-noted *rsx-shaders*) 0)       ; the next draw into it says so again, in the same run too
     1))
 
+(defun rsx-sync-rect (p rsx partial-only)
+  "write back every dirty target whose rows overlap the transfer rect in RSX; PARTIAL-ONLY 1 skips whole overwrites"
+  (declare (type present p) (type rsx rsx) (type u8 partial-only))
+  (let ((pc (present-replay-pc))
+        (addr (rsx-sync-addr rsx)) (stride (rsx-sync-stride rsx))
+        (row (rsx-sync-row rsx)) (rows (rsx-sync-rows rsx)))
+    (declare (type u32 addr stride row rows))
+    (when (or (= *present-write-back* 0) (= addr 0) (= row 0) (= rows 0))
+      (return-from rsx-sync-rect nil))
+    (dotimes (i (present-targets))
+      (let ((base (aref (pr-target-address p) i)))
+        (declare (type u64 base))
+        (when (and (/= base 0) (/= (aref (pr-target-new p) i) 0))
+          (let* ((code (aref (pr-target-format p) i))
+                 (s-row (* (aref (pr-target-width p) i) (rsx-format-bytes code)))
+                 (ov (present-rows-overlap base (aref (pr-target-pitch p) i) s-row (aref (pr-target-height p) i)
+                                           addr stride row rows)))
+            (declare (type u32 code s-row) (type u8 ov))
+            (when (and (if (= partial-only 1) (= ov 1) (> ov 0))
+                       (= (rsx-write-back-slot p rsx (+ i 1)) 1))
+              (dotimes (k (pc-main-count pc))
+                (when (= (aref (pc-main-addrs pc) k) base) (setf (aref (pc-main-addrs pc) k) 0)))))))))
+  nil)
+
 (defun rsx-present-sync (p rsx)
   (declare (type present p) (type rsx rsx))
+  (when (> (rsx-sync-rows rsx) 0)
+    (rsx-sync-rect p rsx 0)
+    (return-from rsx-present-sync nil))
   (let* ((pc (present-replay-pc)) (req (rsx-sync-addr rsx)) (g (rsx-gfx rsx)) (c0 (gfx-ref g attachment 0 address))
          (main-c0 (if (and (= req 0) (/= c0 0) (< c0 (rsx-local-base rsx))) 1 0)))
     (declare (type u32 req) (type u64 c0) (type u1 main-c0))
@@ -491,9 +518,10 @@
   nil)
 
 (defun rsx-present-write (p rsx)
-  "a transfer overwrote guest memory [RSX-SYNC-ADDR, +RSX-SYNC-SIZE): drop any marked target covering it"
+  "a transfer overwrote 2D guest rect in RSX: drop any marked target whose rows meet it"
   (declare (type present p) (type rsx rsx) (ignorable p))
-  (when (> (present-replay-invalidate-range (rsx-sync-addr rsx) (rsx-sync-size rsx)) 0)
+  (when (> (present-replay-invalidate-rect (rsx-sync-addr rsx) (rsx-sync-stride rsx)
+                                           (rsx-sync-row rsx) (rsx-sync-rows rsx)) 0)
     (setf (rsh-noted *rsx-shaders*) 0))
   nil)
 
@@ -511,6 +539,7 @@
              (when (= skipped (pr-skipped p)) (rsx-note-targets p rsx 0)))
             ((= kind +rsx-event-flip+) (rsx-present-flip p rsx))
             ((= kind +rsx-event-sync+) (rsx-present-sync p rsx))
+            ((= kind +rsx-event-prepare-write+) (rsx-sync-rect p rsx 1))
             ((= kind +rsx-event-write+) (rsx-present-write p rsx))))
     (when (and (= kind +rsx-event-draw+) (< (rsx-flips rsx) *trace-until*))
       (trace-draw rsx (if (= skipped (pr-skipped p)) 0 1))))

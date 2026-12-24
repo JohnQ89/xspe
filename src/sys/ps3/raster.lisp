@@ -299,14 +299,21 @@
              (if (= (present:present-sw-flip (gs flip address) (gs flip width) (gs flip height)) 0)
                  (ps3sw-show-guest rsx)
                  (ps3sw-write-back-display rsx)))
-            ;; the CPU or a transfer is to read the colour target (or the surface at the sync address)
+            ;; the CPU or a transfer is to read the colour target (or the surfaces meeting a 2D source rect)
             ((= kind +rsx-event-sync+)
-             (let ((req (rsx-sync-addr rsx)))
-               (declare (type u32 req))
-               (present:present-sw-write-back (if (/= req 0) req (gs attachment 0 address)))))
-            ;; a transfer overwrote guest memory: drop any stale cached surface covering that range
+             (let ((req (rsx-sync-addr rsx)) (rows (rsx-sync-rows rsx)))
+               (declare (type u32 req rows))
+               (if (> rows 0)
+                   (present:present-sw-write-back-rect req (rsx-sync-stride rsx) (rsx-sync-row rsx) rows 0)
+                   (present:present-sw-write-back (if (/= req 0) req (gs attachment 0 address))))))
+            ;; a transfer is about to write guest memory: flush only partially-overlapped dirty surfaces
+            ((= kind +rsx-event-prepare-write+)
+             (present:present-sw-write-back-rect (rsx-sync-addr rsx) (rsx-sync-stride rsx)
+                                                 (rsx-sync-row rsx) (rsx-sync-rows rsx) 1))
+            ;; a transfer overwrote guest memory: drop any cached surface whose rows meet that rect
             ((= kind +rsx-event-write+)
-             (present:present-sw-invalidate (rsx-sync-addr rsx) (rsx-sync-size rsx))))))
+             (present:present-sw-invalidate-rect (rsx-sync-addr rsx) (rsx-sync-stride rsx)
+                                                 (rsx-sync-row rsx) (rsx-sync-rows rsx))))))
   nil)
 
 (defun ps3sw-write-back-display (rsx)
