@@ -87,7 +87,8 @@ macro(check_refused name args want)
     message(STATUS "${name}: refused")
 endmacro()
 
-set(no_sdl "-DXSPE_SDL3_INCLUDE=XSPE_SDL3_INCLUDE-NOTFOUND;-DXSPE_SDL3_LIBRARY=XSPE_SDL3_LIBRARY-NOTFOUND")
+# a NOTFOUND alone is searched for again, and found on a machine that has SDL 3
+set(no_sdl "-DXSPE_WITH_SDL3=OFF;-DXSPE_SDL3_INCLUDE=XSPE_SDL3_INCLUDE-NOTFOUND;-DXSPE_SDL3_LIBRARY=XSPE_SDL3_LIBRARY-NOTFOUND")
 set(yes_sdl "-DXSPE_SDL3_INCLUDE=${fake_sdl_inc};-DXSPE_SDL3_LIBRARY=${fake_sdl_lib}")
 set(fake_wl_lib ${OUT}/wl/libwayland-client.so)
 file(MAKE_DIRECTORY ${OUT}/wl)

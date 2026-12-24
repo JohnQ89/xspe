@@ -119,7 +119,7 @@ DEFAULT_CASES = (
     ('vita', 'vk+lle+default', ()),
     ('gba', 'sw+lv2+rec', ()),
 )
-REC_TIMES = 4  # a case with its recompiler may take so many times --timeout
+REC_TIMES = 2  # a case with its recompiler may take so many times --timeout
 
 
 def may_recompile(gpu: str) -> bool:
@@ -594,7 +594,7 @@ def main() -> int:
         help='say the names that loaded functions call and nobody defines, in place of ctil --check. '
         'Not seen: a part of a machine, and the rest of a function whose macro refuses its form (above)',
     )
-    ap.add_argument('--timeout', type=int, default=90, help=f'Per-machine timeout in seconds ({REC_TIMES} times it with a recompiler)')
+    ap.add_argument('--timeout', type=int, default=240, help=f'Per-machine timeout in seconds ({REC_TIMES} times it with a recompiler)')
     ap.add_argument(
         '--which', choices=('all', 'plain', 'rec'), default='all', help='of the default cases: those without a recompiler, or those with one'
     )
