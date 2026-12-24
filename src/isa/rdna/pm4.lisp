@@ -349,11 +349,12 @@
   "COMPUTE_PGM_RSRC1 of a program: how many registers it starts with, in the steps of the build's model"
   (if (< (rdna-gfx) 10)
       ;; GFX9: VGPRS [5:0] granule 4, SGPRS [9:6] granule 8, FLOAT_MODE [19:12], DX10_CLAMP [21], IEEE_MODE [23]
-      `(let ((vgran (if (> ,vgprs 0) (floor (- ,vgprs 1) 4) 0)) (sgran (if (> ,sgprs 0) (floor (- ,sgprs 1) 8) 0)))
-         (declare (type u32 vgran sgran))
+      `(let* ((v ,vgprs) (s ,sgprs)
+              (vgran (if (> v 0) (floor (- v 1) 4) 0)) (sgran (if (> s 0) (floor (- s 1) 8) 0)))
+         (declare (type u32 v s vgran sgran))
          (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) ,float-mode) 12) (ash (ldb (byte 4 0) sgran) 6) (ldb (byte 6 0) vgran)))
-      `(let ((vgran (if (> ,vgprs 0) (floor (- ,vgprs 1) 8) 0)))
-         (declare (type u32 vgran))
+      `(let* ((v ,vgprs) (vgran (if (> v 0) (floor (- v 1) 8) 0)))
+         (declare (type u32 v vgran))
          (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) ,float-mode) 12) (ldb (byte 6 0) vgran)))))
 
 (defmacro rdna-dispatch-packets (writer shader-va kernarg-va vgprs sgprs gx gy local-x float-mode rsrc2)

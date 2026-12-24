@@ -133,7 +133,7 @@
     #:rdna-exec-reset-mem #:rdna-exec-map-va
     #:rdna-exec-mem-read8 #:rdna-exec-mem-write8 #:rdna-exec-mem-read16 #:rdna-exec-mem-write16
     #:rdna-exec-mem-read32 #:rdna-exec-mem-write32 #:rdna-exec-mem-read64 #:rdna-exec-mem-write64
-    #:rdna-exec-prog-put #:rdna-exec-set-nprog #:rdna-exec-init
+    #:rdna-exec-prog-put #:rdna-exec-set-nprog #:rdna-exec-init #:rdna-compute-rsrc1
     #:rdna-sgpr-get32 #:rdna-sgpr-set32 #:rdna-sgpr-get64 #:rdna-sgpr-set64
     #:rdna-vgpr-get32 #:rdna-vgpr-set32 #:rdna-vgpr-get64 #:rdna-vgpr-set64
     #:rdna-exec-mask #:rdna-vcc-mask #:rdna-set-exec-mask #:rdna-set-vcc-mask

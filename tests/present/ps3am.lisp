@@ -122,6 +122,9 @@
                           (dotimes (k (- cnt 1))
                             (let ((r (+ reg k))
                                   (v (host-amdgpu-map-read32 ib-m (* (+ pos 2 k) 4))))
+                              ;; COMPUTE_PGM_RSRC3, which GFX9 has not
+                              (when (and (= r #x228) (< (isa.rdna:rdna-gfx) 10))
+                                (error "present_ps3am: register 228 on GFX9"))
                               (case r
                                 (#x20C (setq pgm-lo v))
                                 (#x20D (setq pgm-hi v))
@@ -157,7 +160,7 @@
                             (rdna-exec-set-nprog ndw))
                           (dotimes (y gy)
                             (dotimes (x gx)
-                              (rdna-exec-init wave #xFFFFFFFF 0)
+                              (rdna-exec-init wave #xFFFFFFFF (if (< (isa.rdna:rdna-gfx) 10) 1 0))
                               (rdna-sgpr-set64 wave 0 d-ka-va)
                               (rdna-sgpr-set32 wave 2 x)
                               (rdna-sgpr-set32 wave 3 y)

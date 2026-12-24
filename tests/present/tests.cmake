@@ -1165,10 +1165,9 @@ xspe_eval_test(am_raster_ring ${XSPE_CORE} ${XSPE_RDNA_GFX1036}
     ${present_t}/amring.lisp)
 # PS3 RSX 3D draws on XSPE_GPU=amdgpu: raster + rsxgrv + rastergrv + grvrdna + am3d + rdnaexec (no GPU needed)
 if(present_rsx)
-    # a Vega's kit's files: gfx1036's with its own model and tables
-    set(XSPE_RDNA_GFX902_KIT ${XSPE_RDNA_GFX1036})
-    list(TRANSFORM XSPE_RDNA_GFX902_KIT REPLACE "/model/gfx1036\\.lisp$" "/model/gfx902.lisp")
-    list(TRANSFORM XSPE_RDNA_GFX902_KIT REPLACE "/gen/(fmt-|sem-|unread-|)rdna2\\.lisp$" "/gen/\\1gfx9.lisp")
+    # a Vega's kit's files
+    set(XSPE_RDNA_GFX902_KIT ${XSPE_RDNA_GFX902} ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/gfx9/picasso.lisp ${PROJECT_SOURCE_DIR}/src/isa/rdna/rop.lisp)
     set(XSPE_RDNA_GFX1033_KIT ${XSPE_RDNA_GFX1036})
     list(TRANSFORM XSPE_RDNA_GFX1033_KIT REPLACE "/model/gfx1036\\.lisp$" "/model/gfx1033.lisp")
     xspe_eval_test(present_ps3am ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RDNA_GFX1036}
