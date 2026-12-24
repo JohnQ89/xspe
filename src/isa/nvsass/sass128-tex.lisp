@@ -445,6 +445,6 @@
                (set-reg gpr rd (,satom-fn h dim how atype tx ty tz (reg gpr data)))))))))
 
 (defmacro define-sass128-tex-for-model ()
-  `(define-sass128-tex ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-tex ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-tex-for-model)

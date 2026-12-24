@@ -112,6 +112,13 @@
     (intern (apply #'concatenate 'string
                    (mapcar (lambda (p) (string-upcase (if (symbolp p) (symbol-name p) p))) parts))
             :isa.nvsass))
+  (defun nvsass-sem-isa (&optional (model (nvsass-model)))
+    "The instruction set whose names and bodies MODEL runs: Blackwell GeForce (SM120, SM121) runs SM89's, at its
+own places (retarget.lisp); another model, its own."
+    (let ((name (symbol-name model)))
+      (if (and (>= (length name) 4) (or (string= "SM12" name :end2 4)))
+          (intern "SM89" :isa.nvsass)
+          model)))
 
   (defun %sass128-gvar (isa suffix)
     "Intern *<ISA><SUFFIX>* special variable symbol into :ISA.NVSASS."
@@ -237,6 +244,6 @@
          `(aref (,',local-slot cpu) (wrap 12 ,i))))))
 
 (defmacro define-sass128-state-for-model ()
-  `(define-sass128-state ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-state ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-state-for-model)

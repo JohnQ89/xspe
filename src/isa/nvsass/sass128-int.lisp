@@ -353,6 +353,6 @@
                             (when (and (= wide 1) (/= rd 255) (/= rd 254)) (set-reg gpr (wrap 8 (+ rd 1)) 0))))))))))
 
 (defmacro define-sass128-int-for-model ()
-  `(define-sass128-int ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-int ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-int-for-model)

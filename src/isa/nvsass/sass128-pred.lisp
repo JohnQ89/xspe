@@ -84,6 +84,6 @@
            (set-pred pred-dn (sass128-pred-combine bop (- 1 ab) c)))))))
 
 (defmacro define-sass128-pred-for-model ()
-  `(define-sass128-pred ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-pred ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-pred-for-model)

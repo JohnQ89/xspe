@@ -662,6 +662,6 @@
               )))))
 
 (defmacro define-sass128-fpu-for-model ()
-  `(define-sass128-fpu ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-fpu ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-fpu-for-model)

@@ -286,6 +286,6 @@
                                               (sass128-canon t :f16 (fcvt :f16 :f32 :rne e10)))))))))))))))
 
 (defmacro define-sass128-tensor-for-model ()
-  `(define-sass128-tensor ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-tensor ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-tensor-for-model)

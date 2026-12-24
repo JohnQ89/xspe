@@ -185,6 +185,6 @@
            n)))))
 
 (defmacro define-sass128-exec-for-model ()
-  `(define-sass128-exec ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-exec ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-exec-for-model)

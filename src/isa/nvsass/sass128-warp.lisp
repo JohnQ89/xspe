@@ -146,6 +146,6 @@
                    (set-reg ugpr f16w6 acc))))))))
 
 (defmacro define-sass128-warp-for-model ()
-  `(define-sass128-warp ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-warp ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-warp-for-model)

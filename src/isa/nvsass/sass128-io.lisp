@@ -175,6 +175,6 @@
        (,uguard-mac uldc uldc-idx))))
 
 (defmacro define-sass128-io-for-model ()
-  `(define-sass128-io ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-io ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-io-for-model)

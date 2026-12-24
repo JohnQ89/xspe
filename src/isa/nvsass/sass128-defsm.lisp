@@ -163,6 +163,6 @@
   (if (eql u 1) `(set-upred ,n ,v) `(set-pred ,n ,v)))
 
 (defmacro define-sass128-defsm-for-model ()
-  `(define-sass128-defsm ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-defsm ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-defsm-for-model)

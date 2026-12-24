@@ -233,6 +233,6 @@
               )))))
 
 (defmacro define-sass128-fp64-for-model ()
-  `(define-sass128-fp64 ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-fp64 ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-fp64-for-model)

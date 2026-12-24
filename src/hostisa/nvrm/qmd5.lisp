@@ -30,6 +30,13 @@
   (:cta-thread-dimension1 1119 1104)
   (:cta-thread-dimension2 1127 1120)
   (:register-count 1136 1128)
+  (:barrier-count 1141 1137)
+  (:shared-memory-size-shifted7 1162 1152)
+  (:constant-buffer-addr-lower-shifted6 1375 1344 64)
+  (:constant-buffer-addr-upper-shifted6 1394 1376 64)
+  (:constant-buffer-size-shifted4 1407 1395 64)
+  (:constant-buffer-valid 1856 1856 4)
+  (:constant-buffer-invalidate 1859 1859 4)
   (:min-sm-config-shared-mem-size 1168 1163)
   (:max-sm-config-shared-mem-size 1174 1169)
   (:target-sm-config-shared-mem-size 1180 1175)
@@ -70,6 +77,27 @@ registers, no shared memory -> 384."
        (nvrm-qmd-put ,get32 ,set32 ,off :v5 :max-sm-config-shared-mem-size 26)
        (nvrm-qmd-put ,get32 ,set32 ,off :v5 :target-sm-config-shared-mem-size 1)
        384)))
+
+(defmacro nvrm-qmd5-set-cbuf-body (get32 set32 arg-off slot cb-gpu-va cb-bytes)
+  "Constant buffer SLOT (0..7) of the QMD 05_00 at ARG-OFF: CB-BYTES at CB-GPU-VA, a multiple of 64."
+  (let ((off (gensym "OFF")) (s (gensym "SLOT")) (va (gensym "VA")) (sz4 (gensym "SZ4")))
+    `(let ((,off ,arg-off) (,s ,slot) (,va ,cb-gpu-va) (,sz4 (logand (ash (+ ,cb-bytes 15) -4) #x1FFF)))
+       (declare (type u32 ,off ,s ,sz4) (type u64 ,va))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :constant-buffer-valid 1 ,s)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :constant-buffer-addr-lower-shifted6 (wrap 64 (wrap 32 (ash ,va -6))) ,s)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :constant-buffer-addr-upper-shifted6 (logand (ash ,va -38) #x7FFFF) ,s)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :constant-buffer-size-shifted4 (wrap 64 ,sz4) ,s)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :constant-buffer-invalidate 1 ,s)
+       nil)))
+
+(defmacro nvrm-qmd5-set-shared-body (get32 set32 arg-off shared-bytes barriers)
+  "SHARED-BYTES of shared memory a CTA, rounded up to 128, and BARRIERS of the QMD 05_00 at ARG-OFF."
+  (let ((off (gensym "OFF")) (n (gensym "BYTES")) (b (gensym "BARRIERS")))
+    `(let ((,off ,arg-off) (,n ,shared-bytes) (,b ,barriers))
+       (declare (type u32 ,off ,n ,b))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :shared-memory-size-shifted7 (wrap 64 (wrap 32 (ash (+ ,n 127) -7))))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :barrier-count (wrap 64 ,b))
+       nil)))
 
 (defmacro nvrm-qmd5-set-release-body (get32 set32 arg-off sem-gpu-va payload)
   "RELEASE0 of the QMD 05_00 at ARG-OFF: the 32-bit PAYLOAD at SEM-GPU-VA after the grid, behind a SYSMEMBAR."

@@ -212,6 +212,6 @@
                (,def-mac membar (:doc "MEMBAR: device memory ordering barrier") nil))))))
 
 (defmacro define-sass128-flow-for-model ()
-  `(define-sass128-flow ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-flow ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-flow-for-model)

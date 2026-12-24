@@ -84,6 +84,9 @@ foreach(_m ${xspe_nvsass_models})
             list(APPEND _files
                 ${CMAKE_CURRENT_LIST_DIR}/gen/${_m}-enc.lisp
                 ${_xspe_nvsass_sass128_sem_files})
+        elseif(_m MATCHES "^sm12[01]")
+            # Blackwell GeForce runs SM89's instructions at DocumentSASS's SM120 places (retarget.lisp)
+            list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp ${_xspe_nvsass_sass128_sem_files})
         endif()
         list(APPEND _files
             ${CMAKE_CURRENT_LIST_DIR}/sass128-exec.lisp
@@ -116,6 +119,12 @@ foreach(_m ${xspe_nvsass_models})
     endif()
     if(_m STREQUAL "sm60" OR _m STREQUAL "sm61")
         list(APPEND _files ${_xspe_nvsass_pascal_emit})
+    endif()
+    if(_m MATCHES "^sm12[01]")
+        list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/gen/sidl-sm89.lisp ${CMAKE_CURRENT_LIST_DIR}/retarget.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sasssch.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89-emit.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sassseq.lisp)
     endif()
     set(XSPE_NVSASS_${_M} ${_files})
 endforeach()

@@ -93,6 +93,6 @@
          (isa-listing ',isa-sym word)))))
 
 (defmacro define-sass128-asm-for-model ()
-  `(define-sass128-asm ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-asm ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-asm-for-model)

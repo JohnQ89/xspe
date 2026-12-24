@@ -54,10 +54,16 @@
   (declare (type u32 rd imm32))
   (sm89-reg-op rd mov-ir (15 (wrap 32 imm32) rd 0 +sass-pt+)))
 
+;; SM120's MOV has no constant-bank operand (its encoders have no MOV-CR): LDC with RZ for the base reads the word
+(defmacro sass-mov-c-form (rd bank byte-off)
+  (if (fboundp (%sm89-enc-sym "SM89-ENC-LO/" 'mov-cr))
+      `(sm89-reg-op ,rd mov-cr (0 15 ,bank ,byte-off ,rd 0 +sass-pt+) :stall 15 :bar-p 1)
+      `(sm89-reg-op ,rd ldc (0 4 ,bank ,byte-off +sass-rz+ ,rd 0 +sass-pt+) :stall 15 :bar-p 1)))
+
 (defun sass-mov-c (rd bank byte-off)
   "RD = c[BANK][BYTE-OFF]"
   (declare (type u32 rd bank byte-off))
-  (sm89-reg-op rd mov-cr (0 15 bank byte-off rd 0 +sass-pt+) :stall 15 :bar-p 1))
+  (sass-mov-c-form rd bank byte-off))
 
 (defun sass-mov-r (rd rs)
   (declare (type u32 rd rs))

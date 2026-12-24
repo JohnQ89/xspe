@@ -25,7 +25,8 @@
         (incf i chunk))))
   (format t "  ~D)~%(defun ~A () ~D)~%~%" (* 16 cnt) gpr-fn gprs))
 
-(format t ";;;; Auto-generated GRVSM89 machine words for RTX 4090 HW dispatch.~%(in-package :hostisa.d3dkmt.nv)~%~%")
+(format t ";;;; Auto-generated GRVSM89 machine words for HW dispatch.~%(in-package :hostisa.d3dkmt.nv)~%~%")
+(format t "(defun grv-hw-sm () ~A)~%~%" (subseq (symbol-name (isa.nvsass::nvsass-model)) 2))
 
 ;; Kernel 1: 64-bit integer + param + tid + udiv + popcnt + clz (8 threads)
 (grv-reset)

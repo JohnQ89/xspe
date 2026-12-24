@@ -408,6 +408,6 @@
            (setf (shared-word idx) (wrap 32 (+ old 1))))))))
 
 (defmacro define-sass128-ldst-for-model ()
-  `(define-sass128-ldst ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-ldst ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-ldst-for-model)

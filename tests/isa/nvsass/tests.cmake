@@ -39,6 +39,8 @@ foreach(_m 60 61)
 endforeach()
 xspe_eval_test(nvsass_sidl_isa ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl_isa.lisp)
 xspe_eval_test(sass128 ${XSPE_CORE} ${XSPE_NVSASS_SM90} ${nvsass_t}/sass128.lisp)
+# SM89's encodings at SM120's places (retarget.lisp); the run on a card is d3dkmt_nv_grv_sm120_hw
+xspe_eval_test(sm120_retarget ${XSPE_CORE} ${XSPE_NVSASS_SM120} ${nvsass_t}/retarget.lisp)
 
 # SM86 (Ampere) encodings, semantics, batch, guest warp program, assembler, cost, and host interface
 xspe_eval_test(sm86_enc ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_enc.lisp)

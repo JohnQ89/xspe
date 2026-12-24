@@ -544,7 +544,7 @@
                            b (if (> pc start) (- pc 1) #xFFFFFFFF) 0 reg 0 0))))))))
 
 (defmacro define-sass128-handle-tracker-for-model ()
-  `(define-sass128-handle-tracker ,(%sass128-sym (nvsass-model))))
+  `(define-sass128-handle-tracker ,(%sass128-sym (nvsass-sem-isa))))
 
 (define-sass128-handle-tracker-for-model)
 
