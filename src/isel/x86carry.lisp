@@ -8,9 +8,126 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(x86-dshift-tiles x86-mode-carry-tiles x86-mode-carry-chains)))
+  (export '(unroll-bit-loops x86-dshift-tiles x86-mode-carry-tiles x86-mode-carry-chains)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defun csh-sym (pkg name)
+    "look up symbol NAME in package PKG if loaded, else nil (zero read-time ISA dependencies)"
+    (let ((p (find-package pkg)))
+      (and p (find-symbol name p))))
+
+  (defun csh-call (pkg name &rest args)
+    (let ((s (csh-sym pkg name)))
+      (when (and s (fboundp s))
+        (apply s args))))
+
+  ;; ---- bit-loop symbolic unroller for SHLD / SHRD forms --
+  ;; Intel SDM describes SHLD and SHRD with bit-by-bit (loop for i from A to/downto B do
+  ;; (setq tempdest (dpb ...))) over COUNT = (wrap cw src2). For any concrete shift count k
+  ;; in 0 .. W-1, UNROLL-BIT-LOOPS resolves COUNT = k, unfolds the constant-bound bit loops
+  ;; into straight-line DPBs, and passes the result to SYMEXEC so PROVE-SAME can verify the
+  ;; closed-form double-shift body bit-for-bit against the DEFX86 specification.
+
+  (defun fold-const-int (x env)
+    "evaluate integer arithmetic/comparison expression X under scalar constant alist ENV,
+     or return (values nil nil) if X is not statically determined"
+    (cond
+      ((integerp x) (values x t))
+      ((member x '(t nil)) (values x t))
+      ((symbolp x)
+       (let ((hit (assoc x env)))
+         (if hit (values (cdr hit) t) (values nil nil))))
+      ((and (consp x) (member (car x) '(+ - * wrap logand logior logxor ash = /= < <= > >=)))
+       (let ((vals nil) (ok t))
+         (dolist (a (cdr x))
+           (multiple-value-bind (v k) (fold-const-int a env)
+             (if k (push v vals) (setq ok nil))))
+         (if ok
+             (values (apply (case (car x)
+                              (wrap (lambda (w v) (ldb (byte w 0) v)))
+                              (t (car x)))
+                            (nreverse vals))
+                     t)
+             (values nil nil))))
+      (t (values nil nil))))
+
+  (defun subst-sym-val (x sym val)
+    "substitute integer VAL for symbol SYM inside expression X (respecting quote)"
+    (cond ((eq x sym) val)
+          ((atom x) x)
+          ((eq (car x) 'quote) x)
+          (t (cons (subst-sym-val (car x) sym val) (subst-sym-val (cdr x) sym val)))))
+
+  (defun unroll-bit-loops (forms const-env)
+    "unroll constant-bound (loop for VAR from A to/downto B do BODY...) forms and fold
+     constant IF/WHEN/UNLESS guards in FORMS under initial scalar constant alist CONST-ENV"
+    (let ((env (mapcar (lambda (p) (cons (car p) (cdr p))) const-env)))
+      (labels ((walk (x)
+                 (cond
+                   ((atom x) x)
+                   ((eq (car x) 'quote) x)
+                   ((eq (car x) 'progn)
+                    (cons 'progn (mapcar #'walk (cdr x))))
+                   ((and (eq (car x) 'let) (listp (second x)))
+                    (let ((saved (mapcar (lambda (p) (cons (car p) (cdr p))) env)))
+                      (dolist (b (second x))
+                        (when (and (consp b) (= (length b) 2))
+                          (multiple-value-bind (v ok) (fold-const-int (second b) env)
+                            (when ok (push (cons (first b) v) env)))))
+                      (let ((res (list* 'let (second x) (mapcar #'walk (cddr x)))))
+                        (setq env saved)
+                        res)))
+                   ((and (eq (car x) 'setq) (= (length x) 3) (symbolp (second x)))
+                    (multiple-value-bind (v ok) (fold-const-int (third x) env)
+                      (if ok
+                          (progn
+                            (let ((hit (assoc (second x) env)))
+                              (if hit (setf (cdr hit) v) (push (cons (second x) v) env)))
+                            (list 'setq (second x) v))
+                          (progn
+                            (setq env (remove (second x) env :key #'car))
+                            (list 'setq (second x) (walk (third x)))))))
+                   ((and (eq (car x) 'if) (>= (length x) 3))
+                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
+                      (if ok
+                          (if c (walk (third x)) (walk (fourth x)))
+                          (cons 'if (mapcar #'walk (cdr x))))))
+                   ((and (eq (car x) 'when) (>= (length x) 2))
+                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
+                      (if ok
+                          (if c (cons 'progn (mapcar #'walk (cddr x))) nil)
+                          (cons 'when (mapcar #'walk (cdr x))))))
+                   ((and (eq (car x) 'unless) (>= (length x) 2))
+                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
+                      (if ok
+                          (if c nil (cons 'progn (mapcar #'walk (cddr x))))
+                          (cons 'unless (mapcar #'walk (cdr x))))))
+                   ((and (eq (car x) 'loop) (>= (length x) 8)
+                         (symbolp (second x)) (string= (symbol-name (second x)) "FOR")
+                         (symbolp (third x))
+                         (symbolp (fourth x)) (string= (symbol-name (fourth x)) "FROM")
+                         (symbolp (sixth x))
+                         (member (symbol-name (sixth x)) '("TO" "DOWNTO") :test #'string=)
+                         (symbolp (eighth x)) (string= (symbol-name (eighth x)) "DO"))
+                    (let ((var (third x))
+                          (dir (symbol-name (sixth x)))
+                          (body (nthcdr 8 x)))
+                      (multiple-value-bind (a oka) (fold-const-int (fifth x) env)
+                        (multiple-value-bind (b okb) (fold-const-int (seventh x) env)
+                          (if (and oka okb (integerp a) (integerp b) (<= (abs (- a b)) 128))
+                              (let ((steps nil))
+                                (if (string= dir "TO")
+                                    (loop for k from a to b do
+                                      (dolist (bf body)
+                                        (push (walk (subst-sym-val bf var k)) steps)))
+                                    (loop for k from a downto b do
+                                      (dolist (bf body)
+                                        (push (walk (subst-sym-val bf var k)) steps))))
+                                (if steps (cons 'progn (nreverse steps)) nil))
+                              x)))))
+                   (t (cons (car x) (mapcar #'walk (cdr x)))))))
+        (mapcar #'walk forms))))
 
   (defun x86-bit-loop-form-p (f)
     "does DEFX86 form F have 3 scalar operands (dest, src1, count) and a bit-loop body?"
@@ -276,7 +393,7 @@
                                    (cddr x)))))
                  (t x))))))
 
-  (defun x86-mode-results (f mode gpr-w)
+  (defun x86-mode-results (f mode gpr-w &optional (dw gpr-w))
     "-> ((name expr width) ...) of scalar register DEFX86 form F in MODE at width GPR-W"
     (let ((ops (csh-call "ISA.X86" "X86F-OPERANDS" f))
           (gpr (csh-sym "ISA.X86" "GPR")))
@@ -302,7 +419,7 @@
                                     (not (x86-mode-mentions-name-p e "UNDEFINED")))))
               (dolist (o ops)
                 (when (and (member (fifth o) '(:w :rw)) (eq (third o) gpr)
-                           (or (eql (fourth o) gpr-w) (and (= gpr-w 64) (eql (fourth o) 32))))
+                           (or (eql (fourth o) dw) (and (= dw 64) (eql (fourth o) 32))))
                   (let ((e (second (assoc (first o) env))))
                     (when (and (usable e) (not (eq e (first o))))
                       (let ((e (sublis narrow e)))
@@ -424,7 +541,7 @@
                (gpr (csh-sym "ISA.X86" "GPR")))
           (if hit
               hit
-              (let ((widths (if (= gpr-w 64) '(32 64) '(32)))
+              (let ((widths (remove-if (lambda (w) (> w gpr-w)) '(8 16 32 64)))
                     (producers nil)
                     (consumers nil)
                     (out nil))
@@ -438,7 +555,7 @@
                                  (eql (fourth (first ops)) (fourth (second ops)))
                                  (member (fifth (first ops)) '(:w :rw)))
                         (let* ((w (fourth (first ops)))
-                               (rs (x86-mode-results f mode gpr-w))
+                               (rs (x86-mode-results f mode gpr-w (if (< w 32) w gpr-w)))
                                (vr (find (first (first ops)) rs :key #'first))
                                (cfr (find-if #'x86-mode-cf-sym-p rs :key #'first)))
                           (when (and vr cfr)

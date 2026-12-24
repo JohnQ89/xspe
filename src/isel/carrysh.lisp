@@ -1,20 +1,18 @@
 ;;;; carrysh.lisp - universal carry-chain and double-width shift tile derivation from DEFINSN, SAT-proved.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Host-neutral derivation of carry-in/carry-out arithmetic tiles (ADDS/ADCS/SUBS/SBCS on A64,
-;;;; addc/adde/subfc/subfe on PowerPC/PPU) and double-width shift tiles (EXTR on A64) directly from each
-;;;; ISA's declarative DEFINSN semantics via GUEST-WRITES / SYMEXEC, with bit-exact SAT verification
-;;;; (PROVE-SAME). The x86 family's, from DEFX86 (ADC/SBB, SHLD/SHRD), are in x86carry.lisp, which its
-;;;; host layers load; HOST-CARRY-CHAINS and the others find them in the hosts' tables.
+;;;; Derivation of carry-chain tiles and double-width shift tiles from an ISA's DEFINSN semantics (GUEST-WRITES /
+;;;; SYMEXEC), each proved by SAT (PROVE-SAME). A host is named by its table: the table says its ISA (:ISA) and,
+;;;; where its own layer derives them another way (x86carry.lisp, from DEFX86), its :CARRY-CHAINS, :CARRY-TILES,
+;;;; :DSHIFT-TILES and :DSHIFT-PROOF.
 ;;;;
-;;;; Also provides FUSE-WIDE-LIMB-CHAIN to fuse split wide-guest expressions (64-bit PPU/MIPS/A64 or
-;;;; 128-bit SPU/VU from split.lisp) onto any host's derived carry-chain or double-shift tiles
-;;;; (falling back cleanly to software carry on flagless hosts such as RV64 and CDC 6600).
+;;;; FUSE-WIDE-LIMB-CHAIN lays a split wide-guest expression (split.lisp) on a host's carry chains or double
+;;;; shifts, with software carry on a host with no flags.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(dshift-unify-hook unroll-bit-loops
+  (export '(dshift-unify-hook
             definsn-dshift-tiles host-dshift-tiles prove-dshift-tile definsn-carry-chains
             host-carry-chains host-carry-tiles
             fuse-wide-limb-chain)))
@@ -112,127 +110,6 @@
 
   (define-unify-hook-opens dshift-unify-hook dshift-unify-hook-opens)
 
-  ;; ---- bit-loop symbolic unroller for double-shift forms (x86carry.lisp: SHLD / SHRD) --
-  ;; Intel SDM describes SHLD and SHRD with bit-by-bit (loop for i from A to/downto B do
-  ;; (setq tempdest (dpb ...))) over COUNT = (wrap cw src2). For any concrete shift count k
-  ;; in 0 .. W-1, UNROLL-BIT-LOOPS resolves COUNT = k, unfolds the constant-bound bit loops
-  ;; into straight-line DPBs, and passes the result to SYMEXEC so PROVE-SAME can verify the
-  ;; closed-form double-shift body bit-for-bit against the DEFX86 specification.
-
-  (defun fold-const-int (x env)
-    "evaluate integer arithmetic/comparison expression X under scalar constant alist ENV,
-     or return (values nil nil) if X is not statically determined"
-    (cond
-      ((integerp x) (values x t))
-      ((member x '(t nil)) (values x t))
-      ((symbolp x)
-       (let ((hit (assoc x env)))
-         (if hit (values (cdr hit) t) (values nil nil))))
-      ((and (consp x) (member (car x) '(+ - * wrap logand logior logxor ash = /= < <= > >=)))
-       (let ((vals nil) (ok t))
-         (dolist (a (cdr x))
-           (multiple-value-bind (v k) (fold-const-int a env)
-             (if k (push v vals) (setq ok nil))))
-         (if ok
-             (values (apply (case (car x)
-                              (wrap (lambda (w v) (ldb (byte w 0) v)))
-                              (t (car x)))
-                            (nreverse vals))
-                     t)
-             (values nil nil))))
-      (t (values nil nil))))
-
-  (defun subst-sym-val (x sym val)
-    "substitute integer VAL for symbol SYM inside expression X (respecting quote)"
-    (cond ((eq x sym) val)
-          ((atom x) x)
-          ((eq (car x) 'quote) x)
-          (t (cons (subst-sym-val (car x) sym val) (subst-sym-val (cdr x) sym val)))))
-
-  (defun unroll-bit-loops (forms const-env)
-    "unroll constant-bound (loop for VAR from A to/downto B do BODY...) forms and fold
-     constant IF/WHEN/UNLESS guards in FORMS under initial scalar constant alist CONST-ENV"
-    (let ((env (mapcar (lambda (p) (cons (car p) (cdr p))) const-env)))
-      (labels ((walk (x)
-                 (cond
-                   ((atom x) x)
-                   ((eq (car x) 'quote) x)
-                   ((eq (car x) 'progn)
-                    (cons 'progn (mapcar #'walk (cdr x))))
-                   ((and (eq (car x) 'let) (listp (second x)))
-                    (let ((saved (mapcar (lambda (p) (cons (car p) (cdr p))) env)))
-                      (dolist (b (second x))
-                        (when (and (consp b) (= (length b) 2))
-                          (multiple-value-bind (v ok) (fold-const-int (second b) env)
-                            (when ok (push (cons (first b) v) env)))))
-                      (let ((res (list* 'let (second x) (mapcar #'walk (cddr x)))))
-                        (setq env saved)
-                        res)))
-                   ((and (eq (car x) 'setq) (= (length x) 3) (symbolp (second x)))
-                    (multiple-value-bind (v ok) (fold-const-int (third x) env)
-                      (if ok
-                          (progn
-                            (let ((hit (assoc (second x) env)))
-                              (if hit (setf (cdr hit) v) (push (cons (second x) v) env)))
-                            (list 'setq (second x) v))
-                          (progn
-                            (setq env (remove (second x) env :key #'car))
-                            (list 'setq (second x) (walk (third x)))))))
-                   ((and (eq (car x) 'if) (>= (length x) 3))
-                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
-                      (if ok
-                          (if c (walk (third x)) (walk (fourth x)))
-                          (cons 'if (mapcar #'walk (cdr x))))))
-                   ((and (eq (car x) 'when) (>= (length x) 2))
-                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
-                      (if ok
-                          (if c (cons 'progn (mapcar #'walk (cddr x))) nil)
-                          (cons 'when (mapcar #'walk (cdr x))))))
-                   ((and (eq (car x) 'unless) (>= (length x) 2))
-                    (multiple-value-bind (c ok) (fold-const-int (second x) env)
-                      (if ok
-                          (if c nil (cons 'progn (mapcar #'walk (cddr x))))
-                          (cons 'unless (mapcar #'walk (cdr x))))))
-                   ((and (eq (car x) 'loop) (>= (length x) 8)
-                         (symbolp (second x)) (string= (symbol-name (second x)) "FOR")
-                         (symbolp (third x))
-                         (symbolp (fourth x)) (string= (symbol-name (fourth x)) "FROM")
-                         (symbolp (sixth x))
-                         (member (symbol-name (sixth x)) '("TO" "DOWNTO") :test #'string=)
-                         (symbolp (eighth x)) (string= (symbol-name (eighth x)) "DO"))
-                    (let ((var (third x))
-                          (dir (symbol-name (sixth x)))
-                          (body (nthcdr 8 x)))
-                      (multiple-value-bind (a oka) (fold-const-int (fifth x) env)
-                        (multiple-value-bind (b okb) (fold-const-int (seventh x) env)
-                          (if (and oka okb (integerp a) (integerp b) (<= (abs (- a b)) 128))
-                              (let ((steps nil))
-                                (if (string= dir "TO")
-                                    (loop for k from a to b do
-                                      (dolist (bf body)
-                                        (push (walk (subst-sym-val bf var k)) steps)))
-                                    (loop for k from a downto b do
-                                      (dolist (bf body)
-                                        (push (walk (subst-sym-val bf var k)) steps))))
-                                (if steps (cons 'progn (nreverse steps)) nil))
-                              x)))))
-                   (t (cons (car x) (mapcar #'walk (cdr x)))))))
-        (mapcar #'walk forms))))
-
-  (defun csh-sym (pkg name)
-    "look up symbol NAME in package PKG if loaded, else nil (zero read-time ISA dependencies)"
-    (let ((p (find-package pkg)))
-      (and p (find-symbol name p))))
-
-  (defun csh-call (pkg name &rest args)
-    (let ((s (csh-sym pkg name)))
-      (when (and s (fboundp s))
-        (apply s args))))
-
-  (defun csh-loaded-isa (pkg name)
-    (let ((s (csh-sym pkg name)))
-      (and s (core::find-regs s nil) (isa-insn-list s) s)))
-
   (defun dshift-closed-body (dir w dest src1 count-expr)
     "canonical closed-form W-bit double-width shift expression:
        :left  -> (wrap W (logior (ash dest count) (ash (wrap W src1) (- count W))))
@@ -295,10 +172,12 @@
                                      (imf (first imms))
                                      (imname (first imf))
                                      (imw (third imf))
-                                     ;; Determine effective width W (32 vs 64) from live traps or imms width
-                                     (w-cands (remove-duplicates (list (if (and mfix (= (cdar mfix) 0)) 32 64) 64 32))))
+                                     ;; the width W: the registers', or half of it (a mode bit 0 tries half first)
+                                     (g (host-gpr-width isa))
+                                     (w-cands (remove-duplicates (list (if (and mfix (= (cdar mfix) 0)) (floor g 2) g)
+                                                                       g (floor g 2)))))
                                 (dolist (w w-cands)
-                                  (let* ((wb (if (= w 64) 6 5))
+                                  (let* ((wb (integer-length (1- w)))
                                          (raw-sub (append (list (cons (list :reg r0) 's0)
                                                                 (cons (list :reg r1) 's1)
                                                                 (cons imname 'k))
@@ -380,7 +259,7 @@
       (cond
         ;; DEFINSN tile (e.g. A64 EXTR)
         (insn-name
-         (let* ((wb (if (= w 64) 6 5))
+         (let* ((wb (integer-length (1- w)))
                 (raw (getf tile :raw))
                 (body (getf tile :body))
                 (cmin (or (getf tile :count-min) 0))
@@ -399,20 +278,24 @@
                (let ((r (funcall (third e) tile ks)))
                  (when r (return r))))))))))
 
-  (defun host-carry-tiles-of (host-key key)
-    "what the host layer of HOST-KEY derives under KEY of its table (DEFINE-ISEL-HOST-ENTRY): :CARRY-CHAINS, :CARRY-TILES
-     or :DSHIFT-TILES, each a function of the host's name. NIL when it attached none"
-    (let* ((host (if (eq host-key :x86-64) :x86 host-key))
-           (e (find-if (lambda (e) (and (eq (first e) host) (eq (second e) key))) *isel-host-entries*)))
-      (and e (funcall (third e) host))))
+  (defun host-fact (host key)
+    "KEY of HOST's table (DEFINE-ISEL-HOST, DEFINE-ISEL-HOST-ENTRY), nil when it has none"
+    (let ((e (find-if (lambda (e) (and (eq (first e) host) (eq (second e) key))) *isel-host-entries*)))
+      (if e (third e) (getf (cdr (assoc host *isel-hosts*)) key))))
 
-  (defun host-dshift-tiles (host-key)
-    "unified entry point returning SAT-proved double-width shift tiles for HOST-KEY
-     (:i386, :x86, :a64, :ppc, :rv64, :cdc6600)"
-    (case host-key
-      (:a64  (let ((isa (csh-loaded-isa "ISA.A64" "A64")))
-               (when isa (definsn-dshift-tiles isa))))
-      (t (host-carry-tiles-of host-key :dshift-tiles))))
+  (defun host-derived (host key derive)
+    "what HOST's own layer derives under KEY of its table (x86carry.lisp, from DEFX86), a function of the host's name;
+     else DERIVE of the DEFINSN ISA its table names (:ISA), when that ISA has flags"
+    (let ((own (host-fact host key))
+          (isa (host-fact host :isa)))
+      (cond (own (funcall own host))
+            ((and isa (some (lambda (f) (or (eq (core::rf-role f) :flags) (core::rf-fields f)))
+                            (core::find-regs isa nil)))
+             (funcall derive isa)))))
+
+  (defun host-dshift-tiles (host)
+    "the SAT-proved double-width shift tiles of HOST, a host table's name"
+    (host-derived host :dshift-tiles #'definsn-dshift-tiles))
 
   ;; ---- universal SAT-proved carry-chain pair derivation (DEFX86 & DEFINSN) --------------
   ;; A carry-chain entry describes a SAT-proved two-limb (or chained middle-limb) pair
@@ -486,15 +369,6 @@
         (walk x))
       (nreverse out)))
 
-  (defun definsn-carry-fixed (insn)
-    "fixed control/mode fields (zero-shift, oe=0, rc=0) for scanning DEFINSN carry instructions"
-    (let ((fnames (mapcar #'first (insn-fields insn)))
-          (fix nil))
-      (dolist (f fnames (nreverse fix))
-        (let ((n (symbol-name f)))
-          (when (member n '("SHIFT" "IMM6" "OE" "RC") :test #'string=)
-            (push (cons f 0) fix))))))
-
   (defun definsn-carry-candidates (isa)
     "scan ISA's DEFINSN list via GUEST-WRITES to discover all 2-GPR carry producers and
      carry consumers, returning (values producers consumers)"
@@ -503,10 +377,11 @@
            (consumers nil))
       (dolist (insn (isa-insn-list isa) (values (nreverse producers) (nreverse consumers)))
         (when (insn-body insn)
-          (let* ((fields (insn-fields insn))
-                 (fix (definsn-carry-fixed insn))
-                 (free (remove-if (lambda (f) (assoc (first f) fix)) fields)))
-            ;; 3 free fields = 1 dest GPR + 2 source GPRs
+          (let* ((free (guest-register-fields insn))
+                 ;; every other field is a mode or a shift count: 0, and the proof judges the result
+                 (fix (loop for f in (insn-fields insn)
+                            unless (member (first f) free) collect (cons (first f) 0))))
+            ;; 1 destination and 2 source registers
             (when (= (length free) 3)
               (let* ((base (remove-if (lambda (a) (assoc (car a) fix)) (guest-assumptions insn)))
                      (assume (append fix base)))
@@ -524,31 +399,31 @@
                              (sub-fix (mapcar (lambda (kv) (cons (car kv) (cdr kv))) fix))
                              (ve (simp (let-inline (sublis sub-fix raw-v :test #'equal))))
                              (rsrcs (loop for f in free
-                                          when (and (not (eq (first f) (second dst-key)))
-                                                    (tree-has (list :reg (first f)) ve))
-                                            collect (first f)))
+                                          when (and (not (eq f (second dst-key)))
+                                                    (tree-has (list :reg f) ve))
+                                            collect f))
                              (freads (find-flag-reads ve)))
                         (when (and (= (length rsrcs) 2) (not (eq ve :unknown)) (not (mentions-p ve '(:unknown))))
                           ;; Infer operation width from top-level (wrap W ...) or GPR slot width
                           (let* ((w (if (and (consp ve) (eq (car ve) 'wrap) (integerp (second ve)))
                                         (second ve)
                                         (or (gpr-slot-width insn) 64)))
-                                 ;; Identify carry flag write: one whose expression uses carry-out / borrow-out
-                                 (cf-w (find-if (lambda (fw)
-                                                  (let ((fe (simp (let-inline (sublis sub-fix (cdr fw) :test #'equal)))))
-                                                    (or (mentions-p fe '(carry-out borrow-out))
-                                                        (member (symbol-name (third (second (car fw))))
-                                                                '("C" "CA" "CF") :test #'string=))))
-                                                flag-ws))
-                                 (cf-place (and cf-w (second (car cf-w))))
-                                 (cf-expr (and cf-w (simp (let-inline (sublis sub-fix (cdr cf-w) :test #'equal))))))
+                                 ;; each flag write, as (place . value): which one is the carry, the chain's
+                                 ;; proof says; one whose value is a carry or a borrow is tried first
+                                 (flags (stable-sort
+                                         (mapcar (lambda (fw)
+                                                   (cons (second (car fw))
+                                                         (simp (let-inline (sublis sub-fix (cdr fw) :test #'equal)))))
+                                                 flag-ws)
+                                         (lambda (a b) (and (mentions-p (cdr a) '(carry-out borrow-out))
+                                                            (not (mentions-p (cdr b) '(carry-out borrow-out))))))))
                             (cond
                               ;; Consumer: reads exactly 1 flag in GPR write (ADC/ADCS/SBC/SBCS/adde/subfe)
                               ((= (length freads) 1)
                                (let* ((in-flag (first freads))
                                       (clean-v (subst 'hw-cin in-flag ve :test #'equal))
-                                      (clean-c (and cf-expr (equal cf-place in-flag)
-                                                    (subst 'hw-cin in-flag cf-expr :test #'equal))))
+                                      (cout (cdr (assoc in-flag flags :test #'equal)))
+                                      (clean-c (and cout (subst 'hw-cin in-flag cout :test #'equal))))
                                  (when (and (not (reads-other-state-p clean-v isa))
                                             (or (null clean-c) (not (reads-other-state-p clean-c isa))))
                                    (let ((entry (list insn w (first rsrcs) (second rsrcs)
@@ -556,12 +431,11 @@
                                      (push entry consumers)
                                      (when clean-c (push entry producers))))))
                               ;; Producer (no carry-in): writes GPR + carry flag (ADDS/SUBS/addc/subfc)
-                              ((and (null freads) cf-expr
-                                    (not (reads-other-state-p ve isa))
-                                    (not (reads-other-state-p cf-expr isa)))
-                               (push (list insn w (first rsrcs) (second rsrcs)
-                                           ve cf-expr cf-place nil fix)
-                                     producers))))))))))))))))
+                              ((and (null freads) (not (reads-other-state-p ve isa)))
+                               (loop for (place . e) in flags
+                                     unless (reads-other-state-p e isa)
+                                       do (push (list insn w (first rsrcs) (second rsrcs) ve e place nil fix)
+                                                producers)))))))))))))))))
 
   (defvar *definsn-carry-cache* (make-hash-table :test 'eq)
     "cache of ISA -> derived SAT-proved carry chains")
@@ -637,42 +511,24 @@
                           :carry-width (getf ch :width)
                           :carry-kind (getf ch :kind))))
 
-  (defun host-carry-chains (host-key)
-    "unified entry point returning SAT-proved carry-chain descriptors for HOST-KEY
-     (:i386, :x86, :a64, :ppc; flagless hosts :rv64 / :cdc6600 return nil)"
-    (case host-key
-      (:a64  (let ((isa (csh-loaded-isa "ISA.A64" "A64")))
-               (when isa (definsn-carry-chains isa))))
-      ((:ppc :ppu)
-       (let ((isa (csh-loaded-isa "ISA.PPC" "PPU")))
-         (when isa (definsn-carry-chains isa))))
-      (t (host-carry-tiles-of host-key :carry-chains))))
+  (defun host-carry-chains (host)
+    "the SAT-proved carry-chain descriptors of HOST, a host table's name; nil on a host with no flags"
+    (host-derived host :carry-chains #'definsn-carry-chains))
 
-  (defun host-carry-tiles (host-key)
-    "unified entry point returning single-result carry tiles for HOST-KEY"
-    (case host-key
-      (:a64  (let ((isa (csh-loaded-isa "ISA.A64" "A64")))
-               (when isa (definsn-carry-tiles isa))))
-      ((:ppc :ppu)
-       (let ((isa (csh-loaded-isa "ISA.PPC" "PPU")))
-         (when isa (definsn-carry-tiles isa))))
-      (t (host-carry-tiles-of host-key :carry-tiles))))
+  (defun host-carry-tiles (host)
+    "the single-result carry tiles of HOST, a host table's name"
+    (host-derived host :carry-tiles #'definsn-carry-tiles))
 
   ;; ---- universal wide-guest multi-limb fusion (carry chains & double-width shifts) ------
   ;; Given any wide guest expression (e.g. 64-bit PPU/MIPS/A64/R5900 or 128-bit SPU/VU
-  ;; add, sub, or shift across limb boundaries) and any target host (:i386, :x86, :a64,
-  ;; :ppu, :rv64, :cdc6600), splits the expression via split.lisp's WIDE-SPLIT at the
-  ;; host's limb width L, selects the host's SAT-proved carry-chain or double-shift tiles
+  ;; add, sub, or shift across limb boundaries) and any host, named by its table, splits the
+  ;; expression via split.lisp's WIDE-SPLIT at the host's limb width L, selects the host's SAT-proved carry-chain or double-shift tiles
   ;; (or software carry fallback on flagless hosts), and SAT-proves the reassembled N-limb
   ;; host chain against the full wide guest expression!
 
-  (defun host-limb-width (host-key &optional guest-width)
-    "limb width L for HOST-KEY (derived from DEFREGS where available): 32 on IA-32, 64 on
-     x86-64/A64/PPU/RV64, 32 on 60-bit CDC 6600 for power-of-two wide guests"
-    (let ((hw (case host-key
-                (:i386 32)
-                (:cdc6600 60)
-                (t 64))))
+  (defun host-limb-width (host &optional guest-width)
+    "limb width of HOST, the bits of its :gpr file (DEFREGS), at most 64; with GUEST-WIDTH, its limbs"
+    (let ((hw (min (host-gpr-width (host-fact host :isa)) 64)))
       (if guest-width
           (wide-limb-spec guest-width hw)
           hw)))
@@ -700,7 +556,7 @@
   (defun fuse-wide-limb-chain (expr guest-width host-key &key (verify t) (reg-stride 32)
                                                            limb-width (reg-fields '(a b)))
     "Fuse a wide guest expression EXPR of width GUEST-WIDTH (e.g. 64 or 128 bits) onto
-     HOST-KEY (:i386, :x86, :a64, :ppu, :rv64, :cdc6600) using its SAT-proved derived
+     HOST-KEY (a host table's name) using its SAT-proved derived
      carry-chain or double-width shift tiles (or software carry fallback on flagless hosts).
      Returns a plist describing the fused limb sequence, instruction count vs naive split,
      host ops, and SAT proof of the reassembled wide result."
@@ -711,8 +567,8 @@
         (when (and parts (>= n 2) (not (wide-split-none-p parts)))
           (let* ((head (if (and (consp expr) (eq (car expr) 'wrap)) (third expr) expr))
                  (op (and (consp head) (car head)))
-                 (chains (host-carry-chains host-key))
-                 (dshifts (host-dshift-tiles host-key))
+                 (chains (and (member op '(+ -)) (host-carry-chains host-key)))
+                 (dshifts (and (eq op 'ash) (host-dshift-tiles host-key)))
                  (view (loop for f in reg-fields
                              collect (cons (list :reg f)
                                            (wide-reassemble

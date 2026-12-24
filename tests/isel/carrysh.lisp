@@ -42,6 +42,13 @@
                     (getf ch :chained-in) (getf ch :chained-out)
                     (getf ch :lo-op) (getf ch :hi-op)))))
 
+      ;; a host no pass names, its table saying its ISA and no more
+      (define-isel-host-entry :unlisted :isa 'isa.a64::a64)
+      (assert-csh (equal (mapcar (lambda (c) (getf c :lo-op)) (host-carry-chains :unlisted))
+                         (mapcar (lambda (c) (getf c :lo-op)) (host-carry-chains :a64)))
+                  "a host named nowhere got no carry chains from its description")
+      (assert-csh (= (host-limb-width :unlisted) 64) "a host named nowhere got no limb width")
+
       ;; Verify IA-32 single-result (:cf ...) carry tiles exist (completing i386 host checklist)
       (let* ((i386-cf (host-carry-tiles :i386))
              (cf-cnt (count-if (lambda (tl) (eq (car (getf tl :op)) :cf)) i386-cf))
@@ -135,9 +142,9 @@
       ;;; ====================================================================
       (format t "=== 4. flagfuse & Wide-Limb Carry/Double-Shift Fusion (SAT) ===~%")
       ;; flagfuse :i386, :a64, and :ppu host models + derived-chain wiring
-      (let ((i386-fm (standard-host-flag-model :i386))
-            (a64-fm  (standard-host-flag-model :a64))
-            (ppu-fm  (standard-host-flag-model :ppu)))
+      (let ((i386-fm (host-flag-model :i386))
+            (a64-fm  (host-flag-model :a64))
+            (ppu-fm  (host-flag-model :ppc)))
         (assert-csh (and (= (getf i386-fm :gpr-width) 32)
                          (getf i386-fm :has-flags-p)
                          (equal (getf i386-fm :hw-carry-widths) '(8 16 32)))
@@ -186,8 +193,8 @@
                  ("128b sub -> a64 (2x64)"    (- (:reg a) (:reg b))         128 :a64     nil :wide-hw-carry-chain 2)
                  ("128b shl13 -> a64 (2x64)"  (ash (:reg a) 13)             128 :a64     nil :wide-dshift         2)
                  ("128b shr13 -> a64 (2x64)"  (ash (wrap 128 (:reg a)) -13) 128 :a64     nil :wide-dshift         2)
-                 ("128b add -> ppu (2x64)"    (+ (:reg a) (:reg b))         128 :ppu     nil :wide-hw-carry-chain 2)
-                 ("128b sub -> ppu (2x64)"    (- (:reg a) (:reg b))         128 :ppu     nil :wide-hw-carry-chain 2)
+                 ("128b add -> ppc (2x64)"    (+ (:reg a) (:reg b))         128 :ppc     nil :wide-hw-carry-chain 2)
+                 ("128b sub -> ppc (2x64)"    (- (:reg a) (:reg b))         128 :ppc     nil :wide-hw-carry-chain 2)
                  ("128b add -> rv64 (SW)"     (+ (:reg a) (:reg b))         128 :rv64    nil :wide-sw-carry-chain 4)))
         (destructuring-bind (title expr gw hk lw want-kind want-insns) case
           (let ((r (fuse-wide-limb-chain expr gw hk :limb-width lw :verify t)))

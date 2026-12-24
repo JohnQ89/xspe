@@ -2,9 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Host-neutral and guest-neutral flag optimisation derived strictly from
-;;;; declarative ISA semantics (DEFREGS, DEFINSN, DEFX86), block-level per-flag
-;;;; liveness (src/isel/liveness.lisp), declarative host flag/branch capability
-;;;; costs, and bit-exact SAT verification (src/isel/prove.lisp).
+;;;; ISA semantics (DEFREGS, DEFINSN; DEFX86 through flagx86.lisp), block-level
+;;;; per-flag liveness (src/isel/liveness.lisp), the hosts' flag models
+;;;; (HOST-FLAG-MODEL) and bit-exact SAT verification (src/isel/prove.lisp).
 ;;;;
 ;;;; Two universal solver-backed mechanisms:
 ;;;;
@@ -34,9 +34,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(;; Declarative host flag/branch capability models
-            make-host-flag-model derive-host-flag-model standard-host-flag-model
-            host-eager-flag-cost host-fused-op-cost
+  (export '(;; the host's flag and branch model
+            host-flag-model host-eager-flag-cost host-fused-op-cost
             ;; Universal guest step semantic extraction
             extract-step-semantics extract-block-semantics
             ;; Producer-reader flag fusion & carry-chain fusion (SAT-proved)
@@ -50,330 +49,56 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   ;;; ============================================================================
-  ;;; Part 1: Declarative Host Flag & Branch Capability Model
+  ;;; Part 1: the host's flag and branch model
   ;;; ============================================================================
 
-  (defun make-host-flag-model (&key name (gpr-width 64)
-                                    has-flags-p
-                                    has-cmp-branch-p
-                                    has-cbz-p
-                                    has-record-alu-p
-                                    has-record-cmp-alu-p
-                                    separate-signed-unsigned-cmp-p
-                                    has-cmov-p
-                                    has-setcc-p
-                                    native-flag-isa
-                                    (hw-carry-widths nil)
-                                    (native-compare-widths '(32 64))
-                                    (eager-flag-costs nil)
-                                    (fused-costs nil)
-                                    (lazy-costs nil)
-                                    (lower-ops nil))
-    "Declarative description of a host ISA's flag, comparison, branch, select,
-     and carry capabilities and costs (in host instructions). The core optimiser
-     reads only these facts and weights — never host ISA names."
-    (list :name name
-          :gpr-width gpr-width
-          :has-flags-p has-flags-p
-          :has-cmp-branch-p has-cmp-branch-p
-          :has-cbz-p has-cbz-p
-          :has-record-alu-p has-record-alu-p
-          :has-record-cmp-alu-p has-record-cmp-alu-p
-          :separate-signed-unsigned-cmp-p separate-signed-unsigned-cmp-p
-          :has-cmov-p has-cmov-p
-          :has-setcc-p has-setcc-p
-          :native-flag-isa native-flag-isa
-          :hw-carry-widths hw-carry-widths
-          :native-compare-widths native-compare-widths
-          :eager-flag-costs eager-flag-costs
-          :fused-costs fused-costs
-          :lazy-costs lazy-costs
-          :lower-ops lower-ops))
+  (defun branch-compare-arities (isa)
+    "how many registers the conditions of ISA's branches compare, among 1 (with zero) and 2, from its semantics"
+    (let ((*pure-fns* (guest-readers isa))
+          (places (liveness-control-places isa))
+          (out nil))
+      (dolist (insn (isa-insn-list isa) out)
+        (when (and (insn-body insn) (mentions-p (insn-canon insn) (mapcar #'car places)))
+          (loop for (place . value) in (latest-writes (guest-writes insn (guest-assumptions insn) :static-pc t))
+                for p = (if (and (consp place) (eq (car place) :place)) (second place) place)
+                when (or (member p places :test #'equal)
+                         (and (consp p) (eq (car p) :slot) (eq (liveness-sym (second p)) 'npc)))
+                  do (let ((c (extract-if-cond value))
+                           (regs nil))
+                       (labels ((walk (x)
+                                  (when (and (consp x) (not (eq (car x) 'quote)))
+                                    (cond ((or (eq (car x) :reg) (and (eq (car x) :rf) (cddr x) (symbolp (third x))))
+                                           (pushnew x regs :test #'equal))
+                                          (t (mapc #'walk (cdr x)))))))
+                         (when (and c (not (expr-contains-flag-p c)))
+                           (walk c)
+                           (when (<= 1 (length regs) 2)
+                             (pushnew (length regs) out))))))))))
 
-  (defun derive-host-flag-model (host-isa &key name
-                                          has-cmp-branch-p has-cbz-p
-                                          has-record-alu-p has-record-cmp-alu-p
-                                          separate-signed-unsigned-cmp-p
-                                          has-cmov-p has-setcc-p
-                                          native-flag-isa
-                                          hw-carry-widths native-compare-widths
-                                          eager-flag-costs fused-costs lazy-costs
-                                          lower-ops)
-    "Derive a host flag capability model from HOST-ISA's DEFREGS declarations
-     (GPR width and presence of hardware flag/condition registers) combined with
-     declarative capability weights."
-    (let* ((regs (and host-isa (core::find-regs host-isa nil)))
-           (gpr-f (and regs (find :gpr regs :key #'core::rf-role)))
-           (gpr-w (or (and gpr-f
-                           (let ((core::*isa-context* host-isa))
-                             (core::static-value (core::rf-width gpr-f) nil)))
-                      64))
-           (flag-regs (and host-isa (isa-flag-registers host-isa :include-fielded t)))
-           (has-flags (not (null flag-regs))))
-      (make-host-flag-model
-       :name (or name host-isa)
-       :gpr-width gpr-w
-       :has-flags-p has-flags
-       :has-cmp-branch-p has-cmp-branch-p
-       :has-cbz-p has-cbz-p
-       :has-record-alu-p has-record-alu-p
-       :has-record-cmp-alu-p has-record-cmp-alu-p
-       :separate-signed-unsigned-cmp-p separate-signed-unsigned-cmp-p
-       :has-cmov-p has-cmov-p
-       :has-setcc-p has-setcc-p
-       :native-flag-isa native-flag-isa
-       :hw-carry-widths hw-carry-widths
-       :native-compare-widths (or native-compare-widths (list gpr-w))
-       :eager-flag-costs eager-flag-costs
-       :fused-costs fused-costs
-       :lazy-costs lazy-costs
-       :lower-ops lower-ops)))
-
-  (defun find-loaded-isa (pkg-name isa-name)
-    "Return the ISA symbol PKG-NAME::ISA-NAME if its package and DEFREGS are loaded, else nil."
-    (let ((pkg (find-package pkg-name)))
-      (when pkg
-        (let ((sym (find-symbol isa-name pkg)))
-          (when (and sym (core::find-regs sym nil))
-            sym)))))
-
-  (defun standard-host-flag-model (kind)
-    "Return a declarative host flag/branch capability model for KIND
-     (:ppu, :a64, :rv64, :x86-64, :i386, or :cdc6600), deriving DEFREGS facts whenever
-     the host ISA is loaded."
-    (ecase kind
-      (:ppu
-       (let ((isa (find-loaded-isa "ISA.PPC" "PPU")))
-         (derive-host-flag-model
-          isa :name :ppu
-          :has-cmp-branch-p nil
-          :has-cbz-p nil
-          :has-record-alu-p t
-          :has-record-cmp-alu-p nil       ; Rc=1 compares result vs 0 only, not unsigned a vs b
-          :separate-signed-unsigned-cmp-p t ; cmpd/cmpw vs cmpld/cmplw set distinct CR0 orders
-          :has-cmov-p t
-          :has-setcc-p nil
-          :hw-carry-widths '(64)          ; PPU XER[CA] is 64-bit carry in 64-bit mode
-          :native-compare-widths '(32 64)
-          :eager-flag-costs '((zf . 3) (z . 3) (sf . 1) (n . 1)
-                              (cf . 3) (c . 3) (of . 4) (v . 4)
-                              (pf . 5) (af . 3) (:default . 3))
-          :fused-costs '((:cmp-branch . 2)         ; cmpw/cmpd/cmplw/cmpld + bc
-                         (:test-self-branch . 2)   ; cmpwi/cmpdi r, 0 + bc
-                         (:test-and-branch . 2)    ; and. tmp, a, b + bc
-                         (:alu-z-branch . 1)       ; alu. (Rc=1) + bc (1 extra insn)
-                         (:alu-cmp-branch . 2)     ; cmp/cmpl + bc
-                         (:cmp-setcc . 3)          ; cmp + mfcr + rlwinm (+ xori for negated)
-                         (:cmp-cmov . 2)           ; cmp + isel
-                         (:hw-carry-extra . 0)     ; addc + adde / subfc + subfe (0 extra)
-                         (:sw-carry-extra . 2)     ; srdi 32 + add (for 32-bit carry on 64-bit PPU)
-                         (:const-carry-extra . 0)) ; clc+adc -> add (eliminates clc)
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 1)         ; second bc reuses CR0 (1 insn)
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s32 . cmpw) (:cmp-s64 . cmpd)
-                       (:cmp-u32 . cmplw) (:cmp-u64 . cmpld)
-                       (:cmp-z32 . cmpwi) (:cmp-z64 . cmpdi)
-                       (:test-and . and.) (:record-add . add.) (:record-sub . subf.)
-                       (:branch-cc . bc) (:setcc . cmp+mfcr+rlwinm) (:cmov . isel)
-                       (:carry-add-lo . addc) (:carry-add-hi . adde)
-                       (:carry-sub-lo . subfc) (:carry-sub-hi . subfe)
-                       (:sw-carry-lo . add) (:sw-carry-extract . srdi) (:sw-carry-hi . add)
-                       (:add-plain . add) (:sub-plain . subf)))))
-      (:a64
-       (let ((isa (find-loaded-isa "ISA.A64" "A64")))
-         (derive-host-flag-model
-          isa :name :a64
-          :has-cmp-branch-p nil
-          :has-cbz-p t
-          :has-record-alu-p t
-          :has-record-cmp-alu-p t         ; ADDS/SUBS set full NZCV (signed + unsigned)
-          :separate-signed-unsigned-cmp-p nil
-          :has-cmov-p t
-          :has-setcc-p t
-          :hw-carry-widths '(32 64)
-          :native-compare-widths '(32 64)
-          :eager-flag-costs '((zf . 2) (z . 2) (sf . 1) (n . 1)
-                              (cf . 2) (c . 2) (of . 3) (v . 3)
-                              (pf . 5) (af . 3) (:default . 3))
-          :fused-costs '((:cmp-branch . 2)         ; subs xzr, a, b + b.cond
-                         (:test-self-branch . 1)   ; cbz / cbnz
-                         (:test-and-branch . 2)    ; tst a, b + b.eq/b.ne
-                         (:alu-z-branch . 1)       ; cbz/cbnz or adds/subs + b.cond
-                         (:alu-cmp-branch . 1)     ; adds/subs + b.cond (native NZCV!)
-                         (:cmp-setcc . 2)          ; cmp + cset
-                         (:cmp-cmov . 2)           ; cmp + csel
-                         (:hw-carry-extra . 0)     ; adds + adcs / subs + sbcs
-                         (:sw-carry-extra . 2)
-                         (:const-carry-extra . 0))
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 1)         ; second b.cond reuses NZCV
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s32 . subs-w) (:cmp-s64 . subs-x)
-                       (:cmp-u32 . subs-w) (:cmp-u64 . subs-x)
-                       (:cmp-z32 . cbz-w) (:cmp-z64 . cbz-x)
-                       (:test-and . tst) (:record-add . adds) (:record-sub . subs)
-                       (:branch-cc . b.cond) (:setcc . cset) (:cmov . csel)
-                       (:carry-add-lo . adds) (:carry-add-hi . adcs)
-                       (:carry-sub-lo . subs) (:carry-sub-hi . sbcs)
-                       (:sw-carry-lo . add) (:sw-carry-extract . lsr) (:sw-carry-hi . add)
-                       (:add-plain . add) (:sub-plain . sub)))))
-      (:rv64
-       (let ((isa (find-loaded-isa "ISA.RV64" "RV64")))
-         (derive-host-flag-model
-          isa :name :rv64
-          :has-cmp-branch-p t
-          :has-cbz-p t
-          :has-record-alu-p nil
-          :has-cmov-p nil
-          :has-setcc-p t
-          :hw-carry-widths '()            ; RV64 has NO hardware flags/carry register
-          :native-compare-widths '(64)
-          :eager-flag-costs '((zf . 2) (z . 2) (sf . 1) (n . 1)
-                              (cf . 2) (c . 2) (of . 4) (v . 4)
-                              (pf . 6) (af . 3) (:default . 3))
-          :fused-costs '((:cmp-branch . 1)         ; beq / bne / blt / bge / bltu / bgeu
-                         (:test-self-branch . 1)   ; beq / bne r, x0
-                         (:test-and-branch . 2)    ; and tmp, a, b + beq/bne tmp, x0
-                         (:alu-z-branch . 1)       ; beq/bne res, x0
-                         (:alu-cmp-branch . 1)     ; blt/bltu/beq on operands
-                         (:cmp-setcc . 1)          ; slt / sltu / seqz / snez
-                         (:cmp-cmov . 3)           ; bcc + mv
-                         (:hw-carry-extra . 2)
-                         (:sw-carry-extra . 2)     ; sltu carry, lo, a + add hi, hi, carry
-                         (:const-carry-extra . 0))
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 1)         ; direct beq/blt per branch (1 insn each)
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s32 . blt) (:cmp-s64 . blt)
-                       (:cmp-u32 . bltu) (:cmp-u64 . bltu)
-                       (:cmp-z32 . beq-x0) (:cmp-z64 . beq-x0)
-                       (:test-and . and) (:record-add . add) (:record-sub . sub)
-                       (:branch-cc . bcc) (:setcc . sltu) (:cmov . bcc+mv)
-                       (:sw-carry-lo . add) (:sw-carry-extract . sltu) (:sw-carry-hi . add)
-                       (:add-plain . add) (:sub-plain . sub)))))
-      (:x86-64
-       (let ((isa (find-loaded-isa "ISA.X86" "X86")))
-         (derive-host-flag-model
-          isa :name :x86-64
-          :has-cmp-branch-p nil
-          :has-cbz-p nil
-          :has-record-alu-p t
-          :has-record-cmp-alu-p t
-          :separate-signed-unsigned-cmp-p nil
-          :has-cmov-p t
-          :has-setcc-p t
-          :native-flag-isa isa
-          :hw-carry-widths '(8 16 32 64)
-          :native-compare-widths '(8 16 32 64)
-          :eager-flag-costs '((zf . 0) (z . 1) (sf . 0) (n . 1)
-                              (cf . 0) (c . 1) (of . 0) (v . 1)
-                              (pf . 0) (af . 0) (:default . 1))
-          :fused-costs '((:cmp-branch . 2)
-                         (:test-self-branch . 2)
-                         (:test-and-branch . 2)
-                         (:alu-z-branch . 1)
-                         (:alu-cmp-branch . 1)
-                         (:cmp-setcc . 2)
-                         (:cmp-cmov . 2)
-                         (:hw-carry-extra . 0)
-                         (:sw-carry-extra . 2)
-                         (:const-carry-extra . 0))
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 1)
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s32 . cmp) (:cmp-s64 . cmp)
-                       (:cmp-u32 . cmp) (:cmp-u64 . cmp)
-                       (:cmp-z32 . test) (:cmp-z64 . test)
-                       (:test-and . test) (:record-add . add) (:record-sub . sub)
-                       (:branch-cc . jcc) (:setcc . setcc) (:cmov . cmovcc)
-                       (:carry-add-lo . add) (:carry-add-hi . adc)
-                       (:carry-sub-lo . sub) (:carry-sub-hi . sbb)
-                       (:add-plain . add) (:sub-plain . sub)))))
-      (:i386
-       (let ((isa (find-loaded-isa "ISA.I386" "I386")))
-         (derive-host-flag-model
-          isa :name :i386
-          :has-cmp-branch-p nil
-          :has-cbz-p nil
-          :has-record-alu-p t
-          :has-record-cmp-alu-p t
-          :separate-signed-unsigned-cmp-p nil
-          :has-cmov-p nil
-          :has-setcc-p t
-          :native-flag-isa isa
-          :hw-carry-widths '(8 16 32)
-          :native-compare-widths '(8 16 32)
-          :eager-flag-costs '((zf . 1) (z . 1) (sf . 1) (n . 1)
-                              (cf . 2) (c . 2) (of . 2) (v . 2)
-                              (pf . 1) (af . 1) (:default . 2))
-          :fused-costs '((:cmp-branch . 2)
-                         (:test-self-branch . 2)
-                         (:test-and-branch . 2)
-                         (:alu-z-branch . 1)
-                         (:alu-cmp-branch . 1)
-                         (:cmp-setcc . 2)
-                         (:cmp-cmov . 3)
-                         (:hw-carry-extra . 0)
-                         (:sw-carry-extra . 2)
-                         (:const-carry-extra . 0))
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 1)
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s32 . cmp) (:cmp-u32 . cmp)
-                       (:cmp-z32 . test)
-                       (:test-and . test) (:record-add . add) (:record-sub . sub)
-                       (:branch-cc . jcc) (:setcc . setcc) (:cmov . jcc+mov)
-                       (:carry-add-lo . add) (:carry-add-hi . adc)
-                       (:carry-sub-lo . sub) (:carry-sub-hi . sbb)
-                       (:dshift-left . shld) (:dshift-right . shrd)
-                       (:add-plain . add) (:sub-plain . sub)))))
-      (:cdc6600
-       (let ((isa (find-loaded-isa "ISA.CDC60" "CDC6600")))
-         (derive-host-flag-model
-          isa :name :cdc6600
-          :has-cmp-branch-p t
-          :has-cbz-p t
-          :has-record-alu-p nil
-          :has-cmov-p nil
-          :has-setcc-p nil
-          :hw-carry-widths '()            ; CDC 6600 has NO hardware flags/carry register
-          :native-compare-widths '(18 60)
-          :eager-flag-costs '((zf . 2) (z . 2) (sf . 2) (n . 2)
-                              (cf . 3) (c . 3) (of . 4) (v . 4)
-                              (pf . 7) (af . 4) (:default . 3))
-          :fused-costs '((:cmp-branch . 2)         ; ixs diff, a, b + jzr/jng (or jeq/jlt on B regs)
-                         (:cmp-eq-branch . 1)      ; jeq/jne on B-regs or ixs+jzr
-                         (:test-self-branch . 1)   ; jzr / jnz / jpl / jng
-                         (:test-and-branch . 2)    ; bxand tmp, a, b + jzr/jnz
-                         (:alu-z-branch . 1)       ; jzr / jnz directly on result Xj
-                         (:alu-cmp-branch . 2)     ; ixs + jng/jpl
-                         (:cmp-setcc . 3)
-                         (:cmp-cmov . 3)
-                         (:hw-carry-extra . 2)
-                         (:sw-carry-extra . 2)     ; ax carry, sum, 8 + ix hi, hi, carry
-                         (:const-carry-extra . 0)) ; clc+adc -> ix (0 extra, eliminates clc!)
-          :lazy-costs '((:save-res . 0)
-                        (:save-operand . 1)
-                        (:exit-store-state . 3)
-                        (:reuse-hw-cc . 2)
-                        (:branch-from-cc . 1))
-          :lower-ops '((:cmp-s8 . ixs+jng) (:cmp-u8 . ixs+jng)
-                       (:cmp-z8 . jzr) (:cmp-z60 . jzr)
-                       (:test-and . bxand) (:record-add . ix) (:record-sub . ixs)
-                       (:branch-cc . jzr/jnz/jng/jpl) (:setcc . ixs+ax) (:cmov . jzr+bx)
-                       (:sw-carry-lo . ix) (:sw-carry-extract . ax) (:sw-carry-hi . ix)
-                       (:add-plain . ix) (:sub-plain . ixs)))))))
+  (defun host-flag-model (host)
+    "what the flag optimiser knows of HOST, a host table's name. Derived from its ISA (the table's :ISA): the
+     register width, a flags register, condition codes (DEFREGS :codes: one compare answers both orders), branches
+     that compare registers, and the carry widths (HOST-CARRY-CHAINS). Declared by the host's layer (:FLAG-COSTS),
+     as no cost model or description gives them yet: the instruction counts (:EAGER, :FUSED, :LAZY) and the
+     names of the host operations (:LOWER)"
+    (let ((isa (host-fact host :isa))
+          (declared (host-fact host :flag-costs)))
+      (unless (and isa declared)
+        (error "flagfuse: host ~S declares no :ISA and :FLAG-COSTS" host))
+      (let ((arities (branch-compare-arities isa))
+            (zero-p (some (lambda (r) (or (core::rf-zero r) (core::rf-zero-reads r))) (core::find-regs isa))))
+        (list* :name host
+               :isa isa
+               :gpr-width (host-gpr-width isa)
+               :has-flags-p (and (isa-flag-registers isa :include-fielded t) t)
+               :unified-cc-p (core:regs-codes-p isa)
+               :has-cmp-branch-p (and (member 2 arities) t)
+               :has-cbz-p (and (or (member 1 arities) (and (member 2 arities) zero-p)) t)
+               :hw-carry-widths (sort (remove-duplicates
+                                       (loop for ch in (host-carry-chains host)
+                                             unless (getf ch :chained-in) collect (getf ch :width)))
+                                      #'<)
+               declared))))
 
   (defun flag-atom-name (atom)
     "Canonical flag field symbol (in :isel) of ATOM (:flag R f [i]), or nil."
@@ -382,23 +107,28 @@
 
   (defun host-eager-flag-cost (host flag-atom &optional guest-isa)
     "Cost (in host instructions) of eagerly materialising FLAG-ATOM on HOST."
-    (let* ((native (getf host :native-flag-isa))
-           (fname (flag-atom-name flag-atom))
-           (table (getf host :eager-flag-costs)))
-      (if (and native guest-isa (eq native guest-isa))
-          0
+    (let ((fname (flag-atom-name flag-atom))
+          (table (getf host :eager)))
+      (if (eq (getf host :isa) guest-isa)
+          0                             ; the guest's flags are the host's own
           (or (cdr (assoc fname table :test #'core::same-name-p))
-              (cdr (assoc :default table))
-              3))))
+              (cdr (assoc :default table))))))
+
+  (defun host-lower-op (host family &optional width)
+    "HOST's name for operation FAMILY (its :LOWER); where it is declared by width, the narrowest that holds WIDTH"
+    (let ((v (getf (getf host :lower) family)))
+      (if (and (consp v) (consp (car v)))
+          (cdr (or (find-if (lambda (e) (>= (car e) width)) v) (car (last v))))
+          v)))
 
   (defun host-fused-op-cost (host kind &optional width)
     "Cost (in host instructions) of a fused host lowering KIND at WIDTH on HOST."
-    (let* ((table (getf host :fused-costs))
-           (base (or (cdr (assoc kind table)) 2)))
+    (let* ((table (getf host :fused))
+           (base (cdr (assoc kind table))))
       (cond ((eq kind :carry-chain)
              (if (and width (member width (getf host :hw-carry-widths)))
-                 (or (cdr (assoc :hw-carry-extra table)) 0)
-                 (or (cdr (assoc :sw-carry-extra table)) 2)))
+                 (cdr (assoc :hw-carry-extra table))
+                 (cdr (assoc :sw-carry-extra table))))
             (t base))))
 
   ;;; ============================================================================
@@ -495,66 +225,9 @@
       (when (and any (or (place-expr-match-p cur reg-sym isa) (integerp cur)))
         (nreverse pairs))))
 
-  (defun find-x86-form-safe (name)
-    "Look up a DEFX86 form by symbol NAME without requiring isa.x86 at compile time."
-    (let ((pkg (find-package "ISA.X86")))
-      (when pkg
-        (let ((fn (find-symbol "FIND-X86-FORM" pkg)))
-          (when (and fn (fboundp fn))
-            (let ((sym (if (eq (symbol-package name) pkg)
-                           name
-                           (find-symbol (symbol-name name) pkg))))
-              (and sym (funcall fn sym))))))))
-
-  (defun x86-form-accessor (name)
-    "Look up accessor NAME in ISA.X86."
-    (let ((pkg (find-package "ISA.X86")))
-      (and pkg (find-symbol name pkg))))
-
-  (defun infer-x86-op-kind (form-name)
-    "Classify an x86 form name's semantic operation class from its mnemonic prefix."
-    (let* ((s (symbol-name form-name))
-           (dot (position #\. s))
-           (mnem (if dot (subseq s 0 dot) s)))
-      (cond ((string= mnem "ADD") :add)
-            ((string= mnem "ADC") :adc)
-            ((string= mnem "SUB") :sub)
-            ((string= mnem "SBB") :sbb)
-            ((string= mnem "CMP") :cmp)
-            ((string= mnem "TEST") :test)
-            ((string= mnem "AND") :and)
-            ((string= mnem "OR") :or)
-            ((string= mnem "XOR") :xor)
-            ((string= mnem "INC") :inc)
-            ((string= mnem "DEC") :dec)
-            ((string= mnem "CLC") :clc)
-            ((string= mnem "STC") :stc)
-            ((and (>= (length mnem) 3) (string= (subseq mnem 0 3) "SET")) :setcc)
-            ((and (>= (length mnem) 4) (string= (subseq mnem 0 4) "CMOV")) :cmov)
-            ((and (>= (length mnem) 2) (char= (char mnem 0) #\J)) :jcc)
-            (t :other))))
-
-  (defun infer-definsn-op-kind (insn-name)
-    "Classify a DEFINSN name's general operation family (used only as metadata for lazy-state labels)."
-    (let ((s (symbol-name insn-name)))
-      (cond ((or (search "CMP" s) (search "CPX" s) (search "CPY" s)) :cmp)
-            ((search "SUBS" s) :sub)
-            ((search "ADDS" s) :add)
-            ((search "ANDS" s) :and)
-            ((search "ADC" s) :adc)
-            ((search "SBC" s) :sbc)
-            ((search "SUB" s) :sub)
-            ((search "ADD" s) :add)
-            ((search "AND" s) :and)
-            ((or (search "ORA" s) (search "ORR" s)) :or)
-            ((or (search "EOR" s) (search "XOR" s)) :xor)
-            ((or (search "INC" s) (search "INX" s) (search "INY" s)) :inc)
-            ((or (search "DEC" s) (search "DEX" s) (search "DEY" s)) :dec)
-            ((search "CLC" s) :clc)
-            ((search "SEC" s) :sec)
-            ((or (search "LDA" s) (search "LDX" s) (search "LDY" s)) :mov-nz)
-            ((search "CSEL" s) :cmov)
-            (t :other))))
+  (defvar *form-semantics* nil
+    "a function of a step plist (:FORM name ...) -> its descriptor, or nil when it has no such form: a
+     description that is no DEFINSN (flagx86.lisp, DEFX86)")
 
   (defun extract-if-cond (expr)
     "If EXPR is (if cond then else), (wrap w (if cond then else)), or (b2i cond),
@@ -567,167 +240,45 @@
            (values (second expr) 1 0 :b2i))
           (t (values nil nil nil nil))))
 
-  (defun extract-x86-step-semantics (form &key regs same-reg imm-val op-label)
-    "Extract uniform semantic descriptor from a DEFX86 FORM via SYMEXEC.
-     REGS: optional alist mapping operand symbol-name (e.g. \"DEST\" \"SRC\") to
-     guest register index (0..15). SAME-REG: if true, binds both operands to the
-     same register leaf (e.g. TEST rax, rax)."
-    (let* ((isa (find-loaded-isa "ISA.X86" "X86"))
-           (name-fn (x86-form-accessor "X86F-NAME"))
-           (ops-fn (x86-form-accessor "X86F-OPERANDS"))
-           (body-fn (x86-form-accessor "X86F-BODY"))
-           (opsize-fn (x86-form-accessor "X86F-OPSIZE"))
-           (fname (funcall name-fn form))
-           (ops (funcall ops-fn form))
-           (body (funcall body-fn form))
-           (opsize (funcall opsize-fn form))
-           (op-kind (infer-x86-op-kind fname))
-           (pkg (find-package "ISA.X86"))
-           (flag-names '("CF" "PF" "AF" "ZF" "SF" "OF"))
-           (env nil)
-           (fields nil)
-           (op-leaves nil)
-           (width (or (and ops (> (fourth (first ops)) 0) (fourth (first ops)))
-                      (and (> opsize 0) opsize)
-                      64))
-           (first-reg-leaf nil))
-      ;; Bind instruction operands in SYMEXEC env
-      (loop for o in ops
-            for idx from 0
-            do (let* ((osym (first o))
-                      (oclass (third o))
-                      (ow (fourth o))
-                      (reg-hit (cdr (assoc (symbol-name osym) regs :test #'string=))))
-                 (cond
-                   ((member (symbol-name oclass) '("IMM" "REL") :test #'string=)
-                    (if (and imm-val (= idx (1- (length ops))))
-                        (progn
-                          (push (cons osym imm-val) env)
-                          (push (cons osym imm-val) op-leaves))
-                        (progn
-                          (push (cons osym osym) env)
-                          (push (cons osym ow) fields)
-                          (push (cons osym osym) op-leaves))))
-                   (t
-                    (let* ((rleaf (cond (reg-hit (list :reg reg-hit))
-                                        ((and same-reg first-reg-leaf) first-reg-leaf)
-                                        (t (list :reg idx))))
-                           (val (if (< ow 64) `(wrap ,ow ,rleaf) rleaf)))
-                      (unless first-reg-leaf (setq first-reg-leaf rleaf))
-                      (push (cons osym val) env)
-                      (push (cons osym rleaf) op-leaves))))))
-      ;; Bind architectural RFLAGS bits and RIP
-      (dolist (fn flag-names)
-        (let ((fsym (find-symbol fn pkg)))
-          (when fsym
-            (push (cons fsym (list :flag 'rflags (intern fn :isel))) env))))
-      (let ((rip-sym (find-symbol "RIP" pkg)))
-        (when rip-sym (push (cons rip-sym '(:slot rip)) env)))
-      (let* ((env (nreverse env))
-             (fields (nreverse fields))
-             (op-leaves (nreverse op-leaves))
-             (reads nil) (writes nil) (clobbers nil)
-             (flag-writes nil) (reg-writes nil)
-             (consumer-kind nil) (cond-expr nil)
-             (select-true nil) (select-false nil)
-             (carry-flag nil) (carry-write nil))
-        (multiple-value-bind (ws final-env) (symexec body env)
-          (let ((all-pairs nil)
-                (seen-k nil))
-            (dolist (e final-env)
-              (push (cons (first e) (second e)) all-pairs)
-              (push (first e) seen-k))
-            (dolist (p ws)
-              (unless (member (car p) seen-k :test #'equal)
-                (push p all-pairs)
-                (push (car p) seen-k)))
-            (setq all-pairs (nreverse all-pairs))
-            (flet ((add-r (a) (pushnew a reads :test #'equal))
-                   (add-w (a) (pushnew a writes :test #'equal))
-                   (add-c (a) (pushnew a clobbers :test #'equal)))
-              ;; Extract writes & reads from SYMEXEC final-env + writes
-              (dolist (pair all-pairs)
-                (let* ((k (car pair))
-                       (raw-v (cdr pair))
-                       (v (simp raw-v))
-                       (kname (and (symbolp k) (symbol-name k)))
-                       (init-v (cdr (assoc k env))))
-                  (cond
-                    ;; Flag write
-                    ((and kname (member kname flag-names :test #'string=))
-                     (let ((fatom (list :flag 'rflags (intern kname :isel))))
-                       (unless (equal v fatom)
-                         (push (cons fatom v) flag-writes)
-                         (add-w fatom)
-                         (add-c fatom)
-                         (dolist (fa (expr-flag-atoms v)) (add-r fa))
-                         (dolist (ra (expr-reg-leaves v)) (add-r ra)))))
-                    ;; Control write (RIP -> conditional branch!)
-                    ((and kname (string= kname "RIP"))
-                     (unless (equal v init-v)
-                       (dolist (fa (expr-flag-atoms v)) (add-r fa))
-                       (dolist (ra (expr-reg-leaves v)) (add-r ra))
-                       (multiple-value-bind (c th el) (extract-if-cond v)
-                         (declare (ignore th el))
-                         (when (and c (expr-contains-flag-p c))
-                           (setq consumer-kind :branch cond-expr c)))))
-                    ;; Operand register write
-                    ((and kname (assoc k op-leaves))
-                     (let ((rleaf (cdr (assoc k op-leaves))))
-                       (unless (equal v init-v)
-                         (push (cons rleaf v) reg-writes)
-                         (add-w rleaf)
-                         (dolist (fa (expr-flag-atoms v)) (add-r fa))
-                         (dolist (ra (expr-reg-leaves v)) (add-r ra))
-                         ;; Check if SETcc / CMOVcc / carry-in op
-                         (multiple-value-bind (c th el) (extract-if-cond v)
-                           (cond
-                             ((and c (expr-contains-flag-p c)
-                                   (eql th 1) (eql el 0))
-                              (setq consumer-kind :setcc cond-expr c)
-                              (add-c rleaf))
-                             ((and c (expr-contains-flag-p c))
-                              (setq consumer-kind :cmov cond-expr c
-                                    select-true th select-false el))
-                             (t
-                              (add-c rleaf)
-                              (let ((fas (expr-flag-atoms v)))
-                                (when (and (= (length fas) 1)
-                                           (member op-kind '(:adc :sbb)))
-                                  (setq consumer-kind :carry-op
-                                        carry-flag (first fas)
-                                        carry-write (cons rleaf v)))))))))))))
-              ;; Also ensure read-only register operands (e.g. CMP, TEST) are in READS
-              (dolist (ol op-leaves)
-                (when (and (consp (cdr ol)) (eq (car (cdr ol)) :reg))
-                  (add-r (cdr ol))))
-              ;; Extract lhs / rhs expressions for binary ops
-              (let* ((lhs-expr (and (>= (length op-leaves) 1) (cdr (assoc (car (first op-leaves)) env))))
-                     (rhs-expr (and (>= (length op-leaves) 2) (cdr (assoc (car (second op-leaves)) env))))
-                     (primary-res (and reg-writes (cdr (first reg-writes)))))
-                (list :op (or op-label fname)
-                      :isa isa
-                      :op-kind op-kind
-                      :width width
-                      :reg-width 64
-                      :reads (nreverse reads)
-                      :writes (nreverse writes)
-                      :clobbers (nreverse clobbers)
-                      :flag-writes (nreverse flag-writes)
-                      :reg-writes (nreverse reg-writes)
-                      :lhs lhs-expr
-                      :rhs rhs-expr
-                      :result primary-res
-                      :operands op-leaves
-                      :fields fields
-                      :consumer-kind consumer-kind
-                      :cond-expr cond-expr
-                      :select-true select-true
-                      :select-false select-false
-                      :carry-flag carry-flag
-                      :carry-write carry-write
-                      :borrow-inverted nil
-                      :base-insns (if (member op-kind '(:cmp :test :jcc :clc :stc)) 0 1)))))))))
+  (defun flag-step-kind (flags result lhs rhs cin w fields isa)
+    "-> (values kind borrow-inverted): the operation whose deferred formulas (LAZY-FLAG-FORMULA) SAT proves equal
+     to the step's: its RESULT and carry, or for a step with no result its zero, sign and carry. FLAGS are its flag
+     writes, CIN the flag its result reads. :OTHER when none is"
+    (labels ((flag (q)
+               (let ((names (case q (:zf '(zf z)) (:sf '(sf n)) (:cf '(cf c)))))
+                 (cdr (find-if (lambda (fw) (member (flag-atom-name (car fw)) names :test #'core::same-name-p))
+                               flags))))
+             (same (a b)
+               (eq (car (prove-flag-expr-same a b :fields fields :isa isa)) :proved)))
+      (let ((cf (flag :cf)))
+        (if (and (integerp cf) (null result) (null lhs))
+            (values (if (= cf 1) :sec :clc) nil)
+            (dolist (kind (if result '(:add :adc :sub :sbb :sbc :and :or :xor :inc :dec :mov-nz) '(:cmp :test))
+                          (values :other nil))
+              (dolist (inv (if (member kind '(:sub :cmp)) '(nil t) '(nil)))
+                (when (and lhs
+                           (if (member kind '(:inc :dec :mov-nz)) (and (not rhs) (not cf)) rhs)
+                           (or cin (not (member kind '(:adc :sbb :sbc)))))
+                  (let ((st (make-lazy-flag-state :op-kind kind :width w :lhs lhs :rhs rhs :cin (or cin 0)
+                                                  :borrow-inverted inv)))
+                    (when (and (or (not result) (same `(wrap ,w ,result) (lazy-state-result-expr st)))
+                               (every (lambda (q) (or (not (flag q)) (same `(wrap 1 ,(flag q)) (lazy-flag-formula st q))))
+                                      (if result '(:cf) '(:zf :sf :cf))))
+                      (return-from flag-step-kind (values kind (or inv (eq kind :sbc)))))))))))))
+
+  (defun step-descriptor (&rest step &key flag-writes reg-writes lhs rhs result width fields isa consumer-kind
+                          &allow-other-keys)
+    "STEP with what its semantics say it is: :OP-KIND, :BORROW-INVERTED, :BASE-INSNS (0 for a step that only
+     writes flags or branches), and the :CARRY-OP consumer's carry"
+    (let* ((read (and result (expr-flag-atoms result)))
+           (cin (and (= (length read) 1) (first read))))
+      (multiple-value-bind (kind inverted) (flag-step-kind flag-writes result lhs rhs cin width fields isa)
+        (append (and cin (not consumer-kind) (member kind '(:adc :sbb :sbc))
+                     (list :consumer-kind :carry-op :carry-flag cin :carry-write (first reg-writes)))
+                (list :op-kind kind
+                      :borrow-inverted inverted
+                      :base-insns (if (and (null reg-writes) (or flag-writes (eq consumer-kind :branch))) 0 1))
+                step))))
 
   (defun extract-definsn-step-semantics (isa insn &key assume static-flags extra-readers op-label)
     "Extract uniform semantic descriptor from any DEFINSN instruction of ISA via
@@ -742,15 +293,12 @@
            (w0 (let ((*pure-fns* pure))
                  (latest-writes (guest-writes insn asm :static-pc t))))
            (gpr-w (or (gpr-slot-width insn) 64))
-           (op-kind (infer-definsn-op-kind (insn-name insn)))
            (flag-writes nil)
            (reg-writes nil)
            (consumer-kind nil)
            (cond-expr nil)
            (select-true nil)
            (select-false nil)
-           (carry-flag nil)
-           (carry-write nil)
            (fields (loop for f in (insn-fields insn)
                          unless (or (member (first f) rfields) (assoc (first f) field-subs))
                            collect (cons (first f) (third f)))))
@@ -809,14 +357,7 @@
                              (setq consumer-kind :setcc cond-expr c))
                             ((and c (expr-contains-flag-p c))
                              (setq consumer-kind :cmov cond-expr c
-                                   select-true th select-false el))
-                            (t
-                             (let ((fas (expr-flag-atoms val)))
-                               (when (and (= (length fas) 1)
-                                          (member op-kind '(:adc :sbc)))
-                                 (setq consumer-kind :carry-op
-                                       carry-flag (first fas)
-                                       carry-write (cons (first atoms) val))))))))))))))))
+                                   select-true th select-false el)))))))))))))
         (setq flag-writes (nreverse flag-writes)
               reg-writes (nreverse reg-writes))
         ;; Infer operands & width for candidate generation
@@ -835,58 +376,38 @@
                (in-operands (append rleaves fleaves))
                (lhs (first in-operands))
                (rhs (second in-operands))
-               (primary-res (and reg-writes (cdr (first reg-writes))))
-               ;; Detect carry-not-borrow convention (e.g. 6502/A64: CMP sets C=(>= a b), SBC uses (- 1 C))
-               (borrow-inv (some (lambda (fw)
-                                   (let ((v (cdr fw)))
-                                     (and (member (flag-atom-name (car fw)) '(c cf))
-                                          (or (mentions-p v '(>=))
-                                              (and (consp v) (eq (car v) '-) (eql (second v) 1)
-                                                   (mentions-p (third v) '(borrow-out)))))))
-                                 flag-writes)))
-          (list :op (or op-label (insn-name insn))
-                :isa isa
-                :op-kind op-kind
-                :width op-width
-                :reg-width gpr-w
-                :reads reads
-                :writes writes
-                :clobbers clobbers
-                :flag-writes flag-writes
-                :reg-writes reg-writes
-                :lhs lhs
-                :rhs rhs
-                :result primary-res
-                :operands (mapcar (lambda (x) (cons x x)) in-operands)
-                :fields fields
-                :consumer-kind consumer-kind
-                :cond-expr cond-expr
-                :select-true select-true
-                :select-false select-false
-                :carry-flag carry-flag
-                :carry-write carry-write
-                :borrow-inverted borrow-inv
-                :base-insns (if (or (member op-kind '(:cmp :clc :sec))
-                                    (eq consumer-kind :branch))
-                                0 1))))))
+               (primary-res (and reg-writes (cdr (first reg-writes)))))
+          (step-descriptor :op (or op-label (insn-name insn))
+                           :isa isa
+                           :width op-width
+                           :reg-width gpr-w
+                           :reads reads
+                           :writes writes
+                           :clobbers clobbers
+                           :flag-writes flag-writes
+                           :reg-writes reg-writes
+                           :lhs lhs
+                           :rhs rhs
+                           :result primary-res
+                           :operands (mapcar (lambda (x) (cons x x)) in-operands)
+                           :fields fields
+                           :consumer-kind consumer-kind
+                           :cond-expr cond-expr
+                           :select-true select-true
+                           :select-false select-false)))))
 
   (defun extract-step-semantics (isa step &key static-flags extra-readers)
     "Normalize one guest block STEP into a uniform semantic plist.
      STEP may be:
-       - a plist (:form x86-form-name [:regs ...] [:same-reg t] [:imm ...] [:op label])
+       - a plist (:form name [:regs ...] [:same-reg t] [:imm ...] [:op label]), read by *FORM-SEMANTICS*
        - a plist (:op label :reads ... :writes ... :flag-writes ... ...) (abstract / Z80)
-       - a symbol naming a DEFINSN instruction in ISA or a DEFX86 form
+       - a symbol naming a DEFINSN instruction in ISA or a form of *FORM-SEMANTICS*
        - an INSN-INFO struct
        - (insn-or-name . assume-alist)"
     (cond
       ((and (consp step) (keywordp (car step)) (getf step :form))
-       (let ((f (find-x86-form-safe (getf step :form))))
-         (unless f (error "flagfuse: unknown x86 form ~S" (getf step :form)))
-         (extract-x86-step-semantics f
-                                     :regs (getf step :regs)
-                                     :same-reg (getf step :same-reg)
-                                     :imm-val (getf step :imm)
-                                     :op-label (getf step :op))))
+       (or (and *form-semantics* (funcall *form-semantics* step))
+           (error "flagfuse: unknown form ~S" (getf step :form))))
       ((and (consp step) (keywordp (car step)))
        ;; Already an explicit descriptor plist: fill sensible defaults
        (let ((w (getf step :writes)))
@@ -912,8 +433,7 @@
            ((and (not (symbolp step)) (typep step 'insn-info))
             (extract-definsn-step-semantics isa step :static-flags static-flags
                                             :extra-readers extra-readers))
-           ((and (symbolp step) (find-x86-form-safe step))
-            (extract-x86-step-semantics (find-x86-form-safe step)))
+           ((and (symbolp step) *form-semantics* (funcall *form-semantics* (list :form step))))
            (t
             (error "flagfuse: cannot resolve step ~S in ISA ~S" step isa)))))))
 
@@ -1112,11 +632,8 @@
   (defun fuse-carry-chain (producer consumer host &key (verify t))
     "Fuse a carry/borrow producer P (ADD, SUB, CLC, SEC, ADC, SBB, ADDS, SUBS...)
      with a carry-in consumer C (ADC, SBB, SBC, ADCS, SBCS...).
-     Selects constant-carry fold, native hardware carry chain (e.g. PPU ADDC/ADDE
-     or SUBFC/SUBFE for 64-bit; A64 ADDS/ADCS or SUBS/SBCS for 32/64-bit), or
-     software carry chain (e.g. RV64 ADD+SLTU+ADD, PPU 32-bit ADD+SRDI+ADD,
-     CDC 6600 8-bit IX+AX+IX) purely from HOST's declarative :hw-carry-widths,
-     and SAT-proves bit-exact equivalence of the host carry lowering against the
+     Selects a constant-carry fold, HOST's derived carry chain (HOST-CARRY-CHAINS), or a
+     software carry, and SAT-proves bit-exact equivalence of the host carry lowering against the
      composed guest semantics!"
     (let* ((cflag (getf consumer :carry-flag))
            (cwrite (getf consumer :carry-write))
@@ -1136,8 +653,7 @@
                (hi-b (getf consumer :rhs))
                (lo-a (getf producer :lhs))
                (lo-b (getf producer :rhs))
-               (hw-p (member w (getf host :hw-carry-widths)))
-               (lops (getf host :lower-ops)))
+               (hw-p (member w (getf host :hw-carry-widths))))
           (cond
             ;; Case 1: Constant carry producer (CLC; ADC -> plain ADD; SEC; SBC -> plain SUB)
             ((integerp c-expr)
@@ -1159,10 +675,8 @@
                        :const-carry c-expr
                        :composed composed-hi
                        :canonical simp-expr
-                       :host-ops (list (if (member op-c '(:sbc :sbb))
-                                           (or (cdr (assoc :sub-plain lops)) 'sub)
-                                           (or (cdr (assoc :add-plain lops)) 'add)))
-                       :extra-cost (or (cdr (assoc :const-carry-extra (getf host :fused-costs))) 0)
+                       :host-ops (list (host-lower-op host (if (member op-c '(:sbc :sbb)) :sub-plain :add-plain)))
+                       :extra-cost (cdr (assoc :const-carry-extra (getf host :fused)))
                        :eliminates-producer t
                        :proved t
                        :proof proof))))
@@ -1170,25 +684,15 @@
             ((and lo-a lo-b hi-a hi-b)
              (let* ((is-sub (or (eq op-c :sbb) (eq op-c :sbc) (eq op-p :sub)))
                     (lo-cin (or (getf producer :carry-flag) 0))
-                    ;; Express the exact host carry-chain semantics in core vocabulary for SAT proof!
-                    ;; For hardware carry-sub (PPU subfc/subfe, A64 subs/sbcs):
-                    ;;   hw-ca = (carry-out w (lognot lo-b) lo-a 1)  [= 1 - borrow(lo-a, lo-b)]
-                    ;;   hi    = (wrap w (+ (lognot hi-b) hi-a hw-ca)) [= hi-a - hi-b - borrow]
-                    ;; For hardware carry-add (PPU addc/adde, A64 adds/adcs):
-                    ;;   hw-ca = (carry-out w lo-a lo-b lo-cin)
-                    ;;   hi    = (wrap w (+ hi-a hi-b hw-ca))
-                    ;; For software carry-add:
-                    ;;   on wider host (w < gpr-w, e.g. 32-bit on 64-bit PPU or 8-bit on 60-bit CDC 6600):
-                    ;;     carry = (ash (+ (wrap w lo-a) (wrap w lo-b) lo-cin) (- w))
-                    ;;   on same-width host (e.g. 64-bit on RV64):
-                    ;;     carry = (b2i (< (wrap w (+ lo-a lo-b)) (wrap w lo-a))) (when lo-cin=0)
+                    ;; the host's carry chain is what HOST-CARRY-CHAINS proved; without one, on a wider
+                    ;; host the carry is the sum's bit W, else a comparison
                     (gpr-w (getf host :gpr-width))
                     (host-hi-expr
                       (cond
                         ((and hw-p (not is-sub))
                          `(wrap ,w (+ ,hi-a ,hi-b (carry-out ,w ,lo-a ,lo-b ,lo-cin))))
-                        ((and hw-p is-sub (eql lo-cin 0))
-                         `(wrap ,w (+ (lognot ,hi-b) ,hi-a (carry-out ,w (lognot ,lo-b) ,lo-a 1))))
+                        ((and hw-p (eql lo-cin 0))
+                         `(wrap ,w (- ,hi-a ,hi-b (borrow-out ,w ,lo-a ,lo-b))))
                         ((and (not is-sub) (< w gpr-w))
                          (if (eql lo-cin 0)
                              `(wrap ,w (+ ,hi-a ,hi-b (ash (+ (wrap ,w ,lo-a) (wrap ,w ,lo-b)) ,(- w))))
@@ -1201,39 +705,26 @@
                          `(wrap ,w (- ,hi-a ,hi-b (b2i (< (wrap ,w ,lo-a) (wrap ,w ,lo-b))))))
                         (t
                          `(wrap ,w (- ,hi-a ,hi-b (borrow-out ,w ,lo-a ,lo-b ,lo-cin))))))
+                    (chain (and hw-p (find-host-carry-chain (host-carry-chains (getf host :name))
+                                                            (if is-sub :sub :add) w nil)))
                     (host-ops
-                      (cond
-                        ((and hw-p (not is-sub))
-                         (list (or (cdr (assoc :carry-add-lo lops)) 'addc)
-                               (or (cdr (assoc :carry-add-hi lops)) 'adde)))
-                        ((and hw-p is-sub)
-                         (list (or (cdr (assoc :carry-sub-lo lops)) 'subfc)
-                               (or (cdr (assoc :carry-sub-hi lops)) 'subfe)))
-                        (t
-                         (list (or (cdr (assoc :sw-carry-lo lops)) 'add)
-                               (or (cdr (assoc :sw-carry-extract lops)) 'sltu)
-                               (or (cdr (assoc :sw-carry-hi lops)) 'add)
-                               (or (cdr (assoc :add-plain lops)) 'add)))))
+                      (if chain
+                          (list (getf chain :lo-op) (getf chain :hi-op))
+                          (destructuring-bind (lo extract hi) (host-lower-op host :sw-carry)
+                            (list lo extract hi (host-lower-op host :add-plain)))))
                     (proof (if verify
                                (prove-flag-expr-same composed-hi host-hi-expr
                                                      :fields fields :reg-width reg-w :isa isa)
                                '(:proved))))
                 (when (eq (car proof) :proved)
-                  (let* ((hname (getf host :name))
-                         (derived-ch (and hw-p (fboundp 'host-carry-chains)
-                                          (find-if (lambda (ch)
-                                                     (and (eq (getf ch :kind) (if is-sub :sub :add))
-                                                          (= (getf ch :width) w)
-                                                          (not (getf ch :chained-in))))
-                                                   (host-carry-chains hname)))))
+                  (progn
                     (list :fusion-kind (if hw-p :fused-hw-carry-chain :fused-sw-carry-chain)
                           :width w
                           :is-sub is-sub
                           :composed composed-hi
                           :canonical host-hi-expr
                           :host-ops host-ops
-                          :derived-chain (when derived-ch
-                                           (list (getf derived-ch :lo-op) (getf derived-ch :hi-op)))
+                          :derived-chain (and chain host-ops)
                           :extra-cost (host-fused-op-cost host :carry-chain w)
                           :eliminates-producer nil
                           :proved t
@@ -1521,53 +1012,35 @@
      using HOST's declarative capability & cost model."
     (let* ((fkind (getf fusion :fusion-kind))
            (pkind (getf fusion :pred-kind))
-           (w (getf fusion :width))
-           (lops (getf host :lower-ops)))
+           (w (getf fusion :width)))
       (ecase fkind
         (:fused-branch
          (cond
            ((member pkind '(:self-eq0 :self-ne0 :self-lt0 :self-ge0))
             (let ((c (host-fused-op-cost host :test-self-branch w)))
-              (values c (if (= c 1)
-                            (list (or (cdr (assoc (if (= w 32) :cmp-z32 :cmp-z64) lops))
-                                      (cdr (assoc :cmp-z8 lops))
-                                      'cbz))
-                            (list (or (cdr (assoc (if (= w 32) :cmp-z32 :cmp-z64) lops)) 'cmpi)
-                                  (or (cdr (assoc :branch-cc lops)) 'bc))))))
+              (values c (cons (host-lower-op host :cmp-z w)
+                              (and (/= c 1) (list (host-lower-op host :branch-cc)))))))
            ((member pkind '(:res-eq0 :res-ne0 :res-lt0 :res-ge0))
-            (let ((c (host-fused-op-cost host :alu-z-branch w)))
-              (values c (list (if (getf host :has-cbz-p)
-                                  (or (cdr (assoc (if (= w 32) :cmp-z32 :cmp-z64) lops))
-                                      (cdr (assoc :cmp-z8 lops))
-                                      'cbz)
-                                  (or (cdr (assoc :branch-cc lops)) 'bc))))))
+            (values (host-fused-op-cost host :alu-z-branch w)
+                    (list (if (getf host :has-cbz-p)
+                              (host-lower-op host :cmp-z w)
+                              (host-lower-op host :branch-cc)))))
            ((member pkind '(:and-eq0 :and-ne0 :and-lt0 :and-ge0))
             (values (host-fused-op-cost host :test-and-branch w)
-                    (list (or (cdr (assoc :test-and lops)) 'and.)
-                          (or (cdr (assoc :branch-cc lops)) 'bc))))
+                    (list (host-lower-op host :test-and) (host-lower-op host :branch-cc))))
            ((member pkind '(:const-true :const-false))
             (values (if (eq pkind :const-true) 1 0)
                     (if (eq pkind :const-true) '(b-uncond) nil)))
            (t
             ;; General relational compare + branch (CMP/SUB + Jcc / 6502 CMP + BCC/BCS/BEQ)
             (let* ((unsigned-p (member pkind '(:ult :uge :ule :ugt :carry1 :carry0 :borrow1 :borrow0)))
-                   (cmp-key (cond ((and unsigned-p (= w 32)) :cmp-u32)
-                                  ((and unsigned-p (= w 64)) :cmp-u64)
-                                  ((= w 32) :cmp-s32)
-                                  ((= w 64) :cmp-s64)
-                                  (unsigned-p :cmp-u8)
-                                  (t :cmp-s8)))
                    (c (host-fused-op-cost host :cmp-branch w)))
-              (values c (if (= c 1)
-                            (list (or (cdr (assoc cmp-key lops)) 'bcc))
-                            (list (or (cdr (assoc cmp-key lops)) 'cmp)
-                                  (or (cdr (assoc :branch-cc lops)) 'bc))))))))
+              (values c (cons (host-lower-op host (if unsigned-p :cmp-u :cmp-s) w)
+                              (and (/= c 1) (list (host-lower-op host :branch-cc)))))))))
         (:fused-setcc
-         (values (host-fused-op-cost host :cmp-setcc w)
-                 (list (or (cdr (assoc :setcc lops)) 'setcc))))
+         (values (host-fused-op-cost host :cmp-setcc w) (list (host-lower-op host :setcc))))
         (:fused-cmov
-         (values (host-fused-op-cost host :cmp-cmov w)
-                 (list (or (cdr (assoc :cmov lops)) 'cmov))))
+         (values (host-fused-op-cost host :cmp-cmov w) (list (host-lower-op host :cmov))))
         ((:fused-hw-carry-chain :fused-sw-carry-chain :fused-const-carry)
          (values (getf fusion :extra-cost)
                  (getf fusion :host-ops))))))
@@ -1711,18 +1184,17 @@
                                      (needs-save (and (producer-has-alu-result-p st)
                                                       (not is-alu-res)
                                                       (getf di :in-place-clobber)
-                                                      (not (getf host :has-record-cmp-alu-p))
                                                       (not (getf host :has-flags-p))
                                                       (not (getf host :has-cmp-branch-p))))
-                                     ;; If host has full compare-setting ALU (e.g. A64 SUBS/ADDS, x86 ADD/SUB),
+                                     ;; Where the ALU sets condition codes,
                                      ;; ALU+branch shares the compare; otherwise emit ALU + fused compare/branch
                                      (alu-extra (cond ((not (producer-has-alu-result-p st)) 0)
-                                                      ((and (getf host :has-record-cmp-alu-p)
+                                                      ((and (getf host :unified-cc-p)
                                                             (eq (getf fp :fusion-kind) :fused-branch))
                                                        0)
                                                       (t base-alu)))
                                      (save-cost (if needs-save
-                                                    (or (cdr (assoc :save-operand (getf host :lazy-costs))) 1)
+                                                    (cdr (assoc :save-operand (getf host :lazy)))
                                                     0))
                                      (total-fused (+ alu-extra fcost save-cost)))
                                 (when (<= total-fused eager-cost)
@@ -1796,11 +1268,11 @@
                    (let* ((res-only-p (and (every #'result-only-flag-p live-flags)
                                            (producer-has-alu-result-p st)))
                           (lazy-mode (if res-only-p :lazy-res :lazy-op))
-                          (lcosts (getf host :lazy-costs))
+                          (lcosts (getf host :lazy))
                           ;; Save cost: 0 for CMP/TEST or :lazy-res; 1 if in-place overwrite needs operand copy
-                          (save-cost (cond (res-only-p (or (cdr (assoc :save-res lcosts)) 0))
+                          (save-cost (cond (res-only-p (cdr (assoc :save-res lcosts)))
                                            ((getf di :in-place-clobber)
-                                            (or (cdr (assoc :save-operand lcosts)) 1))
+                                            (cdr (assoc :save-operand lcosts)))
                                            (t 0)))
                           ;; On-demand materialisation cost for each consumer reading this producer's flags
                           (cons-lazy-info nil)
@@ -1828,13 +1300,13 @@
                                          (can-reuse (and (getf host :has-flags-p)
                                                          (eq ckind :branch)
                                                          hw-cc-modes
-                                                         (or (not (getf host :separate-signed-unsigned-cmp-p))
+                                                         (or (getf host :unified-cc-p)
                                                              (eq cmp-mode :any)
                                                              (member cmp-mode hw-cc-modes)
                                                              (equal hw-cc-modes '(:any)))))
                                          (this-cost
                                            (if can-reuse
-                                               (or (cdr (assoc :reuse-hw-cc lcosts)) 1)
+                                               (cdr (assoc :reuse-hw-cc lcosts))
                                                (progn
                                                  (pushnew cmp-mode hw-cc-modes)
                                                  fcost))))
@@ -1853,7 +1325,7 @@
                             (exit-lazy-cost (cond ((null escapes) 0)
                                                   ((and lazy-exit-p (not res-only-p))
                                                    (min exit-eager-cost
-                                                        (or (cdr (assoc :exit-store-state lcosts)) 3)))
+                                                        (cdr (assoc :exit-store-state lcosts))))
                                                   ((and lazy-exit-p res-only-p)
                                                    (min exit-eager-cost 1))
                                                   (t exit-eager-cost)))

@@ -3,7 +3,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Covers four guest x host ISA pairs plus cost-model sanity checks:
-;;;;   1. DEFREGS-derived host flag capability models (PPU, A64, RV64, CDC 6600, x86-64);
+;;;;   1. Host flag models derived from the descriptions (PPU, A64, RV64, CDC 6600, x86-64);
 ;;;;   2. Full SAT-proved lazy-flag formula matrix across x86-64, MOS 6502, and A64;
 ;;;;   3. x86-64 -> PowerPC/Cell PPU (CMP+Jcc, TEST+JZ/JNZ, SUB+Jcc, SETcc, CMOVcc,
 ;;;;      64-bit ADDC/ADDE & SUBFC/SUBFE chains, 32-bit SW carry, ADD;INC;ADC;JNZ,
@@ -29,6 +29,8 @@
     (labels ((assert-ff (cond msg &rest args)
                (unless cond
                  (error "isel_flagfuse FAILED: ~?" msg args)))
+             (ops= (r &rest names)
+               (equal (mapcar #'symbol-name (getf (first (getf r :fused-pairs)) :host-ops)) names))
              (record-opt (title isa steps host &key (exit-live nil) static-flags (lazy-exit-p t))
                (let ((res (optimize-block-flags isa steps host
                                                 :exit-live exit-live
@@ -56,11 +58,11 @@
                  (incf total-sat-proved proved)
                  (format t "  ~A: ~D/~D lazy formulas SAT-proved~%" title proved total))))
 
-      (let ((ppu (standard-host-flag-model :ppu))
-            (a64 (standard-host-flag-model :a64))
-            (rv64 (standard-host-flag-model :rv64))
-            (c60 (standard-host-flag-model :cdc6600))
-            (x86 (standard-host-flag-model :x86-64))
+      (let ((ppu (host-flag-model :ppc))
+            (a64 (host-flag-model :a64))
+            (rv64 (host-flag-model :rv64))
+            (c60 (host-flag-model :cdc6600))
+            (x86 (host-flag-model :x86))
             (d0 '(((:flag p d) . 0))))
 
         ;;; ====================================================================
@@ -68,10 +70,28 @@
         ;;; ====================================================================
         (format t "=== 1. Declarative Host Flag Models (DEFREGS-derived) ===~%")
         (dolist (h (list ppu a64 rv64 c60 x86))
-          (format t "  ~(~A~): gpr=~Db flags=~(~A~) cmp-br=~(~A~) cbz=~(~A~) rec-alu=~(~A~) hw-carry=~S~%"
-                  (getf h :name) (getf h :gpr-width) (getf h :has-flags-p)
-                  (getf h :has-cmp-branch-p) (getf h :has-cbz-p)
-                  (getf h :has-record-alu-p) (getf h :hw-carry-widths)))
+          (format t "  ~(~A~): gpr=~Db flags=~(~A~) codes=~(~A~) cmp-br=~(~A~) cbz=~(~A~) hw-carry=~S~%"
+                  (getf h :name) (getf h :gpr-width) (getf h :has-flags-p) (getf h :unified-cc-p)
+                  (getf h :has-cmp-branch-p) (getf h :has-cbz-p) (getf h :hw-carry-widths)))
+        ;; derived from the descriptions: what a branch compares, condition codes, carry chains
+        (flet ((facts (h) (mapcar (lambda (k) (getf h k))
+                                  '(:unified-cc-p :has-cmp-branch-p :has-cbz-p :hw-carry-widths))))
+          (assert-ff (equal (facts ppu) '(nil nil nil (64))) "PPU facts ~S" (facts ppu))
+          (assert-ff (equal (facts a64) '(t nil t (32 64))) "A64 facts ~S" (facts a64))
+          (assert-ff (equal (facts rv64) '(nil t t nil)) "RV64 facts ~S" (facts rv64))
+          (assert-ff (equal (facts c60) '(nil t t nil)) "CDC 6600 facts ~S" (facts c60))
+          (assert-ff (equal (facts x86) '(t nil nil (8 16 32 64))) "x86-64 facts ~S" (facts x86)))
+        ;; a step's operation is the one whose formulas SAT proves, not its mnemonic's
+        (flet ((kind (isa step) (getf (extract-step-semantics isa step :static-flags d0) :op-kind)))
+          (let ((got (list (kind 'isa.x86::x86 '(:form isa.x86::sub.r/m64.r64))
+                           (kind 'isa.x86::x86 '(:form isa.x86::sbb.r/m64.r64))
+                           (kind 'isa.m6502::mos6502 'isa.m6502::sbc-imm)
+                           (kind 'isa.m6502::mos6502 'isa.m6502::eor-imm)
+                           (kind 'isa.m6502::mos6502 'isa.m6502::bit-zp)
+                           ;; CCMP compares only where its condition holds, whatever its mnemonic says
+                           (kind 'isa.a64::a64 'isa.a64::ccmp-reg-64))))
+            (format t "  kinds: ~(~S~)~%" got)
+            (assert-ff (equal got '(:sub :sbb :sbc :xor :other :other)) "operation kinds ~S" got)))
         (assert-ff (and (= (getf ppu :gpr-width) 64) (getf ppu :has-flags-p)) "PPU model mismatch")
         (assert-ff (and (= (getf a64 :gpr-width) 64) (getf a64 :has-flags-p)) "A64 model mismatch")
         (assert-ff (and (= (getf rv64 :gpr-width) 64) (not (getf rv64 :has-flags-p))) "RV64 model mismatch")
@@ -185,7 +205,7 @@
                              ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-hw-carry-chain)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(addc adde)))
+                          (ops= r "ADDC" "ADDE"))
                      "ADD64;ADC64 on PPU expected (addc adde)"))
         ;; 64-bit hardware borrow chain: SUBFC + SUBFE (inverted borrow SAT-proved!)
         (let ((r (record-opt "x86 SUB64; SBB64 (HW borrow)" 'isa.x86::x86
@@ -194,7 +214,7 @@
                              ppu)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-hw-carry-chain)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(subfc subfe)))
+                          (ops= r "SUBFC" "SUBFE"))
                      "SUB64;SBB64 on PPU expected (subfc subfe)"))
         ;; 32-bit carry on 64-bit PPU: PPU XER[CA] is 64-bit, so solver selects SW carry (srdi 32 + add)!
         (let ((r (record-opt "x86 ADD32; ADC32 (SW carry)" 'isa.x86::x86
@@ -265,7 +285,7 @@
                                (:form isa.x86::adc.r/m64.r64 :regs (("DEST" . 2) ("SRC" . 3))))
                              a64)))
           (assert-ff (and (= (getf r :optimized-insns) 2)
-                          (equal (getf (first (getf r :fused-pairs)) :host-ops) '(adds adcs)))
+                          (ops= r "ADDS-ADDSUB-SHIFT-64" "ADCS-64"))
                      "ADD64;ADC64 on A64 expected (adds adcs)"))
         (let ((r (record-opt "x86 ADD32; ADC32" 'isa.x86::x86
                              '((:form isa.x86::add.r/m32.r32 :regs (("DEST" . 0) ("SRC" . 1)))

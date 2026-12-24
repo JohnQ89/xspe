@@ -1419,7 +1419,7 @@
                (bytes (op)
                  (multiple-value-bind (v hit) (gethash op cache)
                    (if hit v (setf (gethash op cache) (funcall (or measure #'sum-forms) op))))))
-        (list :form-bytes #'size :tile-bytes #'bytes))))
+        (list :isa isa :form-bytes #'size :tile-bytes #'bytes))))
 
   (defun register-host-bytes (key isa &optional forms measure)
     (loop for (k v) on (host-byte-entries isa forms measure) by #'cddr do (define-isel-host-entry key k v)))

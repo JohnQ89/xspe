@@ -1,10 +1,26 @@
 === 1. Derived SAT-Proved Carry Chains (IA-32, x86-64, A64, PPU) ===
-  i386: 4 carry chains
+  i386: 12 carry chains
+    add w=8 cin=nil cout=t: add.r/m8.r8 -> adc.r/m8.r8
+    add w=8 cin=t cout=t: adc.r/m8.r8 -> adc.r/m8.r8
+    sub w=8 cin=nil cout=t: sub.r/m8.r8 -> sbb.r/m8.r8
+    sub w=8 cin=t cout=t: sbb.r/m8.r8 -> sbb.r/m8.r8
+    add w=16 cin=nil cout=t: add.r/m16.r16 -> adc.r/m16.r16
+    add w=16 cin=t cout=t: adc.r/m16.r16 -> adc.r/m16.r16
+    sub w=16 cin=nil cout=t: sub.r/m16.r16 -> sbb.r/m16.r16
+    sub w=16 cin=t cout=t: sbb.r/m16.r16 -> sbb.r/m16.r16
     add w=32 cin=nil cout=t: add.r/m32.r32 -> adc.r/m32.r32
     add w=32 cin=t cout=t: adc.r/m32.r32 -> adc.r/m32.r32
     sub w=32 cin=nil cout=t: sub.r/m32.r32 -> sbb.r/m32.r32
     sub w=32 cin=t cout=t: sbb.r/m32.r32 -> sbb.r/m32.r32
-  x86: 8 carry chains
+  x86: 16 carry chains
+    add w=8 cin=nil cout=t: add.r/m8.r8 -> adc.r/m8.r8
+    add w=8 cin=t cout=t: adc.r/m8.r8 -> adc.r/m8.r8
+    sub w=8 cin=nil cout=t: sub.r/m8.r8 -> sbb.r/m8.r8
+    sub w=8 cin=t cout=t: sbb.r/m8.r8 -> sbb.r/m8.r8
+    add w=16 cin=nil cout=t: add.r/m16.r16 -> adc.r/m16.r16
+    add w=16 cin=t cout=t: adc.r/m16.r16 -> adc.r/m16.r16
+    sub w=16 cin=nil cout=t: sub.r/m16.r16 -> sbb.r/m16.r16
+    sub w=16 cin=t cout=t: sbb.r/m16.r16 -> sbb.r/m16.r16
     add w=32 cin=nil cout=t: add.r/m32.r32 -> adc.r/m32.r32
     add w=32 cin=t cout=t: adc.r/m32.r32 -> adc.r/m32.r32
     sub w=32 cin=nil cout=t: sub.r/m32.r32 -> sbb.r/m32.r32
@@ -84,8 +100,8 @@
   128b sub -> a64 (2x64): wide-hw-carry-chain 5->2 insns ops=(isa.a64::subs-addsub-shift-64 isa.a64::sbcs-64)
   128b shl13 -> a64 (2x64): wide-dshift 4->2 insns ops=(:shl-limb (:dshift :left isa.a64::extr-64 64))
   128b shr13 -> a64 (2x64): wide-dshift 4->2 insns ops=((:dshift :right isa.a64::extr-64 64) :shr-limb)
-  128b add -> ppu (2x64): wide-hw-carry-chain 5->2 insns ops=(isa.ppc::addc isa.ppc::adde)
-  128b sub -> ppu (2x64): wide-hw-carry-chain 5->2 insns ops=(isa.ppc::subfc isa.ppc::subfe)
+  128b add -> ppc (2x64): wide-hw-carry-chain 5->2 insns ops=(isa.ppc::addc isa.ppc::adde)
+  128b sub -> ppc (2x64): wide-hw-carry-chain 5->2 insns ops=(isa.ppc::subfc isa.ppc::subfe)
   128b add -> rv64 (SW): wide-sw-carry-chain 5->4 insns ops=(:sw-add :sw-carry-extract :sw-add-carry :sw-add)
-=== Summary: 77/77 SAT proofs passed ===
+=== Summary: 93/93 SAT proofs passed ===
 [exit 0]

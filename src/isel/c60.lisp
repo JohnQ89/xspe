@@ -149,4 +149,18 @@
                    :tiles (lambda () (c60-cross-tiles isa memory))
                    :cost (c60-tile-cost isa)
                    :memory memory
-                   :alternatives (word-host-alternatives 60)))))
+                   :alternatives (word-host-alternatives 60))))
+
+  ;; the 6600 by name: what carrysh.lisp and flagfuse.lisp read of a host
+  (register-host-bytes :cdc6600 'isa.cdc60::cdc6600)
+
+  ;; what flagfuse.lisp needs and no description gives yet (HOST-FLAG-MODEL): instruction counts and op names
+  (define-isel-host-entry :cdc6600 :flag-costs
+    '(:eager ((zf . 2) (z . 2) (sf . 2) (n . 2) (cf . 3) (c . 3) (of . 4) (v . 4)
+              (pf . 7) (af . 4) (:default . 3))
+      :fused ((:test-self-branch . 1) (:test-and-branch . 2) (:alu-z-branch . 1) (:cmp-branch . 2)
+              (:cmp-setcc . 3) (:cmp-cmov . 3) (:hw-carry-extra . 2) (:sw-carry-extra . 2)
+              (:const-carry-extra . 0))
+      :lazy ((:save-res . 0) (:save-operand . 1) (:exit-store-state . 3) (:reuse-hw-cc . 2))
+      :lower (:cmp-s ((8 . ixs+jng)) :cmp-u ((8 . ixs+jng)) :cmp-z ((8 . jzr) (60 . jzr)) :branch-cc jzr/jnz/jng/jpl
+              :test-and bxand :setcc ixs+ax :cmov jzr+bx :sw-carry (ix ax ix) :add-plain ix :sub-plain ixs))))

@@ -2022,12 +2022,16 @@ xspe_eval_test(isel_carrysh ${XSPE_CORE} ${XSPE_X86} ${isel_carrysh_i386}
     ${isel_ppc_cell} ${XSPE_A64_EL0} ${XSPE_RV64} ${isel_c60_6600}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC}
     ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${PROJECT_SOURCE_DIR}/src/isel/flagfuse.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/flagx86.lisp ${PROJECT_SOURCE_DIR}/src/isel/a64flag.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/rv64.lisp ${XSPE_ISEL_C60}
     ${CMAKE_CURRENT_LIST_DIR}/carrysh.lisp)
 # Universal lazy flags and producer-reader flag fusion (Gap 3, src/isel/flagfuse.lisp):
 # SAT-proved across x86-64 -> PPU/A64/RV64/x86-64, 6502 -> CDC 6600, and A64 -> RV64
 xspe_eval_test(isel_flagfuse ${XSPE_CORE} ${XSPE_X86} ${isel_m65_l} ${isel_c60_6600}
-    ${isel_ppc_cell} ${XSPE_A64_EL0} ${XSPE_RV64} ${XSPE_ISEL_CORE}
+    ${isel_ppc_cell} ${XSPE_A64_EL0} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPC}
+    ${PROJECT_SOURCE_DIR}/src/isel/rv64.lisp ${XSPE_ISEL_C60}
     ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${PROJECT_SOURCE_DIR}/src/isel/flagfuse.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/flagx86.lisp ${PROJECT_SOURCE_DIR}/src/isel/a64flag.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flagfuse.lisp)
 # 1-bit field bit-test splitting in core::prove-small-field-split (src/core/analysis.lisp)
 xspe_eval_test(isel_provesplit ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/provesplit.lisp)

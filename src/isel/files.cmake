@@ -60,7 +60,7 @@ set(XSPE_ISEL_USSEGRV ${CMAKE_CURRENT_LIST_DIR}/guest-usse.lisp ${CMAKE_CURRENT_
 # Xbox NV2A vertex program lane maps and grv lowering (guest-nv2a.lisp)
 set(XSPE_ISEL_NV2A ${CMAKE_CURRENT_LIST_DIR}/guest-nv2a.lisp)
 # Five optimisation passes that no kit calls yet are not in it: regclass.lisp, scoreboard.lisp, slotmodel.lisp,
-# liveness.lisp and flagfuse.lisp (which reads liveness.lisp); each is loaded by its tests alone until the
+# liveness.lisp and flagfuse.lisp (which reads liveness.lisp; flagx86.lisp its x86 guests); each is loaded by its tests alone until the
 # recompiler calls it (docs/plan.md, "Five solver passes wired to the recompiler").
 set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp

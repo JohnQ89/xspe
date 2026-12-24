@@ -770,4 +770,15 @@
     :join-xfer-cost ppc-join-xfer-cost
     :bind-target ppc-default-bind-target :unify-hook insn-unify-hook-64
     :operand ppc-operand-value
-    :memory (:order :be :read mem-read :write mem-write :address-width 64)))
+    :memory (:order :be :read mem-read :write mem-write :address-width 64))
+
+  ;; what flagfuse.lisp needs and no description gives yet (HOST-FLAG-MODEL): instruction counts and op names
+  (define-isel-host-entry :ppc :flag-costs
+    '(:eager ((zf . 3) (z . 3) (sf . 1) (n . 1) (cf . 3) (c . 3) (of . 4) (v . 4)
+              (pf . 5) (af . 3) (:default . 3))
+      :fused ((:test-self-branch . 2) (:test-and-branch . 2) (:alu-z-branch . 1) (:cmp-branch . 2)
+              (:cmp-setcc . 3) (:cmp-cmov . 2) (:hw-carry-extra . 0) (:sw-carry-extra . 2)
+              (:const-carry-extra . 0))
+      :lazy ((:save-res . 0) (:save-operand . 1) (:exit-store-state . 3) (:reuse-hw-cc . 1))
+      :lower (:cmp-s ((32 . cmpw) (64 . cmpd)) :cmp-u ((32 . cmplw) (64 . cmpld)) :cmp-z ((32 . cmpwi) (64 . cmpdi))
+              :branch-cc bc :test-and and. :setcc cmp+mfcr+rlwinm :cmov isel :sw-carry (add srdi add) :add-plain add :sub-plain subf))))
