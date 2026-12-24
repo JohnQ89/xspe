@@ -1,0 +1,17 @@
+i386: the control forms with no CPUID feature that write what no goal names
+  aam.imm8: (:effect trap-cond)
+  div.r/m8: (:effect trap-cond)
+  div.r/m16: (:effect trap-cond)
+  div.r/m32: (:effect trap-cond)
+  idiv.r/m8: (:effect trap-cond)
+  idiv.r/m16: (:effect trap-cond)
+  idiv.r/m32: (:effect trap-cond)
+jump: (jmp.rel32); taken: jmp.rel32
+jump-reg: (jmp.r/m32); taken: jmp.r/m32
+call-reg: (call.r/m32); taken: call.r/m32
+return: (ret); taken: ret
+push: (push.r/m32 push.r32 push.imm8 push.imm32); taken: push.r32
+pop: (pop.r/m32 pop.r32); taken: pop.r32
+jmp.r/m32, raising where its operand is 0: no match
+ctlforms: PASS
+[exit 0]

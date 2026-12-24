@@ -1,0 +1,22 @@
+x86: the control forms with no CPUID feature that write what no goal names
+  cpuid: (:effect isa.x86:x86-cpuid)
+  div.r/m8: (:effect trap-cond)
+  div.r/m16: (:effect trap-cond)
+  div.r/m32: (:effect trap-cond)
+  div.r/m64: (:effect trap-cond)
+  idiv.r/m8: (:effect trap-cond)
+  idiv.r/m16: (:effect trap-cond)
+  idiv.r/m32: (:effect trap-cond)
+  idiv.r/m64: (:effect trap-cond)
+  rdtsc: (:effect isa.x86:x86-tsc)
+  rdtscp: (:effect isa.x86:x86-tsc-aux) (:effect isa.x86:x86-tsc)
+  xgetbv: (:effect isa.x86:x86-xcr)
+jump: (jmp.rel32); taken: jmp.rel32
+jump-reg: (jmp.r/m64); taken: jmp.r/m64
+call-reg: (call.r/m64); taken: call.r/m64
+return: (ret); taken: ret
+push: (push.r/m64 push.r64 push.imm8 push.imm32); taken: push.r64
+pop: (pop.r/m64 pop.r64); taken: pop.r64
+jmp.r/m64, raising where its operand is 0: no match
+ctlforms: PASS
+[exit 0]
