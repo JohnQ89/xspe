@@ -1215,7 +1215,10 @@
   (defvar *unify-hook* nil
     "a function (pattern subject vars bindings) -> bindings, :fail, or :none
      to unify as usual; a pair binds one to read an immediate operand's view
-     ((sext 32 imm), (wrap 5 imm)) as any constant that fits it")
+     ((sext 32 imm), (wrap 5 imm)) as any constant that fits it.
+     It may look at which variables are bound, but at the values only of
+     PATTERN's own: the e-graph's store asks once and takes the answer for
+     every binding that agrees on those (EGK-TOLD, egcore.lisp)")
 
   (defvar *unify-expr* nil
     "the whole expression being matched by a tile (TILE-MATCH, %EG-COVER), or nil;
