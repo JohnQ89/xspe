@@ -69,9 +69,10 @@
                     (incf wrong bad))))))))
     (host-write-udec ran) (host-write-string " kernels ran on the card, ") (host-write-udec wrong)
     (host-write-string " wrong; in the simulator ") (host-write-udec +gzk-sim-wrong+) (host-write-string " wrong, ")
-    (host-write-udec +gzk-left+) (host-write-string " left out") (host-newline)
+    (host-write-udec +gzk-left+) (host-write-string " not run, ")
+    (host-write-udec +gzk-long+) (host-write-string " too long for a slot") (host-newline)
     (channel-stop 0) (card-close 0)
-    (host-write-string (if (and (= wrong 0) (= lost 0) (= +gzk-sim-wrong+ 0) (> ran 0))
+    (host-write-string (if (and (= wrong 0) (= lost 0) (= +gzk-sim-wrong+ 0) (= +gzk-left+ 0) (> ran 0))
                            "amdgpu_grvk_hw: PASS"
                            "amdgpu_grvk_hw: FAIL"))
     (host-newline))

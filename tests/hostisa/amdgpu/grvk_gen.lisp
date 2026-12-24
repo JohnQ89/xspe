@@ -2,13 +2,14 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The card that runs them may also draw the screen: no kernel goes to it that rdnaexec.lisp did not run to its
-;;;; end with GRVRUN's results.
+;;;; end with GRVRUN's results. A graph that gives none is named with its reason, and one whose kernel is longer than a
+;;;; slot is counted by itself: it ran right here.
 
 (in-package :isel)
 
 (defconstant +gzk-slot+ 2048 "the dwords that a kernel may have")
 
-(let ((*gz-more* (gzk-more)) (kernels nil) (words nil) (rows nil) (at 0) (wrong 0) (left 0))
+(let ((*gz-more* (gzk-more)) (kernels nil) (words nil) (rows nil) (at 0) (wrong 0) (long 0) (left nil))
   (dotimes (seed 400)
     (when (< (length kernels) 256)
       (let ((r (gzk-one seed)))
@@ -18,11 +19,14 @@
                (incf at *gzk-words*)
                (dotimes (i 24) (push (aref *gzk-in* i) rows))
                (dotimes (i 48) (push (aref *gzk-out* i) rows)))
-              ((and r (search "lane " r)) (incf wrong))
-              (t (incf left))))))
+              ((null r) (incf long))
+              (t (when (search "lane " r) (incf wrong))
+                 (push (list seed r) left))))))
   (format t "(in-package :gpucard)~%")
   (format t "(defconstant +gzk-n+ ~D)~%(defconstant +gzk-slot+ ~D)~%" (length kernels) +gzk-slot+)
-  (format t "(defconstant +gzk-sim-wrong+ ~D)~%(defconstant +gzk-left+ ~D)~%" wrong left)
+  (format t "(defconstant +gzk-sim-wrong+ ~D)~%(defconstant +gzk-left+ ~D)~%" wrong (- (length left) wrong))
+  (format t "(defconstant +gzk-long+ ~D)~%" long)
+  (dolist (l (reverse left)) (format t ";; no kernel of seed ~D: ~A~%" (first l) (second l)))
   (loop for (name list) in (list (list "*gzk-kernels*" (loop for k in (reverse kernels) append k))
                                  (list "*gzk-code*" (reverse words))
                                  (list "*gzk-rows*" (reverse rows)))

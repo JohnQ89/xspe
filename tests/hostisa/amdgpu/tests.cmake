@@ -29,7 +29,7 @@ if(rdna_grvplans)
         ${amdgpu_t}/grvk_gen.lisp)
     add_test(NAME amdgpu_grvk_hw
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
-            -DCTIL_OPTS=@${xspe_ctil_optdir}/amdgpu_card_hw_gfx1033.rsp -DGEN_OPTS=@${xspe_ctil_optdir}/grvrdna_exec.rsp
+            -DCTIL_OPTS=@${xspe_ctil_optdir}/amdgpu_grvk_hw.rsp -DGEN_OPTS=@${xspe_ctil_optdir}/amdgpu_grvk_hw.rsp
             ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=amdgpu_grvk_hw -DRES=amdgpu
             "-DGEN_INPUT=${grvk_gen}"
             "-DINPUT=${XSPE_CORE};${XSPE_RDNA_GFX1103_COMPUTE};${PROJECT_SOURCE_DIR}/src/core/gfx/gpucard.lisp;${XSPE_HOSTISA_AMDGPU}"
