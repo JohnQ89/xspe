@@ -401,7 +401,7 @@
                (format t ")) (setq ~S (cons (append (car ~S) (car p)) (append (cdr ~S) (cdr p)))))~%"
                        ',var ',var ',var)
                (when (and (eq ,host :x86) (fboundp 'x86-plan-tiles))
-                 (format t "(setq isel::*x86-plan-tiles* (nconc '")
+                 (format t "(setq isel::*x86-plan-tiles* (append '")
                  (prin1 (equal-lists-once (x86-plan-tiles (loop for x in (car r) append (loop for v in ,(if multi '(cddr x) '(cdr x)) append (mapcar #'cdr (third v)))))))
                  (format t " isel::*x86-plan-tiles*))~%"))))
            nil)
