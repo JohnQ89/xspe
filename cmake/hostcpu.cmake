@@ -19,8 +19,9 @@
 # The ISA is the kit's CPU host: the building CPU's on a native build
 # (CMAKE_SYSTEM_PROCESSOR), the Android ABI's on an Android build
 # (XSPE_ANDROID_ABI, as src/files.cmake resolves XSPE_HOST; cmake/androidapi.cmake).
-# A cross build cannot run the target's probe: it takes the ABI's baseline
-# unless XSPE_A64_FEATURES names the device's features.
+# An Android kit runs on a device, never taken to be the building machine, also
+# when the CPUs match: it takes the ABI's baseline [ANDROIDABI] unless
+# XSPE_A64_FEATURES or XSPE_X86_FEATURES names the device's features.
 #
 # Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defmodel host ...),
 # loaded by src/isa/x86/files.cmake or src/isa/arm/files.cmake; instruction
@@ -58,6 +59,9 @@ if((xspe_hc_isa STREQUAL "a64" AND xspe_hc_build_proc MATCHES "^(arm64|ARM64|aar
    OR (xspe_hc_isa STREQUAL "x86" AND xspe_hc_build_proc MATCHES "^(x86_64|amd64|AMD64)$")
    OR (xspe_hc_isa STREQUAL "i386" AND xspe_hc_build_proc MATCHES "^(i[3-6]86|x86|x86_64|amd64|AMD64)$"))
     set(xspe_hc_can_run ON)
+endif()
+if(XSPE_PLATFORM STREQUAL "android")
+    set(xspe_hc_can_run OFF)
 endif()
 
 set(xspe_hc_vendor unknown)
@@ -112,6 +116,10 @@ elseif(xspe_hc_isa STREQUAL "x86" AND XSPE_X86_FEATURES STREQUAL "all")
 elseif(xspe_hc_isa STREQUAL "a64" AND XSPE_A64_FEATURES STREQUAL "all")
     set(xspe_hc_source "${XSPE_A64_FEATURES}")
     set(xspe_hc_features all)
+elseif(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android" AND XSPE_X86_FEATURES STREQUAL "native")
+    # what the x86 and x86_64 ABIs both have [ANDROIDABI]
+    set(xspe_hc_source "baseline (Android x86 ABI: pass XSPE_X86_FEATURES for the device's)")
+    set(xspe_hc_features sse sse2 sse3 ssse3 sse4-1 sse4-2 popcnt)
 elseif(xspe_hc_isa STREQUAL "x86")
     set(xspe_hc_source "${XSPE_X86_FEATURES}")
     set(xspe_hc_features ${XSPE_X86_FEATURES})
@@ -151,7 +159,11 @@ if(NOT xspe_hc_probe_out STREQUAL "")
 endif()
 
 set(xspe_hc_march "")
-if(xspe_hc_isa STREQUAL "x86")
+if(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android")
+    # the device's core is not known: the ABI's level and core's generic cost model
+    set(xspe_hc_march x86-64-v2)
+    set(XSPE_HOST_COST_CPU generic)
+elseif(xspe_hc_isa STREQUAL "x86")
     # The core the C compiler resolves the build's -march to (clang: -target-cpu of
     # -###; gcc: -march= of -Q --help=target), for the cost model: -march=native,
     # or the level XSPE_CPU_MODEL names (cmake/buildmodel.cmake).
