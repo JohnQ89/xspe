@@ -80,6 +80,17 @@ GIVEN = {
         '--shake', '*opm-regs*[7f-7f]', '--shake', '*opm-eg*[1f-1f]=0,200,3e8,3ff'],
     'src/dev/audio/msm6295/msm6295.lisp': ['--among', 'ch=0,1,2,3', '--clocks', '600', '--void', 'msm-step', '--shake', '*msm-end*=10,11,12,13,3ffff',
         '--shake', '*msm-addr*=10,11,12,13'],
+    # the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
+    'src/dev/audio/sb16/dsp.lisp': [
+        '--object', 'b=(make-sb)', '--object', 'dma=(make-isadma)', '--steps', 'dsp-catch-up', '--clocks', '40',
+        *(word for text in (
+            'auto=0,1', 'out=0,1', 'signed=0,1', 'stereo=0,1', 'ref=0,1', 'bit=0,1,2,3,4,5,6,7,8', 'fmt=0,1,2,3,4,5,6', 'len=0,1,2,5,-1',
+            'now=0,1,2,3,7,18,40') for word in ('--among', text)),
+        *(word for text in (
+            'b.version=1,2,3,4,5', 'b.fmt8=0,1,2,3,4,5,6', 'b.len8=0,1,2,3', 'b.len16=0,1,2,3', 'b.en8=0,1', 'b.en16=0,1', 'b.pause8=0,1',
+            'b.pause16=0,1', 'b.out8=0,1', 'b.out16=0,1', 'b.auto8=0,1', 'b.auto16=0,1', 'b.exit8=0,1', 'b.exit16=0,1', 'b.stereo16=0,1',
+            'b.signed16=0,1', 'b.speaker=0,1', 'b.mixreg[e]=0,2', 'b.dat2=0,1,5a,80,a5,ff', 'b.dacpos=0,1', 'b.rate=0,1,2', 'b.silence=-1,0,1',
+            'b.stp=-8,0,8,10,18,20,28,30,38,3f', 'b.ref=0,1,80,fe,ff') for word in ('--shake', text))],
     # the pitch is above 0 there, so twice the pitch is 2 or more
     'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
 }

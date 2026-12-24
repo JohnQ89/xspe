@@ -153,40 +153,48 @@
     (setf (sb-rlast b) (aref (sb-rq b) (sb-rhead b)) (sb-rhead b) (logand (+ (sb-rhead b) 1) 63) (sb-rn b) (- (sb-rn b) 1)))
   (sb-rlast b))
 
-;;; ---- ADPCM ([86BOX], from DOSBox: Creative's ADPCM steps) -------------------------------------------------
+;;; ---- the 8-bit DMA's sample formats -----------------------------------------------------------------------
+;; A row for each. :PCM is the function that makes a byte an s16 sample, :SIDES 2 a stereo frame a tick. ADPCM ([86BOX], from
+;; DOSBox: Creative's steps) has codes of :BITS bits, the byte's high bits first: the top bit is the sign, the rest N the
+;; size. The first step adds N, each of :STEPS after it that many times 2N + 1; N = 0 goes a step back, N >= :UP a step on.
+;; :AS (INDEX VALUE) is the entry that does not follow.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *sb-formats*
+    '((+f-u8+ :pcm u8-s16 :sides 1)
+      (+f-s8+ :pcm s8-s16 :sides 1)
+      (+f-u8s+ :pcm u8-s16 :sides 2)
+      (+f-s8s+ :pcm s8-s16 :sides 2)
+      (+f-adpcm4+ :bits 4 :steps (1 2 4) :up 5 :scale *sb-scale4* :adjust *sb-adjust4*)
+      (+f-adpcm26+ :bits 3 :steps (1 2 4 5) :up 3 :scale *sb-scale26* :adjust *sb-adjust26*)
+      (+f-adpcm2+ :bits 2 :steps (1 2 4 8 16) :up 1 :as (20 6) :scale *sb-scale2* :adjust *sb-adjust2*)))
 
-;; the steps' tables, as [86BOX] has them (from DOSBox); an adjust is a byte added to the signed step byte
-(defparameter *sb-scale4* (make-array 64 :element-type '(signed-byte 32) :initial-contents '(0 1 2 3 4 5 6 7 0 -1 -2 -3 -4 -5 -6 -7 1 3 5 7 9 11 13 15 -1 -3 -5 -7 -9 -11 -13 -15 2 6 10 14 18 22 26 30 -2 -6 -10 -14 -18 -22 -26 -30 4 12 20 28 36 44 52 60 -4 -12 -20 -28 -36 -44 -52 -60)))
-(declaim (type (simple-array (signed-byte 32) (64)) *sb-scale4*))
-(defun scale4 (i) (declare (type u32 i)) (aref *sb-scale4* i))
-(defparameter *sb-adjust4* (make-array 64 :element-type '(signed-byte 32) :initial-contents '(0 0 0 0 0 16 16 16 0 0 0 0 0 16 16 16 -16 0 0 0 0 16 16 16 -16 0 0 0 0 16 16 16 -16 0 0 0 0 16 16 16 -16 0 0 0 0 16 16 16 -16 0 0 0 0 0 0 0 -16 0 0 0 0 0 0 0)))
-(declaim (type (simple-array (signed-byte 32) (64)) *sb-adjust4*))
-(defun adjust4 (i) (declare (type u32 i)) (aref *sb-adjust4* i))
-(defparameter *sb-scale26* (make-array 40 :element-type '(signed-byte 32) :initial-contents '(0 1 2 3 0 -1 -2 -3 1 3 5 7 -1 -3 -5 -7 2 6 10 14 -2 -6 -10 -14 4 12 20 28 -4 -12 -20 -28 5 15 25 35 -5 -15 -25 -35)))
-(declaim (type (simple-array (signed-byte 32) (40)) *sb-scale26*))
-(defun scale26 (i) (declare (type u32 i)) (aref *sb-scale26* i))
-(defparameter *sb-adjust26* (make-array 40 :element-type '(signed-byte 32) :initial-contents '(0 0 0 8 0 0 0 8 -8 0 0 8 -8 0 0 8 -8 0 0 8 -8 0 0 8 -8 0 0 8 -8 0 0 8 -8 0 0 0 -8 0 0 0)))
-(declaim (type (simple-array (signed-byte 32) (40)) *sb-adjust26*))
-(defun adjust26 (i) (declare (type u32 i)) (aref *sb-adjust26* i))
-(defparameter *sb-scale2* (make-array 24 :element-type '(signed-byte 32) :initial-contents '(0 1 0 -1 1 3 -1 -3 2 6 -2 -6 4 12 -4 -12 8 24 -8 -24 6 48 -16 -48)))
-(declaim (type (simple-array (signed-byte 32) (24)) *sb-scale2*))
-(defun scale2 (i) (declare (type u32 i)) (aref *sb-scale2* i))
-(defparameter *sb-adjust2* (make-array 24 :element-type '(signed-byte 32) :initial-contents '(0 4 0 4 -4 4 -4 4 -4 4 -4 4 -4 4 -4 4 -4 4 -4 4 -4 0 -4 0)))
-(declaim (type (simple-array (signed-byte 32) (24)) *sb-adjust2*))
-(defun adjust2 (i) (declare (type u32 i)) (aref *sb-adjust2* i))
+  (defun codes-a-byte (bits) (ceiling 8 bits))  ; of 3 bits the third has a 0 below its two
 
-(defun adpcm-step (b code lim kind)
-  "an ADPCM CODE (its bits) through the step and reference: KIND 0 4-bit, 1 2.6-bit, 2 2-bit -> the 8-bit sample"
-  (declare (type sb b) (type u32 code lim kind))
-  (let* ((ti (max 0 (min lim (+ code (sb-stp b)))))
-         (sc (case kind (0 (scale4 ti)) (1 (scale26 ti)) (t (scale2 ti))))
-         (ad (case kind (0 (adjust4 ti)) (1 (adjust26 ti)) (t (adjust2 ti))))
-         (r (+ (sb-ref b) sc)))
-    (declare (type s32 ti sc ad r))
-    (setf (sb-ref b) (max 0 (min 255 r)))
-    ;; the step is a signed byte: [86BOX]'s (int8_t)((step + adjust) & 0xff)
-    (setf (sb-stp b) (sext 8 (logand (+ (sb-stp b) ad) #xFF)))
-    (sb-ref b)))
+  (defun adpcm-tables (&key bits steps up as &allow-other-keys)
+    "by a step's first index plus the code: what is added to the reference, and to the index -> two lists"
+    (let ((codes (ash 1 bits)) (scale nil) (adjust nil))
+      (dotimes (i (* codes (+ 1 (length steps))))
+        (let* ((n (logand i (- (ash codes -1) 1))) (step (floor i codes))
+               (size (if (= step 0) n (* (nth (- step 1) steps) (+ (* 2 n) 1)))))
+          (push (cond ((eql i (first as)) (second as)) ((logbitp (- bits 1) i) (- size)) (t size)) scale)
+          (push (cond ((and (= n 0) (>= step 1)) (- codes)) ((and (>= n up) (< step (length steps))) codes) (t 0)) adjust)))
+      (list (reverse scale) (reverse adjust)))))
+
+(defmacro define-adpcm-tables ()
+  `(progn
+     ,@(loop for (nil . row) in *sb-formats*
+             when (getf row :bits)
+               append (loop for name in (list (getf row :scale) (getf row :adjust))
+                            for table in (apply #'adpcm-tables row)
+                            collect `(declaim (type (simple-array (signed-byte 32) (,(length table))) ,name))
+                            collect `(defparameter ,name
+                                       (make-array ,(length table) :element-type '(signed-byte 32) :initial-contents ',table))))))
+(define-adpcm-tables)
+
+;; (by-format F :PCM MAKE :ADPCM MAKE): what MAKE, a function here or a macro, gives for the row of the format F
+(defmacro by-format (f &key pcm adpcm)
+  `(cond ,@(loop for ((name . row) . more) on *sb-formats*
+                 collect `(,(if more `(= ,f ,name) t) (,(if (getf row :pcm) pcm adpcm) ,@row)))))
 
 ;;; ---- the DMA ----------------------------------------------------------------------------------------------
 
@@ -229,80 +237,73 @@
 (defun u8-s16 (v) (declare (type u32 v)) (ash (- (logand v #xFF) 128) 8))
 (defun s8-s16 (v) (declare (type u32 v)) (ash (sext 8 (logand v #xFF)) 8))
 
+;; BODY with V, what READ takes from the DMA, unless the channel gives none
+(defmacro with-dma ((v read) &body body)
+  `(let ((,v (,read b dma)))
+     (declare (type u32 ,v))
+     (unless (= ,v +isadma-none+) ,@body)))
+
+(defmacro pcm-tick (&key pcm sides)
+  (if (= sides 1)
+      `(with-dma (v sb-dma8)
+         (put-mono b (,pcm v))
+         (setf (sb-len8 b) (- (sb-len8 b) 1)))
+      `(with-dma (l sb-dma8)
+         (with-dma (r sb-dma8)
+           (setf (sb-dac-l b) (,pcm l) (sb-dac-r b) (,pcm r) (sb-len8 b) (- (sb-len8 b) 2))))))
+
+(defmacro adpcm-tick (&key bits steps scale adjust &allow-other-keys)
+  "the next code of the byte read last, through the step and the reference; the next byte when its codes are used up"
+  `(let* ((code (logand (ash (sb-dat2 b) (- (* ,bits (+ (sb-dacpos b) 1)) 8)) ,(- (ash 1 bits) 1)))
+          (i (max 0 (min ,(- (ash (+ 1 (length steps)) bits) 1) (+ code (sb-stp b))))))
+     (declare (type u32 code) (type s32 i))
+     ;; the step is a signed byte: [86BOX]'s (int8_t)((step + adjust) & 0xff)
+     (setf (sb-ref b) (max 0 (min 255 (+ (sb-ref b) (aref ,scale i))))
+           (sb-stp b) (sext 8 (logand (+ (sb-stp b) (aref ,adjust i)) #xFF)))
+     (put-mono b (u8-s16 (sb-ref b)))
+     (setf (sb-dacpos b) (+ (sb-dacpos b) 1))
+     (when (>= (sb-dacpos b) ,(codes-a-byte bits))
+       (setf (sb-dacpos b) 0)
+       (with-dma (v sb-dma8) (setf (sb-dat2 b) v))
+       (setf (sb-len8 b) (- (sb-len8 b) 1)))))
+
+;; the end of a block of the DMA of WIDTH bits, 8 or 16: again if it is auto-initialised and not told to end, and the IRQ
+(defmacro block-end (width)
+  (flet ((slot (name) `(,(intern (format nil "SB-~A~D" name width) :dev.audio.sb16) b)))
+    `(when (< ,(slot "LEN") 0)
+       (if (and (= ,(slot "AUTO") 1) (= ,(slot "EXIT") 0))
+           (setf ,(slot "LEN") ,(slot "AUTOLEN"))
+           (setf ,(slot "EN") 0 ,(slot "EXIT") 0))
+       (setf ,(slot "IRQ") 1))))
+
 (defun tick8 (b dma)
   "one tick of the 8-bit DMA: a sample read, decoded and made the output"
   (declare (type sb b) (type isadma dma))
   (let ((f (sb-fmt8 b)))
     (declare (type u32 f))
-    (cond
-      ((= (sb-out8 b) 0)
-       (unless (= (isadma-write dma (isa-card-dma (sb-card b)) (if (= f +f-s8+) 0 #x80)) +isadma-none+)
-         (setf (sb-len8 b) (- (sb-len8 b) 1) (sb-inputs b) (+ (sb-inputs b) 1))))
-      ((<= f +f-s8+)
-       (let ((v (sb-dma8 b dma)))
-         (declare (type u32 v))
-         (unless (= v +isadma-none+)
-           (put-mono b (if (= f +f-u8+) (u8-s16 v) (s8-s16 v)))
-           (setf (sb-len8 b) (- (sb-len8 b) 1)))))
-      ((<= f +f-s8s+)
-       (let ((l (sb-dma8 b dma)))
-         (declare (type u32 l))
-         (unless (= l +isadma-none+)
-           (let ((r (sb-dma8 b dma)))
-             (declare (type u32 r))
-             (unless (= r +isadma-none+)
-               (if (= f +f-u8s+)
-                   (setf (sb-dac-l b) (u8-s16 l) (sb-dac-r b) (u8-s16 r))
-                   (setf (sb-dac-l b) (s8-s16 l) (sb-dac-r b) (s8-s16 r)))
-               (setf (sb-len8 b) (- (sb-len8 b) 2)))))))
-      (t
-       ;; ADPCM: the codes of the byte read last, high first; the next byte when they are used up
-       (let* ((kind (- f +f-adpcm4+)) (per (case kind (0 2) (1 3) (t 4))) (d (sb-dat2 b)) (pos (sb-dacpos b))
-              (code (case kind
-                      (0 (if (= pos 0) (ash d -4) (logand d #xF)))
-                      (1 (case pos (0 (ash d -5)) (1 (logand (ash d -2) 7)) (t (logand (ash d 1) 7))))
-                      (t (logand (ash d (- (* 2 (- 3 pos)))) 3))))
-              (s (adpcm-step b code (case kind (0 63) (1 39) (t 23)) kind)))
-         (declare (type u32 kind per d pos code s))
-         (put-mono b (u8-s16 s))
-         (setf (sb-dacpos b) (+ pos 1))
-         (when (>= (sb-dacpos b) per)
-           (setf (sb-dacpos b) 0)
-           (let ((v (sb-dma8 b dma)))
-             (declare (type u32 v))
-             (unless (= v +isadma-none+) (setf (sb-dat2 b) v)))
-           (setf (sb-len8 b) (- (sb-len8 b) 1))))))
-    (when (< (sb-len8 b) 0)
-      (if (and (= (sb-auto8 b) 1) (= (sb-exit8 b) 0))
-          (setf (sb-len8 b) (sb-autolen8 b))
-          (setf (sb-en8 b) 0 (sb-exit8 b) 0))
-      (setf (sb-irq8 b) 1)))
+    (if (= (sb-out8 b) 0)
+        (unless (= (isadma-write dma (isa-card-dma (sb-card b)) (if (= f +f-s8+) 0 #x80)) +isadma-none+)
+          (setf (sb-len8 b) (- (sb-len8 b) 1) (sb-inputs b) (+ (sb-inputs b) 1)))
+        (by-format f :pcm pcm-tick :adpcm adpcm-tick)))
+  (block-end 8)
   nil)
 
 (defun tick16 (b dma)
   "one tick of the SB16's 16-bit DMA"
   (declare (type sb b) (type isadma dma))
-  (if (= (sb-out16 b) 0)
-      (let ((ch (isa-card-dma16 (sb-card b))) (n (if (= (sb-stereo16 b) 1) 2 1)))
-        (declare (type u32 ch n))
-        (dotimes (k n)
-          (unless (= (isadma-write dma ch (if (= (sb-signed16 b) 1) 0 #x8000)) +isadma-none+)
-            (setf (sb-len16 b) (- (sb-len16 b) 1) (sb-inputs b) (+ (sb-inputs b) 1)))))
-      (let ((l (sb-dma16 b dma)))
-        (declare (type u32 l))
-        (unless (= l +isadma-none+)
-          (let ((r (if (= (sb-stereo16 b) 1) (sb-dma16 b dma) l)))
+  (let ((sides (if (= (sb-stereo16 b) 1) 2 1)) (bias (if (= (sb-signed16 b) 1) 0 #x8000)))
+    (declare (type u32 sides bias))
+    (if (= (sb-out16 b) 0)
+        (dotimes (k sides)
+          (unless (= (isadma-write dma (isa-card-dma16 (sb-card b)) bias) +isadma-none+)
+            (setf (sb-len16 b) (- (sb-len16 b) 1) (sb-inputs b) (+ (sb-inputs b) 1))))
+        (with-dma (l sb-dma16)
+          (let ((r (if (= sides 2) (sb-dma16 b dma) l)))
             (declare (type u32 r))
             (unless (= r +isadma-none+)
-              (if (= (sb-signed16 b) 1)
-                  (setf (sb-dac-l b) (sext 16 l) (sb-dac-r b) (sext 16 r))
-                  (setf (sb-dac-l b) (- l 32768) (sb-dac-r b) (- r 32768)))
-              (setf (sb-len16 b) (- (sb-len16 b) (if (= (sb-stereo16 b) 1) 2 1))))))))
-  (when (< (sb-len16 b) 0)
-    (if (and (= (sb-auto16 b) 1) (= (sb-exit16 b) 0))
-        (setf (sb-len16 b) (sb-autolen16 b))
-        (setf (sb-en16 b) 0 (sb-exit16 b) 0))
-    (setf (sb-irq16 b) 1))
+              (setf (sb-dac-l b) (sext 16 (logxor l bias)) (sb-dac-r b) (sext 16 (logxor r bias))
+                    (sb-len16 b) (- (sb-len16 b) (the s32 sides))))))))
+  (block-end 16)
   nil)
 
 (defun dsp-tick (b dma)
@@ -338,6 +339,10 @@
   (when (> (sb-rate b) 0) (aud-src-rate (sb-dsp-src b) (sb-rate b)))
   nil)
 
+;; the ticks of N bytes
+(defmacro pcm-ticks (&key sides &allow-other-keys) (if (= sides 1) 'n '(ash (+ n 1) -1)))
+(defmacro adpcm-ticks (&key bits &allow-other-keys) `(* ,(codes-a-byte bits) n))
+
 (defun dsp-next (b)
   "the DSP's ticks to its next IRQ (#xFFFFFFFF: none coming)"
   (declare (type sb b))
@@ -346,11 +351,7 @@
         ((and (= (sb-en8 b) 1) (= (sb-pause8 b) 0))
          (let ((f (sb-fmt8 b)) (n (+ (sb-len8 b) 1)))
            (declare (type u32 f) (type s32 n))
-           (cond ((and (= (sb-out8 b) 1) (or (= f +f-u8s+) (= f +f-s8s+))) (ash (+ n 1) -1))
-                 ((and (= (sb-out8 b) 1) (= f +f-adpcm4+)) (* 2 n))
-                 ((and (= (sb-out8 b) 1) (= f +f-adpcm26+)) (* 3 n))
-                 ((and (= (sb-out8 b) 1) (= f +f-adpcm2+)) (* 4 n))
-                 (t n))))
+           (if (= (sb-out8 b) 0) n (by-format f :pcm pcm-ticks :adpcm adpcm-ticks))))
         ((and (= (sb-en16 b) 1) (= (sb-pause16 b) 0))
          (if (= (sb-stereo16 b) 1) (ash (+ (sb-len16 b) 2) -1) (+ (sb-len16 b) 1)))
         (t #xFFFFFFFF)))
