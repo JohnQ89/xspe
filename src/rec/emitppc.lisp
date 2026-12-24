@@ -785,6 +785,74 @@
   (unless (= mask 0) (rec-emit-mask-u32 r r mask))
   nil)
 
+(defun rec-emit-stack-init (h base sp mask)
+  "H = BASE + (guest SP & MASK)"
+  (declare (type u8 h base) (type u16 sp) (type u32 mask))
+  (rec-load-gpr +ppc-ip0+ sp)
+  (rec-emit-mask-u32 +ppc-ip0+ +ppc-ip0+ mask)
+  (rec-ppc (ppcw add :rt h :ra base :rb +ppc-ip0+))
+  nil)
+
+(defun rec-emit-stack-add (h off)
+  "OFF is the guest's signed increment in a 32-bit word"
+  (declare (type u8 h) (type u32 off))
+  (let ((s (sext 32 off)))
+    (declare (type (signed-byte 32) s))
+    (if (and (>= s -32768) (<= s 32767))
+        (rec-ppc (ppcw addi :rt h :ra h :si (logand s #xFFFF)))
+        (progn (rec-mov-imm +ppc-ip0+ (wrap 64 s))
+               (rec-ppc (ppcw add :rt h :ra h :rb +ppc-ip0+)))))
+  nil)
+
+(defun rec-emit-stack-access (h load width r off)
+  "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at [H + OFF] (little-endian guest memory)"
+  (declare (type u8 h load width r) (type (signed-byte 32) off))
+  (cond
+    ((= width 8)
+     (if (and (>= off -32768) (<= off 32767))
+         (rec-ppc (if (= load 1)
+                      (ppcw lbz :rt r :ra h :d (logand off #xFFFF))
+                      (ppcw stb :rs r :ra h :d (logand off #xFFFF))))
+         (progn (rec-mov-imm +ppc-ip0+ (wrap 64 off))
+                (rec-ppc (if (= load 1)
+                             (ppcw lbzx :rt r :ra h :rb +ppc-ip0+)
+                             (ppcw stbx :rs r :ra h :rb +ppc-ip0+))))))
+    ((= width 64)
+     (rec-mov-imm +ppc-ip0+ (wrap 64 off))
+     (rec-ppc (ppcw add :rt +ppc-ip0+ :ra h :rb +ppc-ip0+))
+     (if (= load 1)
+         (progn
+           (rec-ppc (ppcw lwbrx :rt r :ra 0 :rb +ppc-ip0+))
+           (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 4))
+           (rec-ppc (ppcw lwbrx :rt +ppc-ip1+ :ra 0 :rb +ppc-ip0+))
+           (rec-ppc (ppcw rldimi :rs +ppc-ip1+ :ra r :sh 0 :sh5 1 :mb 0 :rc 0)))
+         (progn
+           (rec-ppc (ppcw stwbrx :rs r :ra 0 :rb +ppc-ip0+))
+           (rec-ppc-srdi +ppc-ip1+ r 32)
+           (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 4))
+           (rec-ppc (ppcw stwbrx :rs +ppc-ip1+ :ra 0 :rb +ppc-ip0+)))))
+    (t
+     (rec-mov-imm +ppc-ip0+ (wrap 64 off))
+     (rec-ppc (if (= load 1)
+                  (if (= width 16)
+                      (ppcw lhbrx :rt r :ra h :rb +ppc-ip0+)
+                      (ppcw lwbrx :rt r :ra h :rb +ppc-ip0+))
+                  (if (= width 16)
+                      (ppcw sthbrx :rs r :ra h :rb +ppc-ip0+)
+                      (ppcw stwbrx :rs r :ra h :rb +ppc-ip0+))))))
+  nil)
+
+(defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
+  "branch out when code-watch byte for direct-stack store at H + OFF is nonzero (K, L clobbered) -> patch pos"
+  (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
+  (rec-ppc (ppcw subf :rt k :ra membase :rb h))
+  (unless (= off 0) (rec-emit-stack-add k (wrap 32 off)))
+  (rec-ppc-srdi k k shift)
+  (rec-mov-imm l lines-addr)
+  (rec-ppc (ppcw lbzx :rt +ppc-ip0+ :ra l :rb k))
+  (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
+  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+
 (defun rec-emit-branch-taken (r off indirect)
   "R = whether the branch is taken: the condition in the 32-bit state slot at OFF, 1 for a register jump (INDIRECT 1)"
   (declare (type u8 r indirect) (type u32 off))
@@ -897,6 +965,17 @@
   "OR the byte of state at OFF into the link guard"
   (declare (type u32 off))
   (rec-ppc-ctx 1 1 +ppc-t6+ off)
+  (rec-ppc (ppcw or :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
+  nil)
+
+(defun rec-guard-or-gpr-sub-mask (gpr base mask)
+  "OR (((u32)GPR - BASE) & MASK) into the link guard"
+  (declare (type u16 gpr) (type u32 base mask))
+  (rec-load-gpr +ppc-t6+ gpr)
+  (unless (= base 0)
+    (rec-mov-imm +ppc-ip0+ (wrap 32 (- base)))
+    (rec-ppc (ppcw add :rt +ppc-t6+ :ra +ppc-t6+ :rb +ppc-ip0+)))
+  (rec-emit-mask-u32 +ppc-t6+ +ppc-t6+ mask)
   (rec-ppc (ppcw or :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
   nil)
 

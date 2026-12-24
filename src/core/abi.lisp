@@ -654,7 +654,7 @@
   :frame (:linkage 32 :param-save 0 :lr-caller-off 16 :toc-save 24)
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
-  :fp nil :link :lr
+  :fp "R31" :fp-optional t :link :lr
   :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
          :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13")
          :vec ("V2" "V3" "V4" "V5" "V6" "V7" "V8" "V9" "V10" "V11" "V12" "V13"))
@@ -675,7 +675,7 @@
   :frame (:linkage 48 :param-save 64 :lr-caller-off 16 :toc-save 40)
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
-  :fp nil :link :lr
+  :fp "R31" :fp-optional t :link :lr
   :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
          :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13")
          :vec ("V2" "V3" "V4" "V5" "V6" "V7" "V8" "V9" "V10" "V11" "V12" "V13"))

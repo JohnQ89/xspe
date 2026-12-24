@@ -11,6 +11,6 @@ thunk aapcs64: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(0,1) ret=(
 thunk lp64d: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(10,11) ret=(10,10) fp=8 lr=1
 thunk sysv-x86-64: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(7,6) ret=(0,0) fp=5 lr=NIL
 thunk win64: frame=80 align=16 int=4(2 pairs) flt=4(2 pairs) call=(1,2) ret=(0,0) fp=5 lr=NIL
-thunk ppc64-elf: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(3,4) ret=(3,1) fp=NIL lr=NIL
-thunk ppc64-elfv2: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(3,4) ret=(3,1) fp=NIL lr=NIL
+thunk ppc64-elf: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(3,4) ret=(3,1) fp=31 lr=NIL
+thunk ppc64-elfv2: frame=128 align=16 int=6(3 pairs) flt=8(4 pairs) call=(3,4) ret=(3,1) fp=31 lr=NIL
 [exit 0]
