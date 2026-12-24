@@ -1,0 +1,26 @@
+br-ne: next pc (if (/= (:reg isa.rop::ra) (:reg isa.rop::rb)) (:slot target) (:slot next))
+br-ne32: next pc (if (/= (wrap 32 (:reg isa.rop::ra)) (wrap 32 (:reg isa.rop::rb))) (:slot target) (:slot next))
+jne.rel32: next pc (if (= isa.x86::zf 0) (wrap 64 (+ (:slot next) (sext 32 (wrap 32 rel)))) (:slot next))
+jz.rel32: next pc (if (= isa.x86::zf 1) (wrap 64 (+ (:slot next) (sext 32 (wrap 32 rel)))) (:slot next))
+cmp.r/m64.r64, jne.rel32: next pc (if (= (b2i (= (wrap 64 (- (:reg isa.rop::ra) (sext 64 (:reg isa.rop::rb)))) 0)) 0) (wrap 64 (+ (:slot next) (sext 32 (wrap 32 rel)))) (:slot next))
+
+the pairs that are the operation:
+br-ne by cmp.r/m64.r64, jne.rel32: proved (SAT)
+br-ne by cmp.r64.r/m64, jne.rel32: proved (SAT)
+br-ne32 by cmp.r/m32.r32, jne.rel32: proved (SAT)
+br-ne32 by cmp.r32.r/m32, jne.rel32: proved (SAT)
+
+the pairs that are not:
+br-ne by cmp.r/m64.r64, jz.rel32: refuted (((:slot next) . 1152921564736389120) (rel . 262144) ((:slot target) . 1152921564736651264) ((:reg isa.rop::ra) . 1170931642509086752) ((:reg isa.rop::rb) . 1170931642509086752))
+br-ne32 by cmp.r/m32.r32, jz.rel32: refuted (((:slot next) . 123855861700362240) (rel . 33554432) ((:slot target) . 123855861733916672) ((:reg isa.rop::ra) . 4294336445) ((:reg isa.rop::rb) . 4294332349))
+br-ne by cmp.r/m64.r64, jne.rel32, exchanged: refuted (((:slot next) . 8646911336091484160) (rel . 4294443008) ((:slot target) . 8646911336090959872) ((:reg isa.rop::ra) . 576460752303423488) ((:reg isa.rop::rb) . 576460752303423488))
+br-ne32 by cmp.r/m32.r32, jne.rel32, exchanged: refuted (((:slot next) . 4971861731061006336) (rel . 974560384) ((:slot target) . 4971861732035566720) ((:reg isa.rop::ra) . 1380711071) ((:reg isa.rop::rb) . 1382283935))
+br-ne by cmp.r/m32.r32, jne.rel32: refuted (((:slot next) . 3272731072000950272) (rel . 32768) ((:slot target) . 3272731072000983040) ((:reg isa.rop::ra) . 5838471465) ((:reg isa.rop::rb) . 9223372038398279977))
+br-ne32 by cmp.r/m64.r64, jne.rel32: refuted (((:slot next) . 16145387630282932224) (rel . 64) ((:slot target) . 16145387630282932288) ((:reg isa.rop::ra) . 577025938055569048) ((:reg isa.rop::rb) . 9800397974910344856))
+br-ne by test.r/m64.r64, jne.rel32: refuted (((:slot next) . 2161727821137838080) (rel . 1073741824) ((:slot target) . 2161727822211579904) ((:reg isa.rop::ra) . 576460752303423488) ((:reg isa.rop::rb) . 0))
+br-ne by sub.r/m64.r64, jne.rel32: changes ((:reg isa.rop::ra))
+br-ne by cmp.r/m64.r64, jne.rel8: refuted (((:slot next) . 232) (rel . 4294967128) ((:slot target) . 64) ((:reg isa.rop::ra) . 17582286266175820031) ((:reg isa.rop::rb) . 12970600247748432127))
+br-ne by cmp.r/m64.r64, jne.rel32, any distance: refuted (((:reg isa.rop::ra) . 9223372036854775807) ((:reg isa.rop::rb) . 0) ((:slot target) . 0) ((:slot next) . 9223372036854775807) (rel . 1))
+
+brne: PASS
+[exit 0]
