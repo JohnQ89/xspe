@@ -127,6 +127,15 @@ def names_tree(names, exports='', home='foo.main', more=''):
     }
 
 
+# the same machine, whose code memory is declared in the package WATCHED; its state names NAMES
+def watch_tree(names, watched='foo'):
+    return {
+        **names_tree(names, home='foo'),
+        'src/core/mem.lisp': '(defmacro define-code-watch (&key bytes)\n  (list (s "*CODE-LINES*") (s "*CODE-DIRTY*")))\n(defun other () (s "*OTHER*"))\n',
+        'src/sys/foo/mem.lisp': f'(in-package :{watched})\n(define-code-watch :bytes 256)\n',
+    }
+
+
 def main():
     cases = [
         expect_case('a state name of the own package', names_tree('*disc-buffer*', home='foo'), ''),
@@ -143,6 +152,10 @@ def main():
             names_tree('foo::*code-lines*', more='(define-code-lines foo)\n(defun mark () (setq *code-lines* 1))\n'),
             '',
         ),
+        expect_case('state names that a code watch makes', watch_tree('*disc-buffer* *code-lines* *code-dirty*'), ''),
+        expect_case('those of a code watch in another package', watch_tree('*code-dirty*', watched='foo.ram'), '*code-dirty* here is a name of foo that no variable has'),
+        expect_case('a name that the code watch does not make', watch_tree('*code-dirt*'), '*code-dirt* here is a name of foo that no variable has'),
+        expect_case('a name that only the file of the code watch has', watch_tree('*other*'), '*other* here is a name of foo that no variable has'),
         expect_case('a hook that run exports', hook_tree('(defun machine-before-save () nil)\n'), ''),
         expect_case(
             'a hook that run does not export',

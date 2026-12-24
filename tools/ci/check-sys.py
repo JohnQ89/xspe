@@ -362,6 +362,7 @@ def _check_state_devices(root, failures, left_out, check_stale):
 
 
 _VAR_DEF_RE = re.compile(r'^\s*\((in-package|def[a-z-]*)\s+\(?([^\s()]+)', re.M | re.I)
+_WATCH_NAME_RE = re.compile(r'\(s "(\*[^"\s]+\*)"\)')
 _STATE_NAMES_RE = re.compile(r'\((?:define-state|define-run-variables)(?=[\s)])', re.I)
 
 
@@ -381,6 +382,9 @@ def _check_state_names(root, failures):
     src = root / 'src'
     raw = {p: p.read_text(encoding='utf-8', errors='replace').lower() for p in sorted(src.rglob('*.lisp'))}
     homes, uses, exports, files = {}, {}, {}, {}
+    # DEFINE-CODE-WATCH makes its variables in the package that it is written in: their names are read from the macro
+    watch = raw.get(src / 'core' / 'mem.lisp', '').partition('(defmacro define-code-watch')[2].partition('\n(def')[0]
+    watch = set(_WATCH_NAME_RE.findall(watch))
     for path, text in raw.items():
         if '(defpackage' in text:
             clean = strip_lisp_comments_and_strings(text)
@@ -393,6 +397,9 @@ def _check_state_names(root, failures):
             if m.group(1) == 'in-package':
                 package = m.group(2).lstrip('#:')
                 files.setdefault(package, set()).add(path)
+            elif m.group(1) == 'define-code-watch':
+                for name in watch:
+                    homes.setdefault(name, set()).add(package)
             elif m.group(2).startswith('*'):
                 homes.setdefault(m.group(2), set()).add(package)
     for path, text in raw.items():
