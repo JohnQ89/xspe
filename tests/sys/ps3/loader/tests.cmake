@@ -46,3 +46,14 @@ if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQ
 elseif(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle")
     message(STATUS "ps3_synth: not registered, it needs llvm-mc and ld.lld")
 endif()
+
+# a PPU program of ours that draws with the RSX (../rsxdraw): its frame as the CPU's rasterizer draws it
+if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_LLVM_MC AND XSPE_LD_LLD
+        AND XSPE_GPU MATCHES "^(sw|nvrm|d3dkmt_nv)$")
+    add_test(NAME ps3_rsxdraw COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/ps3_rsxdraw.rsp -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DMC=${XSPE_LLVM_MC}
+        -DLD=${XSPE_LD_LLD} -DSRC=${ldr_tests}/../rsxdraw -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps3_rsxdraw
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/ps3_rsxdraw.out -DACCEPT=${XSPE_ACCEPT} -DBIN=${CMAKE_BINARY_DIR} "-DINPUT=${XSPE_CORE};${XSPE_RSX}"
+        -P ${ldr_tests}/../rsxdraw/draw.cmake)
+    set_tests_properties(ps3_rsxdraw PROPERTIES TIMEOUT 300 LABELS golden)
+endif()
