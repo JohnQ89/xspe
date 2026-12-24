@@ -1,13 +1,14 @@
 ;;;; qmd.lisp - declared QMD layouts and the QMD fields that every version xspe builds shares.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A QMD (queue meta data) is the 256-byte launch descriptor of a compute class. Each QMD version is one
-;;;; DEFNVRM-QMD form: its major and minor version, its header in [OPENGPUDOC] (classes/compute/, commit
-;;;; 9fdf5c4062007929d9f4e6cbad9c9771fe61b880, MIT) with the prefix of its names, and the MW(HI:LO) bit range
+;;;; A QMD (queue meta data) is the launch descriptor of a compute class: 256 bytes, and 384 in version 5. Each
+;;;; QMD version is one DEFNVRM-QMD form: its major and minor version, its header in [OPENGPUDOC] (classes/compute/,
+;;;; commit 9fdf5c4062007929d9f4e6cbad9c9771fe61b880, MIT) with the prefix of its names, and the MW(HI:LO) bit range
 ;;;; of each field xspe writes, with the stride in bits of an array field. NVRM-QMD-PUT finds a field at
 ;;;; macroexpansion time: a body names fields, never bit numbers, and a field that a version does not have
 ;;;; stops the build with its name. The layouts are qmd3.lisp's (v3.00: Ampere 0xC7C0, Ada 0xC9C0),
-;;;; qmd2.lisp's (v2.03: Turing 0xC5C0) and qmd1.lisp's (v2.01: Pascal 0xC0C0/0xC1C0).
+;;;; qmd2.lisp's (v2.03: Turing 0xC5C0), qmd1.lisp's (v2.01: Pascal 0xC0C0/0xC1C0) and qmd5.lisp's (v5.00:
+;;;; Blackwell 0xCEC0).
 
 (in-package :hostisa.nvrm)
 

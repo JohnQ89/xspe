@@ -540,7 +540,19 @@ they belong to.
   TURING_A `0xC597`) and `clc997.h` (SHA-256
   `28a7aa21e99c65818b23ba0b61840bd235c0da39944aa43d1bf6bcd6ddd8c9aa`,
   ADA_A `0xC997`): the class numbers, and that each method of the clear
-  has the offset, fields and values of `clb197.h` and `clc797.h`.
+  has the offset, fields and values of `clb197.h` and `clc797.h`. For
+  Blackwell (`src/hostisa/nvrm/qmd5.lisp`):
+  `classes/compute/clcec0qmd.h` (SHA-256
+  `6ba3a6d4742a722346c725a1c95114a62738c9a165fe18ec1cdd84c2511b4cfc`,
+  `NVCEC0_QMDV05_00_`, the 384-byte launch descriptor version 5.0 of
+  compute class `0xCEC0`: the field bit ranges of the DEFNVRM-QMD :v5
+  layout), `classes/compute/clcec0.h` (SHA-256
+  `b87d096c5a9b477af15e5b9742a51d119ee26b1259ae03297eaf140d5bd039c5`:
+  SET_SHADER_SHARED_MEMORY_WINDOW_A/B `0x02A0`/`0x02A4` and
+  SET_SHADER_LOCAL_MEMORY_WINDOW_A/B `0x07B0`/`0x07B4`) and
+  `classes/host/clc56f.h` (SHA-256
+  `c7b1b8fe622a9071521477d0597ba036d2fc1c02663246f51e56506b1e4ec3f1`:
+  SEM_ADDR_LO `0x5C` to SEM_EXECUTE `0x6C`, the host semaphore).
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
   OE4T keeps it, https://github.com/OE4T/linux-nvgpu, commit
   `7fbefcbf4b39643ab414454e6e4154865b333757` (tag `l4t/l4t-r32.7.6`,
@@ -1026,6 +1038,10 @@ they belong to.
     `f969ba1f00b41ef941579a5afdeab3c91d8241832cee71adb167a3ff1dabb58e`:
     TURING_CHANNEL_GPFIFO_A `0xC46F`, its methods and USERD at the
     offsets of `clc56f.h`)
+  - `src/common/sdk/nvidia/inc/class/clca6f.h` (SHA-256
+    `a5984aa27589ed116c5739e4fbaaa00f325829cb70bba71607adcb2ac3196f15`:
+    BLACKWELL_CHANNEL_GPFIFO_B `0xCA6F`, whose only semaphore is
+    SEM_ADDR_LO to SEM_EXECUTE, at the offsets of `clc56f.h`)
   - `src/common/sdk/nvidia/inc/class/clc5c0.h` (SHA-256
     `7796e011aee08a186d18ca57433e1d3cde47d954b53efd77c203134521abcd82`:
     TURING_COMPUTE_A `0xC5C0`)

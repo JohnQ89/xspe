@@ -9,7 +9,7 @@
 ;;;;     and Fragment stages, reading bound constant buffers into *SM53-CB* and writing clip
 ;;;;     position (#x70), varyings (#x80..), and fragment colour targets (R0..R15).
 ;;;;   - Forwards +MX-EVENT-LAUNCH+, +MX-EVENT-CLEAR+ and +MX-EVENT-DRAW+ (swshow.lisp: MX-SHOW-BUFFER) so any
-;;;;     XSPE_PRESENT_SWRASTER host (sw, amdgpu/am3d, adreno/a8raster, i915, nvrm, future d3dkmt_nv)
+;;;;     XSPE_PRESENT_SWRASTER host (sw, amdgpu/am3d, adreno/a8raster, i915, nvrm, d3dkmt_nv)
 ;;;;     drives Switch 3D through the shared abstract core:gfx state without per-host glue.
 
 (in-package :dev.gpu.nvgpu)
