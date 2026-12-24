@@ -20,6 +20,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -295,6 +296,13 @@ main(int argc, char **argv)
 		if (kill(-kid, SIGKILL) != 0 || waitpid(kid, &st, 0) != kid || !WIFSIGNALED(st) || WTERMSIG(st) != SIGKILL)
 			return fail(57, "the group's signal");
 	}
+
+	/* a device's number and its two parts, as Linux lays them out in 64 bits */
+	if (major((dev_t)0xe201) != 226 || minor((dev_t)0xe201) != 1 || makedev(226, 1) != 0xe201)
+		return fail(58, "a small device number");
+	if (major((dev_t)0x1234567890abcdef) != 0x12345bcd || minor((dev_t)0x1234567890abcdef) != 0x67890aef ||
+	    makedev(0x12345bcd, 0x67890aef) != 0x1234567890abcdef)
+		return fail(59, "a large device number");
 
 	puts("sys_ext ok");
 	return 0;

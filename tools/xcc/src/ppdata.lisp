@@ -592,6 +592,12 @@ typedef struct __dirstream DIR; struct dirent { ino_t d_ino; off_t d_off; unsign
 #define PR_SVE_VL_LEN_MASK 0xffff
 #define PR_GET_TAGGED_ADDR_CTRL 56
 ")
+        ("sys/sysmacros.h"
+         "#include <sys/types.h>
+#define major(d) ((unsigned)(((unsigned long long)(d) >> 8 & 0xfff) | ((unsigned long long)(d) >> 32 & 0xfffff000)))
+#define minor(d) ((unsigned)(((unsigned long long)(d) & 0xff) | ((unsigned long long)(d) >> 12 & 0xffffff00)))
+#define makedev(a, b) ((dev_t)(((a) & 0xfffff000ull) << 32 | ((a) & 0xfffull) << 8 | ((b) & 0xffffff00ull) << 12 | ((b) & 0xffull)))
+")
         ("sys/wait.h"
          "#include <sys/types.h>
 pid_t wait(int *s); pid_t waitpid(pid_t p, int *s, int o);
