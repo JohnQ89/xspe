@@ -691,17 +691,23 @@
                   (< (first draws) p-zc p-l2 (second draws))
                   (eq (car (rsx-verify-order all)) :ok))))))
 
-(let ((res (let ((*cmdplan-refuse-tag* 'rsx-refused))
-             (catch 'rsx-refused
-               (rsx-plan-stages
-                (list (append (make-draw-goal :surface #x1000000)
-                              '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
-                                (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
-                      '(((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
-                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
-                :complete-context t)))))
-  (check "unknown texture offset after drawn render target is refused by name"
-         (and (consp res) (eq (car res) :refused) (search "TEX-0" (second res)))))
+(multiple-value-bind (all ctx reps)
+    (rsx-plan-stages
+     (list (append (make-draw-goal :surface #x1000000)
+                   '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+           '(((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+     :complete-context t)
+  (declare (ignore ctx))
+  (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+        (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+        (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+    (check "unknown texture offset after drawn render target plans flush + INVALIDATE_L2 and names missing word"
+           (and (= (length draws) 2) p-wfi p-l2
+                (< (first draws) p-wfi p-l2 (second draws))
+                (member '(:tex-0 NV4097_SET_TEXTURE_OFFSET) (getf (second reps) :assumptions) :test #'equal)
+                (eq (car (rsx-verify-order all :ignore-unknown (getf (first reps) :missing))) :ok)))))
 
 ;; 9e. Single canonical barrier table: passplan :rsx and cmdplan :rsx agree on every barrier price
 (let ((pp-bars (getf (passplan-host :rsx) :barriers)))
@@ -1127,37 +1133,50 @@
     (check "live RSX-RUN neutral SET_RENDER_ENABLE restores rsx-render-enabled = 1"
            (= (rsx-render-enabled r) 1))))
 
-;; 11h. Missing texture IMAGE_RECT or missing target pitch/clip refused loudly instead of 1-byte point
-(let ((res-tex (let ((*cmdplan-refuse-tag* 'rsx-refused))
-                 (catch 'rsx-refused
-                   (rsx-plan-stages
-                    (list (append (make-draw-goal :surface #x1004000 :size 64)
-                                  '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
-                                    (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
-                          '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
-                            ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
-                            ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
-                            (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
-                    :complete-context t)))))
-  (check "texture before drawn target without IMAGE_RECT is refused loudly"
-         (and (consp res-tex) (eq (car res-tex) :refused) (search "IMAGE_RECT" (second res-tex)))))
+;; 11h. Missing texture IMAGE_RECT or missing target CLIP_VERTICAL plans conservatively with flush + INVALIDATE_L2,
+;;      names the concrete resource and missing word in :assumptions, and refuses only inside a batch.
+(multiple-value-bind (all ctx reps)
+    (rsx-plan-stages
+     (list (append (make-draw-goal :surface #x1004000 :size 64)
+                   '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+           '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+             ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+             ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+     :complete-context t)
+  (declare (ignore ctx))
+  (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+        (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+        (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+    (check "texture before drawn target without IMAGE_RECT plans flush + INVALIDATE_L2 and names missing IMAGE_RECT"
+           (and (= (length draws) 2) p-wfi p-l2
+                (< (first draws) p-wfi p-l2 (second draws))
+                (member '(:tex-0 NV4097_SET_TEXTURE_IMAGE_RECT) (getf (second reps) :assumptions) :test #'equal)
+                (eq (car (rsx-verify-order all)) :ok)))))
 
-(let* ((no-clip (remove-if (lambda (it) (sym= (cmd-item-head it) 'NV4097_SET_SURFACE_CLIP_VERTICAL))
-                           (make-draw-goal :surface #x1000000 :size 64)))
-       (res-tgt (let ((*cmdplan-refuse-tag* 'rsx-refused))
-                  (catch 'rsx-refused
-                    (rsx-plan-stages
-                     (list (append no-clip
-                                   '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
-                                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
-                           '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
-                             ((NV4097_SET_TEXTURE_OFFSET 0) #x1000800)
-                             ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
-                             ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
-                             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
-                     :complete-context nil)))))
-  (check "drawn target before sampled texture without CLIP_VERTICAL is refused loudly"
-         (and (consp res-tgt) (eq (car res-tgt) :refused) (search "pitch/clip" (second res-tgt)))))
+(let ((no-clip (remove-if (lambda (it) (sym= (cmd-item-head it) 'NV4097_SET_SURFACE_CLIP_VERTICAL))
+                          (make-draw-goal :surface #x1000000 :size 64))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages
+       (list (append no-clip
+                     '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+             '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+               ((NV4097_SET_TEXTURE_OFFSET 0) #x1000800)
+               ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+               ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+               (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+       :complete-context nil)
+    (declare (ignore ctx))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "drawn target before sampled texture without CLIP_VERTICAL plans flush + INVALIDATE_L2 and names CLIP_VERTICAL"
+             (and (= (length draws) 2) p-wfi p-l2
+                  (< (first draws) p-wfi p-l2 (second draws))
+                  (member '(:surface-color NV4097_SET_SURFACE_CLIP_VERTICAL) (getf (second reps) :assumptions) :test #'equal)
+                  (eq (car (rsx-verify-order all :check-known nil)) :ok))))))
 
 (format t "case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok~%")
 
@@ -1442,5 +1461,183 @@
                   (eq (car (rsx-verify-order all)) :ok))))))
 
 (format t "case 13 (#4547: unknown surface overlap, NV0039 local writes, unbound depth copy, coherent depth draws, tex WAR, dual copy): ok~%")
+
+;;; ---- Case 14: Issue #4563 regressions (uncached :sampled-mem WAR, non-integer size reset,
+;;;               post-flip cache survival, resource/word :assumptions, in-batch unknown RTT refusal) --
+;; 14a. Draw 1 samples X; X becomes colour target; disjoint texture Y; BEGIN, two draw words, END:
+;;      WAR order uses uncached :sampled-mem so :tex-l2 is NOT staled between the two draw words.
+(let ((st-s2d (append (make-draw-goal :surface #x1080000 :size 64)
+                      '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                        ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                        ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                        ((NV4097_SET_TEXTURE_FORMAT 0) #x0001A529)
+                        ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+                        ((NV4097_SET_TEXTURE_CONTROL3 0) 256)
+                        ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                        (NV4097_SET_SURFACE_COLOR_AOFFSET #x1000000)
+                        ((NV4097_SET_TEXTURE_OFFSET 0) #x1200000)
+                        (NV4097_SET_BEGIN_END 5)
+                        (NV4097_DRAW_ARRAYS #x02000000)
+                        (NV4097_DRAW_ARRAYS #x02000003)
+                        (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx rep)
+      (rsx-plan-order st-s2d :complete-context t)
+    (declare (ignore ctx rep))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "draw1 samples X, X becomes colour target with disjoint texture Y and two draw words plans and verifies cleanly"
+             (and (= (length draws) 3)
+                  (< (first draws) (second draws) (third draws))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 14b. Non-integer size word (:patched) clears prior size to unknown:
+;;      LINE_COUNT 1, copy, LINE_COUNT :patched, copy out of 0x11FF000, ZETA_OFFSET 0x1200000, CLEAR_SURFACE 3
+;;      must keep second copy < drain < CLEAR_SURFACE 3 and name (:nv0039-in NV0039_LINE_COUNT) in :assumptions.
+(let ((st-psz (append (make-draw-goal :surface #x1000000 :size 64)
+                      '((NV0039_SET_OBJECT #x31337303)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                        (NV0039_OFFSET_IN #x1080000) (NV0039_OFFSET_OUT #x30000)
+                        (NV0039_PITCH_IN 256) (NV0039_PITCH_OUT 256)
+                        (NV0039_LINE_LENGTH_IN 256) (NV0039_LINE_COUNT 1)
+                        (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)
+                        (NV0039_LINE_COUNT :patched)
+                        (NV0039_OFFSET_IN #x11FF000)
+                        (NV0039_BUFFER_NOTIFY 0)
+                        (NV4097_SET_SURFACE_ZETA_OFFSET #x1200000)
+                        (NV4097_SET_SURFACE_PITCH_Z 256)
+                        (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                        (NV4097_CLEAR_SURFACE #x03)))))
+  (multiple-value-bind (all ctx rep)
+      (rsx-plan-order st-psz :complete-context t)
+    (declare (ignore ctx))
+    (let ((nots (all-pos-of 'NV0039_BUFFER_NOTIFY all))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all)))
+      (check "non-integer LINE_COUNT :patched clears prior size, keeps copy2 < CLEAR_SURFACE 3, and names NV0039_LINE_COUNT"
+             (and (= (length nots) 2) p-clr (< (second nots) p-clr)
+                  (member '(:nv0039-in NV0039_LINE_COUNT) (getf rep :assumptions) :test #'equal)
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 14c. Flip + wait-flip does NOT flush :rop-depth, drain :dma, or invalidate :tex-l2 across stages:
+;;      (1) CLEAR_SURFACE 3 on X, flip + wait-flip, colour draw into X -> ZCULL_SYNC before colour draw
+(let ((wait-flip '((NV406E_SET_CONTEXT_DMA_SEMAPHORE #x66606660)
+                   (NV406E_SEMAPHORE_OFFSET #x10)
+                   (NV406E_SEMAPHORE_ACQUIRE 0))))
+  (let ((stages (list (append (make-draw-goal :surface #x1080000 :size 64)
+                              '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                                (NV4097_SET_SURFACE_PITCH_Z 256)
+                                (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                                (NV4097_CLEAR_SURFACE #x03)))
+                      '((GCM_FLIP_COMMAND 0))
+                      wait-flip
+                      (append (make-draw-goal :surface #x1000000 :size 64)
+                              '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                                ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))))
+    (multiple-value-bind (all ctx reps)
+        (rsx-plan-stages stages :complete-context t)
+      (declare (ignore ctx reps))
+      (let ((p-flp (pos-of 'GCM_FLIP_COMMAND all))
+            (p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+            (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+        (check "CLEAR_SURFACE 3 on X, flip, colour draw into X flushes :rop-depth after flip"
+               (and p-flp p-zc p-drw (< p-flp p-zc p-drw)
+                    (eq (car (rsx-verify-order all)) :ok))))))
+
+  ;;      (2) CLEAR_SURFACE 3 on X, flip + wait-flip, copy out of X -> ZCULL_SYNC before copy
+  (let ((stages (list (append (make-draw-goal :surface #x1080000 :size 64)
+                              '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                                (NV4097_SET_SURFACE_PITCH_Z 256)
+                                (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                                (NV4097_CLEAR_SURFACE #x03)))
+                      '((GCM_FLIP_COMMAND 0))
+                      wait-flip
+                      '((NV0039_SET_OBJECT #x31337303)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                        (NV0039_OFFSET_IN #x1000000) (NV0039_OFFSET_OUT #x30000)
+                        (NV0039_PITCH_IN 256) (NV0039_PITCH_OUT 256)
+                        (NV0039_LINE_LENGTH_IN 256) (NV0039_LINE_COUNT 64)
+                        (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)))))
+    (multiple-value-bind (all ctx reps)
+        (rsx-plan-stages stages :complete-context t)
+      (declare (ignore ctx reps))
+      (let ((p-flp (pos-of 'GCM_FLIP_COMMAND all))
+            (p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+            (p-not (pos-of 'NV0039_BUFFER_NOTIFY all)))
+        (check "CLEAR_SURFACE 3 on X, flip, copy out of X flushes :rop-depth after flip"
+               (and p-flp p-zc p-not (< p-flp p-zc p-not)
+                    (eq (car (rsx-verify-order all)) :ok))))))
+
+  ;;      (3) copy out of X, flip + wait-flip, CLEAR_SURFACE 3 on X -> WAIT_FOR_IDLE drains :dma after flip
+  (let ((stages (list '((NV0039_SET_OBJECT #x31337303)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                        (NV0039_OFFSET_IN #x1000000) (NV0039_OFFSET_OUT #x30000)
+                        (NV0039_PITCH_IN 256) (NV0039_PITCH_OUT 256)
+                        (NV0039_LINE_LENGTH_IN 256) (NV0039_LINE_COUNT 64)
+                        (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0))
+                      '((GCM_FLIP_COMMAND 0))
+                      wait-flip
+                      (append (make-draw-goal :surface #x1080000 :size 64)
+                              '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                                (NV4097_SET_SURFACE_PITCH_Z 256)
+                                (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                                (NV4097_CLEAR_SURFACE #x03))))))
+    (multiple-value-bind (all ctx reps)
+        (rsx-plan-stages stages :complete-context t)
+      (declare (ignore ctx reps))
+      (let ((p-flp (pos-of 'GCM_FLIP_COMMAND all))
+            (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+            (p-clr (pos-of 'NV4097_CLEAR_SURFACE all)))
+        (check "copy out of X, flip, CLEAR_SURFACE 3 on X drains :dma after flip"
+               (and p-flp p-wfi p-clr (< p-flp p-wfi p-clr)
+                    (eq (car (rsx-verify-order all)) :ok))))))
+
+  ;;      (4) depth drawn into X, flip + wait-flip, X sampled -> ZCULL_SYNC + INVALIDATE_L2 after flip
+  (let ((stages (list (append (make-draw-goal :surface #x1080000 :size 64)
+                              '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                                (NV4097_SET_SURFACE_PITCH_Z 256)
+                                (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                                (NV4097_CLEAR_SURFACE #x03)))
+                      '((GCM_FLIP_COMMAND 0))
+                      wait-flip
+                      (append (make-draw-goal :surface #x1080000 :size 64)
+                              '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                                ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                                ((NV4097_SET_TEXTURE_FORMAT 0) #x0001A529)
+                                ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+                                ((NV4097_SET_TEXTURE_CONTROL3 0) 256)
+                                ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                                (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))))
+    (multiple-value-bind (all ctx reps)
+        (rsx-plan-stages stages :complete-context t)
+      (declare (ignore ctx reps))
+      (let ((p-flp (pos-of 'GCM_FLIP_COMMAND all))
+            (p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+            (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all))
+            (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+        (check "depth drawn into X, flip, X sampled flushes :rop-depth and invalidates L2 after flip"
+               (and p-flp p-zc p-l2 p-drw (< p-flp p-zc p-l2 p-drw)
+                    (eq (car (rsx-verify-order all)) :ok)))))))
+
+;; 14d. Unknown-offset textured draw inside a two-draw batch is still refused (cannot flush/inv mid-BEGIN/END)
+(let ((res-inb (let ((*cmdplan-refuse-tag* 'rsx-refused))
+                 (catch 'rsx-refused
+                   (rsx-plan-order
+                    (append (make-draw-goal :surface #x1000000 :size 64)
+                            '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                              ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                              ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                              (NV4097_SET_BEGIN_END 5)
+                              (NV4097_DRAW_ARRAYS #x02000000)
+                              (NV4097_DRAW_ARRAYS #x02000003)
+                              (NV4097_SET_BEGIN_END 0)))
+                    :complete-context t)))))
+  (check "unknown-offset textured draw inside a two-draw BEGIN/END batch is refused"
+         (and (consp res-inb) (eq (car res-inb) :refused))))
+
+(format t "case 14 (#4563: uncached :sampled-mem WAR, non-integer size reset, post-flip caches, resource assumptions, in-batch refusal): ok~%")
 
 (format t "rsx_effects: ok~%")

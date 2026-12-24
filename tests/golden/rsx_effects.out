@@ -12,5 +12,6 @@ case 10 (#4470: completeness, 146-method sweep, trailing state, LOAD/PROG, GET_R
 case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok
 case 12 (#4515: colour/depth same-address overlap, consistent fresh GET_REPORT): ok
 case 13 (#4547: unknown surface overlap, NV0039 local writes, unbound depth copy, coherent depth draws, tex WAR, dual copy): ok
+case 14 (#4563: uncached :sampled-mem WAR, non-integer size reset, post-flip caches, resource assumptions, in-batch refusal): ok
 rsx_effects: ok
 [exit 0]

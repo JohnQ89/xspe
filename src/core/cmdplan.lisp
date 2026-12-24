@@ -925,21 +925,31 @@
                             (cmdplan-refuse "cmdplan: no barrier covers flushes=~S invalidates=~S drains=~S before ~S"
                                             nf ni nd (cmd-strip-item it)))
                           (incf barrier-cost bcost)
-                          ;; Determine insertion position: if any barrier forbids an open scope, hoist right before that opener
-                          (let ((splice-at (length out)))
-                            (dolist (bi bitems)
+                          ;; If a synthesized barrier reads state clobbered earlier (e.g. :object-3d after a flip),
+                          ;; synthesize its missing neutral initializers right before the barrier.
+                          (let* ((binit (when complete-context
+                                          (multiple-value-bind (bs bm)
+                                              (cmdplan-initial-state isa-name bitems :context ctx)
+                                            (declare (ignore bm))
+                                            bs)))
+                                 (emit (append binit bitems))
+                                 (splice-at (length out)))
+                            (when binit (setq synth (append synth binit)))
+                            (dolist (bi emit)
                               (let ((beff (cmd-resolve-item isa bi)))
                                 (dolist (sc (cmd-ctx-scopes ctx))
                                   (when (member sc (getf beff :forbids) :test #'equal)
                                     (let ((entry (assoc sc open-pos :test #'equal)))
                                       (when (and entry (< (second entry) splice-at))
                                         (setq splice-at (second entry))))))))
-                            (setq out (cmd-insert-at out splice-at bitems))
+                            (setq out (cmd-insert-at out splice-at emit))
                             ;; Adjust recorded open-pos entries shifted right by splice
-                            (let ((delta (length bitems)))
+                            (let ((delta (length emit)))
                               (dolist (p open-pos)
                                 (when (>= (second p) splice-at) (incf (second p) delta))))
-                            ;; Apply barrier effects to CTX
+                            ;; Apply initializer and barrier effects to CTX
+                            (dolist (bi binit)
+                              (cmd-apply-effect isa ctx (cmd-resolve-item isa bi)))
                             (dolist (bi bitems)
                               (cmd-apply-effect isa ctx (cmd-resolve-item isa bi))
                               (push (list :item bi :before (cmd-strip-item it)

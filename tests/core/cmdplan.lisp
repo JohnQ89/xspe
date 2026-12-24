@@ -377,4 +377,17 @@
                 (some (lambda (v) (eq (third v) :dirty-cache-read)) (second ver-bad))))))
 (format t "issue #4547 core regressions (:cache-uses coherent write-back cache reads): ok~%")
 
+;; 11. Issue #4563 core regression: synthesized barrier after a clobbering op gets its missing neutral init
+(let ((ctx (make-cmd-context :dirty '(:wb-color))))
+  (multiple-value-bind (ord next-ctx rep)
+      (cmdplan-solve :test-dev '((DEV_COPY_OUT 1)) :context ctx :complete-context t)
+    (declare (ignore next-ctx rep))
+    (let ((p-obj (pos-of 'DEV_BIND_OBJ ord))
+          (p-fl (pos-of 'DEV_FLUSH_WB ord))
+          (p-cpy (pos-of 'DEV_COPY_OUT ord)))
+      (check "synthesized DEV_FLUSH_WB on a context lacking :obj prepends DEV_BIND_OBJ before barrier"
+             (and p-obj p-fl p-cpy (< p-obj p-fl p-cpy)
+                  (eq (car (cmdplan-verify :test-dev ord :context ctx)) :ok))))))
+(format t "issue #4563 core regressions (synthesized barrier initial state): ok~%")
+
 (format t "core_cmdplan: ok~%")
