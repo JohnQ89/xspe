@@ -207,7 +207,8 @@ static void test_io(void)
 
 	check(*root != 0, "--fs-root given");
 	softio_mkdir(root);
-	snprintf(host_path, sizeof host_path, "%s/io.bin", root);
+	nr = snprintf(host_path, sizeof host_path, "%s/io.bin", root);
+	check(nr > 0 && nr < (int64_t)sizeof host_path, "--fs-root short enough");
 	softio_unlink(host_path);
 
 	CTIL_N(host_fmem_alias)(0x08000000u, 0x2C000000u, 0x1000u);
