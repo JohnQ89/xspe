@@ -245,6 +245,8 @@ set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 # and the hosts' rows; a guest's is its machine's (XSPE_MACHINE_SPACE, src/sys/<machine>/space.lisp). src/lib/files.cmake
 # loads them all, before the staging area's place (src/lib/util.lisp)
 set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CURRENT_LIST_DIR}/hostisa/space.lisp)
+# a unit of a machine that another processor may run, declared once (core/unit.lisp), over the devices whose registers it reaches
+set(XSPE_CORE_UNIT ${CMAKE_CURRENT_LIST_DIR}/core/unit.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)

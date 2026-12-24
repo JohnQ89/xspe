@@ -1,0 +1,16 @@
+:ISA TOY
+:CPU *TOY*
+:STEP TOY-STEP
+:CODE (16384 256 :READ :NEW *TOY-CODE-NEW*)
+:MEMORY ((20480 512 :READ :WRITE))
+:REGISTERS ((TOY-READ TOY-WRITE) (0 BOX) (16 BANK))
+:RAN *TOY-RAN*
+:PAGES (65536 524288)
+:LOST (SETQ *TOY-LOST* 1)
+words: (TOY-READ (0) (1) (2) (3) (4) (5) (6) (8) (9) (10) (11) (12) (13) (14) (16) (17))
+words: (TOY-WRITE (0 4294967295) (1 16711934) (8 15) (10 15) (12 15) (16 65280) (17 65280))
+7, TICKS, is no word
+15, TAKEN, is no word
+no other processor: open 2, runs (:OWN :OWN :OWN), runner 0
+another: open 1, runs ((:OTHER 2) (:OTHER 2) :OWN (:OTHER 2) :OWN :OWN :OWN :OWN (:OTHER 2) (:OTHER 2) (:OTHER 2) (:OTHER 2) :OWN), runner 1, home 1
+[exit 0]

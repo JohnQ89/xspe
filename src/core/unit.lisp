@@ -1,0 +1,134 @@
+;;;; unit.lisp - a unit of a machine that another processor may run: its program, its state and what it touches, declared once.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A machine may have a small processor beside its main one, with a memory of its own, and the host one that is good at just
+;;;; that. The machine says what the unit is, and nothing of who runs it or how:
+;;;;
+;;;;   (defunit NAME
+;;;;     :isa ISA :cpu FORM :step FUNCTION       ; its instructions, its state, and one of them by the machine itself, (FUNCTION cpu)
+;;;;     :code (PLACE BYTES :read [:new VAR])    ; where its instructions are; VAR is 1 when they may have changed since it was cleared
+;;;;     :memory ((PLACE BYTES KIND ...) ...)    ; what else it touches, KIND :read and :write
+;;;;     :registers ((READ WRITE) (N DEVICE) ...) ; the functions by which its instructions reach registers by number: from N on they
+;;;;                                             ; are the words of DEVICE (DEFDEVICE)
+;;;;     :ran FORM                               ; how many instructions it ran, which the machine counts
+;;;;     :pages (FROM TO)                        ; guest memory that is nobody's, for the way to another processor and back
+;;;;     :lost FORM)                             ; done when that processor is lost and nobody can say what :MEMORY is
+;;;;
+;;;; PLACE is an address in guest memory. All that follows from it is derived where it is used:
+;;;;
+;;;;   (unit-get NAME KEY)      what the declaration has for KEY, each PLACE its number
+;;;;   (unit-words NAME)        the registers that are only words while the unit runs, ((READ (n) ...) (WRITE (n mask) ...)): a read
+;;;;                            that neither changes anything nor moves with time, a write that keeps bits which a read gives back and
+;;;;                            does no more, by the DEFDEVREGs. So a copy of them made before a run is right until its end, and goes
+;;;;                            back by WRITE whether the unit wrote it or not. Asked after the last DEFDEVREG
+;;;;
+;;;; DEFUNIT makes these of the machine's, by its name:
+;;;;
+;;;;   *NAME-RUNNER*            who runs it: 0 the host's own processor; 1 another; 2 the own one for a while, as the other does not
+;;;;                            pay: until :RAN is *NAME-HOST-UNTIL*
+;;;;   (NAME-UNIT-OPEN check)   another processor takes it, up to frame CHECK with the machine's own steps beside it -> 1; 0 there is
+;;;;                            one, and the host gives it not, which is said; 2 this kit has no code for one
+;;;;   (NAME-UNIT-STEPS max)    at most MAX instructions there -> how many ran; 0: the next one is :STEP's
+;;;;   (NAME-UNIT-HOME)         what is there of its state comes back
+;;;;   (NAME-UNIT-CLOSE)        the run's end
+;;;;
+;;;; Here they do nothing. Who writes a unit's code for another processor defines them again. The machine runs its unit by
+;;;; UNIT-STEPS, UNIT-AGAIN and UNIT-HOME.
+;;;;
+;;;; Not built: a unit whose work is a function's and whole items (:body, :items, :each), a PLACE that is a Lisp array.
+
+(in-package :core)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(defunit unit-get unit-symbol unit-words unit-steps unit-again unit-home *units*))
+
+  (defvar *units* nil "((NAME . plist) ...), each unit declared, in order")
+
+  (defun unit-place (where place bytes kinds known)
+    "(PLACE BYTES KIND ...) with PLACE's number, each kind one of KNOWN"
+    (let ((at (eval place)))
+      ;; another processor moves whole quadwords, and finds an address in a power of two by its low bits
+      (unless (and (integerp at) (= 0 (mod at 16))) (error "~A: ~S is ~S, no address of a quadword" where place at))
+      (unless (and (integerp bytes) (>= bytes 16) (= (logcount bytes) 1)) (error "~A: ~S bytes at ~S: no power of two from 16 on" where bytes place))
+      (loop for k in kinds by (lambda (l) (if (eq (car l) :new) (cddr l) (cdr l)))
+            do (unless (member k known) (error "~A: ~S is not one of ~{~S~^, ~}" where k known)))
+      (unless (intersection '(:read :write) kinds) (error "~A: ~S is neither read nor written" where place))
+      (list* at bytes kinds)))
+
+  (defun unit-declare (name options)
+    (destructuring-bind (&key isa cpu step code memory registers ran pages lost) options
+      (let ((where (format nil "defunit ~A" name)))
+        (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages))
+              do (unless value (error "~A: ~S is needed" where key)))
+        (find-isa isa)
+        (unless (and (= (length pages) 2) (every #'integerp pages) (< (first pages) (second pages)) (= 0 (mod (first pages) 65536)))
+          (error "~A: :pages ~S is not (FROM TO), FROM a multiple of 64 KiB" where pages))
+        (when registers
+          (unless (and (= (length (first registers)) 2) (rest registers)) (error "~A: :registers ~S is not ((READ WRITE) (N DEVICE) ...)" where registers))
+          (loop for ((from) (next)) on (rest registers)
+                do (when (and next (<= next from)) (error "~A: the registers from ~D on come after those from ~D on" where next from))))
+        (setq *units*
+              (append (remove name *units* :key #'car :test #'same-name-p)
+                      (list (list name :package (package-name *package*) :isa isa :cpu cpu :step step
+                                       :code (unit-place where (first code) (second code) (cddr code) '(:read :new))
+                                       :memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))
+                                       :registers registers :ran ran :pages pages :lost lost))))
+        name)))
+
+  (defun unit-entry (name)
+    (or (assoc name *units* :test #'same-name-p)
+        (error "no unit ~A is declared (DEFUNIT); there are ~{~A~^, ~}" name (mapcar #'car *units*))))
+
+  (defun unit-get (name key) (getf (cdr (unit-entry name)) key))
+
+  (defun unit-symbol (name fmt)
+    "the symbol FMT, with the unit's name for its ~A, of the package that declares the unit NAME"
+    (intern (format nil fmt (symbol-name (first (unit-entry name)))) (unit-get name :package)))
+
+  (defun unit-read-form (device at)
+    "what a read of DEVICE at AT gives"
+    (let ((r (find-if (lambda (r) (member at (reg-offsets r))) (device-registers device))))
+      (reg-read-form device r (when (getf r :indexed) (floor (- at (getf r :offset)) (getf r :stride))))))
+
+  (defun unit-words (name)
+    "see the header"
+    (destructuring-bind (&optional functions &rest places) (unit-get name :registers)
+      (let ((reads nil) (writes nil))
+        (loop for ((from device) (next)) on places
+              do (loop for at from 0 below (getf (cdr (device-entry device)) :size) by 4
+                       for n from from
+                       until (and next (>= n next))
+                       do (unless (or (devreg-read-changes-p device at) (devreg-moves-p device at))
+                            (push (list n) reads)
+                            (let ((store (devreg-plain-store device at)))
+                              (when (and store (equal (first store) (unit-read-form device at))) (push (list n (second store)) writes))))))
+        (and functions (list (cons (first functions) (nreverse reads)) (cons (second functions) (nreverse writes))))))))
+
+(defmacro defunit (name &rest options)
+  (flet ((own (fmt) (intern (format nil fmt (symbol-name name)))))
+    (let ((runner (own "*~A-RUNNER*")) (until (own "*~A-HOST-UNTIL*"))
+          (open (own "~A-UNIT-OPEN")) (steps (own "~A-UNIT-STEPS")) (home (own "~A-UNIT-HOME")) (close (own "~A-UNIT-CLOSE")))
+      `(progn
+         (eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
+         (declaim (type u8 ,runner) (type u64 ,until) (notinline ,open ,steps ,home ,close))
+         (defparameter ,runner 0)
+         (defparameter ,until 0)
+         (define-run-variables ,runner ,until)
+         (defun ,open (check) (declare (type u32 check) (ignore check)) 2)
+         (defun ,steps (max) (declare (type u32 max) (ignore max)) 0)
+         (defun ,home () nil)
+         (defun ,close () nil)))))
+
+(defmacro unit-steps (name max own)
+  "at most MAX instructions of the unit NAME by who runs it -> how many ran; 0: the next one is its :STEP's. OWN is that on the
+   host's own processor"
+  `(if (= ,(unit-symbol name "*~A-RUNNER*") 1) (,(unit-symbol name "~A-UNIT-STEPS") ,max) ,own))
+
+(defmacro unit-again (name)
+  "the host's own processor has had its while: the other one is asked again"
+  (let ((runner (unit-symbol name "*~A-RUNNER*")))
+    `(when (and (= ,runner 2) (>= ,(unit-get name :ran) ,(unit-symbol name "*~A-HOST-UNTIL*"))) (setq ,runner 1))))
+
+(defmacro unit-home (name)
+  "a run's end: whoever looks at the unit between two of its runs finds it whole"
+  `(if (= ,(unit-symbol name "*~A-RUNNER*") 1) (,(unit-symbol name "~A-UNIT-HOME")) (unit-again ,name)))

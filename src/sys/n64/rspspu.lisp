@@ -114,16 +114,14 @@
   (when (= torn 1) (setq *n64-stop* 4))
   nil)
 
-(defun rsp-spu-open (check)
-  "the thread that takes the RSP's jobs, up to field CHECK with the PPU beside it -> 0; where LV2 gives none, that is said and
-   the PPU runs the RSP, or with a CHECK, which then compares nothing, -1"
+(defun rsp-unit-open (check)
+  "the thread that takes the RSP's jobs, up to field CHECK with the PPU beside it -> 1; 0 where LV2 gives none, that is said"
   (declare (type u32 check))
   (setq *spu-away* 0)
   (cond ((= (spu-open check +spu-line+ +spu-state+ +dmem+ +spu-jobs+ +spu-tables+ +spu-programs+ +spu-program-room+ +spu-program-most+) 1)
          (setq *rsp-runner* 1 *rsp-imem-new* 1)
-         0)
-        ((= check 0) 0)
-        (t -1)))
+         1)
+        (t 0)))
 
 (defun rsp-spu-pays (n)
   "N to the account; when it is empty the PPU runs the RSP for a while (*RSP-RUNNER* 2)"
@@ -174,32 +172,31 @@
     (rsp-spu-pays (- (wrap 31 k) +spu-job-costs+))
     k))
 
-(defun rsp-spu-home (cpu)
-  "the RSP's vector registers from the page of the last job to CPU, where anything but an SPU looks for them"
-  (declare (type mips cpu))
+(defun rsp-unit-home ()
+  "the RSP's vector registers from the page of the last job, where anything but an SPU looks for them"
   (when (= *spu-away* 1)
     (setq *spu-away* 0)
-    (spu-timed *spu-us-take* (spu-state-take cpu +spu-state+ :vectors)))
+    (spu-timed *spu-us-take* (spu-state-take *rsp* +spu-state+ :vectors)))
   nil)
 
-(defun rsp-spu-steps (cpu max)
+(defun rsp-unit-steps (max)
   "at most MAX instructions of the RSP's on the SPU -> how many ran; 0: the next is the PPU's"
-  (declare (type mips cpu) (type u32 max))
+  (declare (type u32 max))
   (spu-while-over)
-  (let* ((inside *spu-inside*) (n (spu-steps cpu max)) (own (if (= inside *spu-inside*) 1 0)))
-    (declare (type u32 n own) (type u64 inside))
+  (let* ((cpu *rsp*) (inside *spu-inside*) (n (spu-steps cpu max)) (own (if (= inside *spu-inside*) 1 0)))
+    (declare (type mips cpu) (type u32 n own) (type u64 inside))
     ;; COP2, LWC2 and SWC2 alone name a vector
     (when (= n 0)
       (rsp-spu-pays -1)
       (case (ash (mem-read 32 (+ +imem+ (logand (mips-pc cpu) #xFFC))) -26)
-        ((18 50 58) (setq *spu-own-kept* (+ *spu-own-kept* own)) (rsp-spu-home cpu))
+        ((18 50 58) (setq *spu-own-kept* (+ *spu-own-kept* own)) (rsp-unit-home))
         (t (setq *spu-own-others* (+ *spu-own-others* own)))))
     ;; the SPU answers no longer, or the PPU's while begins: from here on nobody asks for them
-    (when (/= *rsp-runner* 1) (rsp-spu-home cpu))
+    (when (/= *rsp-runner* 1) (rsp-unit-home))
     n))
 
 (defun spu-steps (cpu max)
-  "RSP-SPU-STEPS, wherever the vectors are"
+  "RSP-UNIT-STEPS, wherever the vectors are"
   (declare (type mips cpu) (type u32 max))
   (let* ((pc (mips-pc cpu)) (stopped (spu-stopped-p pc)))
     (declare (type u32 pc))
@@ -209,9 +206,9 @@
     (when (= *rsp-imem-new* 1) (setq *rsp-imem-new* 0) (spu-find))
     (if (spu-has-p pc max) (rsp-spu-run cpu max) 0)))
 
-(defun rsp-spu-close ()
+(defun rsp-unit-close ()
   "the end of the run: the thread ends, and what it did is said"
-  (when (= *spu-seq* 0) (return-from rsp-spu-close nil))   ; there was none
+  (when (= *spu-seq* 0) (return-from rsp-unit-close nil))   ; there was none
   (spu-while-over)
   (spu-close *rsp-insns*)
   (setq *rsp-runner* 0)

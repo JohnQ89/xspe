@@ -158,7 +158,7 @@
 
 (defun link-close ()
   (setq *link-tick* 1)
-  (rsp-spu-close)
+  (rsp-unit-close)
   (when *link-spu*
     (isa.spu::spu-run *link-spu* 2000)
     (format t "the thread ended with ~X~%" (isa.spu::spu-stop-code *link-spu*)))
@@ -167,16 +167,16 @@
 (setq *fmt-verbose* 0)                                ; what a user sees without asking for more
 (let ((waits (link-wait-run)) (works (progn (link-program *link-work*) (link-run))) (steps (progn (link-start) (link-run))) (*print-pretty* nil))
   (link-start)
-  (format t "open: ~D~%" (rsp-spu-open 0))
+  (format t "open: ~D~%" (rsp-unit-open 0))
   (link-say "by itself" steps (link-run))
   (link-close)
   (link-start)
-  (format t "open with a comparison: ~D~%" (rsp-spu-open 5))
+  (format t "open with a comparison: ~D~%" (rsp-unit-open 5))
   (link-say "compared" steps (link-run))
   (format t "~:[SOME~;all~] of them compared, ~D jobs differ~%" (= *spu-checked* *spu-ran*) *spu-bad*)
   (link-close)
   (link-start)
-  (rsp-spu-open 0)
+  (rsp-unit-open 0)
   (link-say "a program that waits" waits (link-wait-run))
   (spu-while-over)                                     ; the last while is counted
   (format t "~:[MORE THAN 20~;at most 20~] jobs for it, ~D in which nothing ran; the PPU ran it by itself ~D times, ~:[LESS THAN A THIRD~;more than a third~] of it~%"
@@ -193,17 +193,17 @@
   (dolist (refused '(169 170 172))
     (link-start)
     (setq *link-refused* refused *link-calls* nil)
-    (format t "LV2 refuses ~D: open ~D, its calls ~A~%" refused (rsp-spu-open 0) (reverse *link-calls*))
+    (format t "LV2 refuses ~D: open ~D, its calls ~A~%" refused (rsp-unit-open 0) (reverse *link-calls*))
     (link-say "and then" steps (link-run))
     (link-close))
-  (format t "with a comparison asked for: open ~D~%" (rsp-spu-open 5))
+  (format t "with a comparison asked for: open ~D~%" (rsp-unit-open 5))
   (setq *link-refused* 0)
   (link-close)
   ;; the thread's end: LV2 ends it, with nothing, all or a part of its job written; it had ended by itself; and LV2
   ;; does not end it, where nobody may wait for its end. And a copy that is done while LV2 ends it
   (dolist (last '(nil :all :part :gone :stays :copy))
     (link-start)
-    (rsp-spu-open 0)
+    (rsp-unit-open 0)
     (case last
       (:gone (setq *link-refused* 177 *link-why* #x8001000F))
       (:stays (setq *link-refused* 177))

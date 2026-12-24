@@ -1,0 +1,20 @@
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran*)
+  defunit U: :PAGES is needed
+(defunit u :isa toys :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+  unknown ISA TOYS
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x18000 #x20000))
+  defunit U: :pages (98304 131072) is not (FROM TO), FROM a multiple of 64 KiB
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4008 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: 16392 is 16392, no address of a quadword
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x180 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: 384 bytes at 16384: no power of two from 16 on
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :new *toy-code-new*) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: 16384 is neither read nor written
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read :each)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: :EACH is not one of :READ, :WRITE
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers (toy-read (0 box)) :ran *toy-ran* :pages (#x10000 #x20000))
+  TOY-READ is not a proper sequence
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers ((toy-read toy-write) (8 box) (0 bank)) :ran *toy-ran* :pages (#x10000 #x20000))
+  defunit U: the registers from 0 on come after those from 8 on
+(unit-get 'nobody :isa)
+  no unit NOBODY is declared (DEFUNIT); there are

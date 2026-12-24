@@ -112,20 +112,18 @@
 (defun sp-dma-written (a v)              ; the graphics HLE's check: a DMA wrote V at RDRAM A
   (declare (type u32 a) (type u64 v) (ignore a v))
   nil)
-(declaim (type u8 *rsp-runner* *rsp-imem-new*) (notinline rsp-block-steps rsp-imem-written rsp-spu-open rsp-spu-steps rsp-spu-home rsp-spu-close))
-(defparameter *rsp-runner* 0 "who runs the RSP's instructions: 0 the CPU's host, in blocks; 1 an SPU (rspspu.lisp); 2 the
- CPU's host for a while, as an SPU does not pay: until *RSP-INSNS* is *RSP-HOST-UNTIL*")
-(declaim (type u64 *rsp-host-until*))
-(defparameter *rsp-host-until* 0)
+(declaim (type u8 *rsp-imem-new*) (notinline rsp-block-steps rsp-imem-written))
 (defparameter *rsp-imem-new* 1 "1: IMEM was written since the runner looked at it")
-(define-run-variables *rsp-runner* *rsp-host-until* *rsp-imem-new*)
-(defun rsp-spu-open (check)              ; defined again by rspspu.lisp, on LV2: the SPU's thread -> 0
-  (declare (type u32 check))
-  (if (= check 0) 0 (progn (say 0 "rsp: --rsp-spu-check " (udec check) ": this kit has no SPU to run the RSP on") -1)))
-(defun rsp-spu-steps (cpu max)           ; defined again there: instructions run, 0: the next is the PPU's
-  (declare (type mips cpu) (type u32 max) (ignore cpu max)) 0)
-(defun rsp-spu-home (cpu) (declare (type mips cpu) (ignore cpu)) nil) ; and again: what the SPU has of CPU's registers comes back
-(defun rsp-spu-close () nil)             ; defined again there: the thread's end, and what it did
+(define-run-variables *rsp-imem-new*)
+;; what another processor has to know to run it (core/unit.lisp). *RSP-RUNNER* is who does
+(defunit rsp
+  :isa isa.mips::rsp :cpu *rsp* :step rsp-step         ; its program and state, and one instruction by the machine itself
+  :code (+imem+ #x1000 :read :new *rsp-imem-new*)      ; where its instructions are, and the flag that they changed
+  :memory ((+dmem+ #x1000 :read :write))               ; what else it reads and writes
+  :registers ((rsp-cop0-read rsp-cop0-write) (0 sp) (8 dpc)) ; from this number on, the device's words
+  :ran *rsp-insns*                                     ; the count that goes on
+  :pages (#x04010000 #x04800000)                       ; guest memory that is nobody's, for the way there (machine.cmake)
+  :lost (setq *n64-stop* 4))                           ; nobody can say what the memory is: the run ends
 (defmacro rsp-imem-changed (addr nbytes)
   `(progn (setq *rsp-imem-new* 1) (rsp-imem-written ,addr ,nbytes)))
 (defun rsp-block-steps (cpu max)         ; defined again by the RSP's recompiler (header): instructions run, 0 none
@@ -147,14 +145,8 @@
 ;;; ---- the RSP's runs ------------------------------------------------------------------------------
 
 (defmacro rsp-runner-steps (max)
-  "at most MAX instructions by who runs the RSP (*RSP-RUNNER*) -> how many ran; 0: the next one is RSP-STEP's"
-  `(if (= *rsp-runner* 1) (rsp-spu-steps *rsp* ,max) (rsp-block-steps *rsp* ,max)))
-(defmacro rsp-runner-again ()
-  "the CPU's host has had its while: an SPU is asked again"
-  `(when (and (= *rsp-runner* 2) (>= *rsp-insns* *rsp-host-until*)) (setq *rsp-runner* 1)))
-(defmacro rsp-runner-home ()
-  "a run's end: whoever looks at the RSP between two of its runs finds it whole"
-  `(if (= *rsp-runner* 1) (rsp-spu-home *rsp*) (rsp-runner-again)))
+  "at most MAX instructions by who runs the RSP -> how many ran; 0: the next one is RSP-STEP's"
+  `(unit-steps rsp ,max (rsp-block-steps *rsp* ,max)))
 
 (defun rsp-break ()
   "the RSP ran BREAK"
@@ -189,7 +181,7 @@
             (build-case (:n64-gfx (when (and (= *rsp-hle* 2) (= (rsp-hle-booted pc) 1))
                                     (setq *rsp-budget* 0)))
                         (t nil))))
-        (rsp-runner-home)))
+        (unit-home rsp)))
   nil)
 
 (defmacro rsp-advance (cycles)
@@ -225,7 +217,7 @@
             (progn (setq ran (+ ran 1) *rsp-insns* (+ *rsp-insns* 1))
                    (rsp-step *rsp*))
             (setq ran (+ ran n) *rsp-insns* (+ *rsp-insns* n)))
-        (rsp-runner-again)              ; this run may be as long as the CPU has nothing to do
+        (unit-again rsp)                ; this run may be as long as the CPU has nothing to do
         (let ((e (mips-exc *rsp*)))
           (when (/= e 0)
             (setf (mips-exc *rsp*) 0)
@@ -241,7 +233,7 @@
                   (/= *rsp-hle* hle0))
           (setq *rsp-idle-stopped* 1)
           (return))))
-    (rsp-runner-home)
+    (unit-home rsp)
     (setq *now* t0 *rsp-yield-on-obs* 0)
     ran))
 

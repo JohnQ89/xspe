@@ -175,6 +175,13 @@ ACPI_SHARED = {
     ),
 }
 
+# a machine with a unit that another processor may run: the options that src/run/unit.lisp makes of its name
+UNIT = {
+    'src/run/unit.lisp': '(defun unit-options (name) `((:flag ,(unit-text name "--no-~(~A~)-spu") x "y") (:number ,(unit-text name "--~(~A~)-spu-check") z)))\n',
+    'src/sys/bb/main.lisp': "(define-machine-options \"IMAGE: a folder\"\n  ,@(unit-options 'zz))\n",
+}
+UNIT_ROWS = BB + '\n<!-- options -->\n| Option | Default | |\n|---|---|---|\n| `--no-zz-spu` | off | x |\n'
+
 # CASE: name, {file: (old, new) or new text or None to remove}, the text one failure line must hold ('' for none),
 # and whether the failures are that one alone
 CASES = [
@@ -206,6 +213,12 @@ CASES = [
         'an option with no row',
         {'src/sys/aa/main.lisp': ('(:setting "--record"', '(:flag "--exe" *opt-exe* "an EXE")\n  (:setting "--record"')},
         'src/sys/aa/main.lisp:4: --exe has no row in src/sys/aa/README.md\'s table under <!-- options -->',
+    ),
+    ("the options of a machine's unit", {**UNIT, 'src/sys/bb/README.md': UNIT_ROWS + '| `--zz-spu-check N` | 0 | y |\n'}, ''),
+    (
+        "an option of a machine's unit with no row",
+        {**UNIT, 'src/sys/bb/README.md': UNIT_ROWS},
+        'src/sys/bb/main.lisp:2: --zz-spu-check has no row in src/sys/bb/README.md\'s table under <!-- options -->',
     ),
     (
         'a shared option with no row',

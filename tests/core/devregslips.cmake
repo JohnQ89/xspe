@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Each form of devregslips.lisp alone after the devices of devregbox.lisp: ctil stops with its reason.
+# Each form of SLIPS alone after FILES, what it is about (the devices of devregbox.lisp, the unit of unittoy.lisp): ctil stops with its reason.
 #   cmake -DCTIL=... "-DFILES=a.lisp|b.lisp" -DSLIPS=devregslips.lisp -DGOLDEN=... -DOUT=DIR -P devregslips.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)

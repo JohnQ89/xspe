@@ -140,6 +140,10 @@ RW = re.compile(r':rw\b')
 QEMU_FORM = re.compile(r'\(:qemu\s+"(--[a-z0-9-]+|-[a-z])"\s+(?:"(--[a-z0-9-]+)"|nil)')
 # a table row's run of options, `--hda FILE` .. `--hdz FILE`: each from the first to the last
 RANGE_ROW = re.compile(r'`(--[a-z0-9-]*[a-z])(?: [^`]*)?`\s*(?:\.\.|…)\s*`(--[a-z0-9-]*[a-z])(?: [^`]*)?`')
+# a machine's ,@(unit-options 'rsp): the options that src/run/unit.lisp makes of a unit's name, written there with ~(~A~) for it
+UNIT_RUN = 'src/run/unit.lisp'
+UNIT_FORM = re.compile(r"\(unit-options\s+'([a-z0-9-]+)\)")
+UNIT_OPTION = re.compile(r'"(--[a-z-]*~\(~A~\)[a-z-]*)"')
 # a machine's (:video-aspect (W...) "what"): the shared --video-aspect with the machine's words, its setting
 # VIDEO_ASPECT (src/run/machine.lisp's define-machine-options)
 VIDEO_ASPECT_FORM = re.compile(r'\(:video-aspect\s+\(')
@@ -571,6 +575,11 @@ class Declared:
             for m in VIDEO_ASPECT_FORM.finditer(code):
                 line = code.count('\n', 0, m.start()) + 1
                 self.options.setdefault('--video-aspect', line)
+            for m in UNIT_FORM.finditer(code):
+                line = code.count('\n', 0, m.start()) + 1
+                units = next((p / UNIT_RUN for p in path.parents if (p / UNIT_RUN).is_file()), None)
+                for option in UNIT_OPTION.findall(units.read_text(encoding='utf-8')) if units else ():
+                    self.options.setdefault(option.replace('~(~A~)', m.group(1)), line)
             self.has_acpi = bool(ACPI_FORM.search(code))
         else:
             for m in ACPI_DEF.finditer(code):
