@@ -15,7 +15,7 @@ to the host (so each frame of sound, both sides, bit for bit), the calls into ot
 variable that both sides name.
 
 What stands behind the file is made up, the same on both sides. A chip's step counts, its levels are numbers made of how
-often it was stepped (silence, both ends of 16 bits and past them among them): so a step too many, too few or too late is
+often it was stepped (silence, both ends of 16 bits and past them among them, and rows in which all are silent): so a step too many, too few or too late is
 heard. Another file's function that only reads answers a number that changes between the calls, and so does guest memory.
 
 Which inputs: each scalar that the file reads and another file declares. One that the file declares itself moves by the
@@ -27,6 +27,7 @@ both true and false, every clause of a CASE was taken, and each side of a MIN an
 and there is NO PASS. What a reader of the result has to believe instead is an option, and the output repeats it:
 
     --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it. Also a parameter, by its name: ch=0,1
+    --real tiasound            this chip is not made up: for one whose levels have a range that the file relies on
     --never '(= p 0)'          the condition with this text never goes the other way here, for the reason that you give in
                                the pull request
 
@@ -202,11 +203,13 @@ LISP = r"""
   (when *sweep-show* (push what *sweep-shown*))
   (dolist (x what) (setq *sweep-events* (sweep-mix *sweep-events* (sweep-num x)))))
 (defun sweep-level (h)
-  "a chip's level made of H: silence, both ends of 16 bits and past them, small ones, any"
+  "a chip's level made of H: silence, both ends of 16 bits and past them, small ones, any; in some rows all are silent"
   (setq h (sweep-stir h))
-  (case (logand h 15)
-    (0 0) (1 32767) (2 -32768) (3 (* 3 (logand (ash h -4) #x7FFF))) (4 (* -3 (logand (ash h -4) #x7FFF))) (5 1) (6 -1)
-    (t (- (logand (ash h -8) #xFFFF) 32768))))
+  (if (= (logand (sweep-stir (sweep-mix *sweep-epoch* 7)) 15) 0)
+      0
+      (case (logand h 15)
+        (0 0) (1 32767) (2 -32768) (3 (* 3 (logand (ash h -4) #x7FFF))) (4 (* -3 (logand (ash h -4) #x7FFF))) (5 1) (6 -1)
+        (t (- (logand (ash h -8) #xFFFF) 32768)))))
 (defun sweep-answer (h)
   "what a function answers that only reads: a number that something is compared with, 0, 1, or a byte"
   (setq h (sweep-stir h))
@@ -350,6 +353,7 @@ def main() -> int:
     ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable, or a parameter, ever has')
     ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
     ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
+    ap.add_argument('--real', action='append', default=[], metavar='CHIP', help="a chip that runs as written: its levels have its own range")
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
     ap.add_argument('--timeout', type=int, default=600)
     ap.add_argument('--lisp', type=Path, nargs='+', help="these files, in the order they load, in place of MACHINE's")
@@ -400,12 +404,23 @@ def main() -> int:
         for t in [*texts.values(), new]:
             for c in t.chips:
                 chips[c['name']] = c
+        real = {bare(x) for x in args.real}
+        if real - set(chips):
+            print(f'step-sweep: --real {" ".join(sorted(real - set(chips)))}: {file} and its machine have no such chip', file=sys.stderr)
+            return 2
         stubs, seen = [], set(old.functions) | set(new.functions)
+        for t in texts.values():
+            if any(c['name'] in real for c in t.chips):
+                seen |= set(t.functions)  # a chip that runs: no function of its file is made up
         for number_of, c in enumerate(chips.values()):
             if any(bare(a) in seen for k in (':reset', ':step', ':out') for a in atoms(c.get(k))):
                 continue  # this file's own chip: it runs
             for key, kind in ((':reset', 'reset'), (':step', 'step'), (':out', 'level')):
-                for form in (c.get(key, []) if key == ':out' else [c[key]] if key in c else []):
+                forms = c.get(key, []) if key == ':out' else [c[key]] if key in c else []
+                # a level that is a sum: its terms are what is made up, not +
+                for form in [g for f in forms for g in (f[1:] if f[0] == '+' else [f]) if isinstance(g, list)]:
+                    if any(n == form[0] for n, _, _ in stubs):
+                        continue
                     stubs.append((form[0], kind, number_of))
                     seen.add(bare(form[0]))
         used = [f[1] for f in old.functions.values()] + [f[1] for f in new.functions.values()] + [f for f, _ in new.forms]
@@ -540,7 +555,7 @@ def main() -> int:
         print(f'step-sweep: {file} of {args.machine}: {len(rows)} calls of {" ".join(calls)}')
         print(f'  varied: {" ".join(v for v in inputs if v not in fixed) or "nothing"}; made up: {" ".join(bare(s[0]) for s in stubs) or "nothing"}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
-                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never)):
+                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real)):
             if what:
                 print(f'  {label}: {", ".join(what)}')
         if a != b or len(a) != len(rows):
