@@ -878,6 +878,11 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_link_libraries(${XSPE_PREFIX} PRIVATE ws2_32 iphlpapi)
     endif()
     target_link_libraries(${XSPE_PREFIX} PRIVATE m Threads::Threads)
+    if(WIN32 AND NOT MSVC)
+        # MinGW-w64's threads and libgcc in the kit itself: their DLLs are in the compiler's folder, which is not on the
+        # PATH where the kit is started, and Windows then ends it before main
+        target_link_options(${XSPE_PREFIX} PRIVATE -static)
+    endif()
     # the file host's reads (XSPE_FILE_HOST, unix/filerd.h and win32/filerd.h)
     string(TOUPPER "${XSPE_FILE_HOST_IS}" xspe_file_u)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_FILE_${xspe_file_u})

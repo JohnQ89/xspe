@@ -490,7 +490,7 @@ static Node *target_node(Graph *g, Target *t)
 				strs_push(&libs, lt->libs.v[k]);
 		} else if (!strcmp(l, "Threads::Threads"))
 			strs_push(&libs, "-pthread");
-		else if (l[0] == '/')
+		else if (path_is_abs(l))
 			strs_push(&libs, l);
 		else if (l[0] == '-') /* ("-framework Metal" is two words of the command, as CMake writes it there) */
 			words(l, &libs);
