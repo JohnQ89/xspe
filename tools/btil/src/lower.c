@@ -12385,7 +12385,7 @@ static void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *sto
 
 static void emit_host_header(const char *path)
 {
-	FILE *tmp = tmpfile(), *hf;
+	FILE *tmp = ctil_tmpfile(), *hf;
 	gvar *g;
 	if (!tmp)
 		ctil_error(ABSENT, "cannot make a temporary file");
