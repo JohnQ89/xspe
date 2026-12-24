@@ -101,10 +101,10 @@
     rows))
 
 (defun prove-a32-conds ()
-  "((cond status microseconds) ...): each condition's plan (A32-COND-PLANS)
+  "((cond status microseconds) ...): each condition's plan (GUEST-PREDICATE-PLANS)
    proved equal to (b2i (condition-holds c)) for every CPSR"
   (let ((sl (guest-slots 'isa.a32::a32)))
-    (loop for (c cost plan expr) in (a32-cond-plans :x86)
+    (loop for (c cost plan expr) in (guest-predicate-plans 'isa.a32::a32 (isel-host :x86))
           when plan
             collect (multiple-value-bind (r us)
                         (timed (with-isel-host ((isel-host :x86))
