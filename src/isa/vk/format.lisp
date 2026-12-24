@@ -176,9 +176,23 @@
             ((string= comp "ASTC LDR") "textureCompressionASTC_LDR")
             ((or (string= comp "ETC2") (string= comp "EAC")) "textureCompressionETC2"))))
 
-  (defun vk-register-formats ()
-    "every usable registry format as a host texel format"
-    (dolist (f *vk-formats*)
+  (defun vk-extension-formats ()
+    "name -> T of the registry's formats that no core version up to the build's has: VK_FORMAT_A8_UNORM (1.4, or
+     VK_KHR_maintenance5). A device's driver reports them, and an image of one is not allowed until the device is
+     made with the extension, which the presenter does not do"
+    (let ((out (make-hash-table :test 'equal)))
+      (flet ((each (core fn)
+               (dolist (p *vk-providers*)
+                 (when (eq core (and (vk-core-provider-p (first p)) t))
+                   (dolist (n (getf (second p) :provides))
+                     (when (and (> (length n) 10) (string= n "VK_FORMAT_" :end1 10)) (funcall fn n)))))))
+        (each nil (lambda (n) (setf (gethash n out) t)))
+        (each t (lambda (n) (remhash n out))))
+      out))
+
+  (defun vk-register-formats (&aux (extension (vk-extension-formats)))
+    "every usable registry format of the build's core version as a host texel format"
+    (dolist (f (remove-if (lambda (f) (gethash (car f) extension)) *vk-formats*))
       (let* ((name (car f)) (plist (cdr f)) (code (vk-find-value name nil))
              (codec (vk-format-codec plist))
              (features (remove-if-not (lambda (k) (vk-format-feature-p name k))

@@ -18,5 +18,10 @@ vkCmdSetViewport void state both
 alias vkCmdSetCullMode
 ("depthTestEnable" :SUBSTATE "Fragment Shader" :RASTERIZATION T :CONDITIONS NIL :COMMANDS (("vkCmdSetDepthTestEnable" "VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE" NIL)))
 extends ("VkGraphicsPipelineCreateInfo")
+VK_FORMAT_A4R4G4B4_UNORM_PACK16 a host format
+VK_FORMAT_ASTC_4x4_UNORM_BLOCK a host format
+VK_FORMAT_A8_UNORM no host format
+VK_FORMAT_A1B5G5R5_UNORM_PACK16 no host format
+VK_FORMAT_ASTC_4x4x4_UNORM_BLOCK_EXT no host format
 1581 structs 16 unions 433 enums 760 commands 70 dynamic states
 [exit 0]

@@ -80,6 +80,12 @@
          (parse-integer version :start (+ dot 1)
                                 :end (position #\. version :start (+ dot 1))))))
 
+  (defun vk-core-provider-p (name)
+    "is NAME, what brought a registry entry in, a core version up to the build's (\"VK_COMPUTE_VERSION_1_1\")?
+     NIL for a later version and for an extension: the build asks for neither"
+    (let ((at (search "_VERSION_" name)))
+      (and at (<= (vk-api-number (substitute #\. #\_ (subseq name (+ at 9)))) (vk-api-number *vk-limits-api*)))))
+
   (defun vk-limit-find (name)
     (or (gethash name *vk-limits*)
         (error "no Vulkan limit or feature ~S (src/isa/vk/gen/limits.lisp)" name)))

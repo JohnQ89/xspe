@@ -23,6 +23,11 @@
 (format t "alias ~A~%" (vkc-name (vk-find-command "vkCmdSetCullModeEXT")))
 (format t "~S~%" (assoc "depthTestEnable" *vk-dynamic-states* :test #'string=))
 (format t "extends ~S~%" (vkt-extends (vk-find-type 'VkPipelineRenderingCreateInfo)))
+;; a host format is one of the build's core version: not 1.4's, nor an extension's
+(dolist (n '("VK_FORMAT_A4R4G4B4_UNORM_PACK16" "VK_FORMAT_ASTC_4x4_UNORM_BLOCK" "VK_FORMAT_A8_UNORM"
+             "VK_FORMAT_A1B5G5R5_UNORM_PACK16" "VK_FORMAT_ASTC_4x4x4_UNORM_BLOCK_EXT"))
+  (format t "~A ~:[not in the registry~;~:[no host format~;a host format~]~]~%" n (assoc n *vk-formats* :test #'string=)
+          (find-if (lambda (f) (and (tf-host f) (string= (string (tf-name f)) n))) *texfmts*)))
 (let ((s 0) (u 0) (e 0))
   (dolist (ty *vk-type-list*)
     (case (vkt-kind ty) (:struct (incf s)) (:union (incf u)) ((:enum :bitmask) (incf e))))
