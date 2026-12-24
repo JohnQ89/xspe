@@ -4,7 +4,8 @@
 # (xspe_plan_set_judges) searches. In a tree whose own work is in the guest's instructions (xspe_plan_set_guests), the plan
 # of one that changed does not hold and is searched, but "no plan" may be no longer so: there the set is taken without
 # its refusals, and what it has no plan for is searched too. Own work is what differs between the nearest commit of a
-# remote's main and the working tree.
+# remote's main and the working tree; and where the set is of a later commit of this tree's own, whose searches have read
+# the work up to there, between that commit and the working tree.
 #   cmake -DVARS=<planset.cmake's words> -P plansetuse.cmake
 # is the build's step: it runs again when one of those files is another, and writes ctil's options for the searches and
 # the set's name for the kit, each only when it changes.
@@ -19,10 +20,12 @@ function(xspe_plan_set_git var)
     set(${var}_rc "${rc}" PARENT_SCOPE)
 endfunction()
 
-# xspe_plan_set_own(<var> <file>...): the first of the files that this tree has changed itself; empty when none, or where git
-# or a remote's main is not there to say it
+# xspe_plan_set_own(<var> <file>...): the first of the files that this tree has changed itself, since <xspe_plan_set_commit>
+# where that is a commit of its own; empty when none, or where git or a remote's main is not there to say it.
+# <xspe_plan_set_since>: the commit that it asked from, empty for main's
 function(xspe_plan_set_own var)
     set(${var} "" PARENT_SCOPE)
+    set(xspe_plan_set_since "" PARENT_SCOPE)
     if(NOT xspe_plan_set_git OR NOT ARGN)
         return()
     endif()
@@ -35,6 +38,15 @@ function(xspe_plan_set_own var)
         return()
     endif()
     list(GET base 0 base)
+    if(xspe_plan_set_commit)
+        xspe_plan_set_git(commit rev-parse --verify --quiet ${xspe_plan_set_commit})
+        xspe_plan_set_git(after merge-base --is-ancestor ${base} ${xspe_plan_set_commit})
+        xspe_plan_set_git(held merge-base --is-ancestor ${xspe_plan_set_commit} HEAD)
+        if(after_rc EQUAL 0 AND held_rc EQUAL 0 AND NOT commit STREQUAL base)
+            set(base ${commit})
+            set(xspe_plan_set_since ${commit} PARENT_SCOPE)
+        endif()
+    endif()
     xspe_plan_set_git(own diff --name-only ${base} -- ${ARGN})
     if(NOT own)
         xspe_plan_set_git(own ls-files --others --exclude-standard -- ${ARGN})
@@ -56,13 +68,20 @@ function(xspe_plan_set_age var)
         set(${var} "; its commit is not in this tree's history: a plan of it may be dearer than a search would find" PARENT_SCOPE)
         return()
     endif()
+    set(text "")
+    xspe_plan_set_own(work ${xspe_plan_set_judges})
+    if(xspe_plan_set_since)
+        set(text "; it was searched with this tree's own work")
+        set(${var} "${text}" PARENT_SCOPE)
+    endif()
     xspe_plan_set_git(behind rev-list --count ${xspe_plan_set_commit}..HEAD)
     if(behind EQUAL 0)
         return()
     endif()
-    set(text "; it is ${behind} commits behind this tree")
     if(behind EQUAL 1)
-        set(text "; it is 1 commit behind this tree")
+        string(APPEND text "; it is 1 commit behind this tree")
+    else()
+        string(APPEND text "; it is ${behind} commits behind this tree")
     endif()
     xspe_plan_set_git(new diff --name-only ${xspe_plan_set_commit} HEAD -- ${xspe_plan_set_judges} ${xspe_plan_set_guests})
     if(new)

@@ -824,7 +824,10 @@ a new tile or a new price makes cheaper. So `auto` looks at the tree's own
 work, which is what differs from the nearest commit of a remote's main:
 
 * in a file that decides a plan's price (`xspe_plan_set_judges`: each file that
-  a search reads, except the guests' instructions), the tree takes no set;
+  a search reads, except the guests' instructions), the tree takes no set, but
+  for one that was searched with that work: a set of a commit of the tree's own,
+  with nothing of the kind changed after it. So a plan group is built from its
+  own sets before it is on main;
 * in a guest's instructions, the tree takes the set's plans and not its
   refusals. The old plan of an instruction that changed does not hold, and
   the build searches it. What the set has no plan for, the build searches
