@@ -119,56 +119,44 @@
     ((<= env #x5D)  2)
     (t 1)))
 
-(defun sid-step-env (v)
-  "advance ADSR envelope generator for voice V by one clock"
-  (declare (type u8 v))
-  (let* ((base (* v 7))
-         (st (aref *sid-env-state* v))
-         (ad (aref *sid-regs* (+ base 5)))
-         (sr (aref *sid-regs* (+ base 6)))
-         (rate-idx (case st
-                     (1 (logand (ash ad -4) #x0F))
-                     (2 (logand ad #x0F))
-                     (t (logand sr #x0F))))
-         (per (aref *sid-rate-period* rate-idx))
-         (cnt (+ (aref *sid-env-cnt* v) 1)))
-    (declare (type u8 base st ad sr rate-idx) (type u16 per cnt))
-    (if (< cnt per)
-        (setf (aref *sid-env-cnt* v) cnt)
-        (progn
-          (setf (aref *sid-env-cnt* v) 0)
-          (let ((e (aref *sid-env* v)))
-            (declare (type u8 e))
-            (case st
-              (1 ; Attack (linear 0 -> 255)
-               (if (= e 255)
-                   (setf (aref *sid-env-state* v) 2)
-                   (let ((ne (+ e 1)))
-                     (declare (type u8 ne))
-                     (setf (aref *sid-env* v) ne)
-                     (when (= ne 255)
-                       (setf (aref *sid-env-state* v) 2)))))
-              (2 ; Decay toward sustain level (sustain nibble * 17)
-               (let ((sust (* (logand (ash sr -4) #x0F) 17)))
-                 (declare (type u8 sust))
-                 (when (> e sust)
-                   (let ((ec (+ (aref *sid-env-exp* v) 1))
-                         (lim (sid-exp-div e)))
-                     (declare (type u16 ec lim))
-                     (if (>= ec lim)
-                         (setf (aref *sid-env-exp* v) 0
-                               (aref *sid-env* v) (- e 1))
-                         (setf (aref *sid-env-exp* v) ec))))))
-              (t ; Release toward 0
-               (when (> e 0)
-                 (let ((ec (+ (aref *sid-env-exp* v) 1))
-                       (lim (sid-exp-div e)))
-                   (declare (type u16 ec lim))
-                   (if (>= ec lim)
-                       (setf (aref *sid-env-exp* v) 0
-                             (aref *sid-env* v) (- e 1))
-                       (setf (aref *sid-env-exp* v) ec))))))))))
-  nil)
+;;; ---- the voices' oscillators and envelopes ----------------------------------------------------------------
+
+(defvoice sid-osc (v 3)                 ; a 24-bit phase; the noise's LFSR is shifted when its bit 19 rises
+  (:let (ctrl u8 (aref *sid-regs* (+ (* v 7) 4))) (old u32 (aref *sid-acc* v)))
+  (:add (aref *sid-acc* v) (logior (aref *sid-regs* (* v 7)) (ash (aref *sid-regs* (+ (* v 7) 1)) 8)) 24)
+  (:branch (:while (logbitp 3 ctrl)) (:set (aref *sid-acc* v) 0))       ; test
+  (:set (aref *sid-msb-rise* v) (if (and (not (logbitp 23 old)) (logbitp 23 (aref *sid-acc* v))) 1 0))
+  (:let (b19 u8 (logand (ash (aref *sid-acc* v) -19) 1)) (prev u8 (aref *sid-prev-bit19* v)))
+  (:set (aref *sid-prev-bit19* v) b19)
+  (:while (and (= prev 0) (= b19 1)))
+  (:shift (aref *sid-lfsr* v) :left 23
+          (logand (logxor (ash (aref *sid-lfsr* v) -22) (ash (aref *sid-lfsr* v) -17)) 1))
+  (:branch (:while (= (aref *sid-lfsr* v) 0)) (:set (aref *sid-lfsr* v) #x7FFFF8)))
+
+(defvoice sid-sync (v 3)                ; hard sync, after every phase has moved: V0 <- V2, V1 <- V0, V2 <- V1
+  (:while (and (logbitp 1 (aref *sid-regs* (+ (* v 7) 4))) (= (aref *sid-msb-rise* (if (= v 0) 2 (- v 1))) 1)))
+  (:set (aref *sid-acc* v) 0))
+
+(defvoice sid-envelope (v 3)            ; states: 1 attack, 2 decay and sustain, 0 release
+  (:let (st u8 (aref *sid-env-state* v))
+        (ad u8 (aref *sid-regs* (+ (* v 7) 5)))
+        (sr u8 (aref *sid-regs* (+ (* v 7) 6))))
+  (:every (aref *sid-rate-period*
+                (case st (1 (logand (ash ad -4) #x0F)) (2 (logand ad #x0F)) (t (logand sr #x0F))))
+          :up (aref *sid-env-cnt* v))
+  (:let (e u8 (aref *sid-env* v)))
+  (:branch (:while (= st 1))            ; the attack, linear to 255
+           (:branch (:while (= e 255)) (:set (aref *sid-env-state* v) 2))
+           (:branch (:while (< e 255))
+                    (:set (aref *sid-env* v) (+ e 1))
+                    (:branch (:while (= e 254)) (:set (aref *sid-env-state* v) 2))))
+  ;; down to the sustain level (its nibble * 17) or, released, to 0, slower as the level falls
+  (:while (and (/= st 1) (> e (if (= st 2) (* (logand (ash sr -4) #x0F) 17) 0))))
+  (:every (sid-exp-div e) :up (aref *sid-env-exp* v))
+  (:set (aref *sid-env* v) (- e 1)))
+
+(defvoices sid-oscillators (sid-osc sid-sync))
+(defvoices sid-envelopes (sid-envelope))
 
 (defun sid-voice-wave (v src-v)
   "compute 12-bit waveform output (0..4095) for voice V with sync/ring-mod source SRC-V"
@@ -215,42 +203,18 @@
         (setq out (logand out nb))))
     out))
 
+;;; BY HAND (#4131): the waveforms' combination, each voice's way to the filter or past it, and the filter. Wanted: a form
+;;; of a mix that is no sum.
 (defun sid-step ()
   "advance SID oscillators, noise LFSRs, ADSR envelopes and state-variable filter by 1 cycle"
-  ;; 1. Advance phase accumulators & noise LFSRs, record MSB rising edges for hard sync
-  (dotimes (v 3)
-    (let* ((base (* v 7))
-           (ctrl (aref *sid-regs* (+ base 4)))
-           (freq (logior (aref *sid-regs* base) (ash (aref *sid-regs* (+ base 1)) 8)))
-           (old-acc (aref *sid-acc* v))
-           (new-acc (if (logbitp 3 ctrl) 0 (logand (+ old-acc freq) #xFFFFFF)))
-           (old-msb (logand (ash old-acc -23) 1))
-           (new-msb (logand (ash new-acc -23) 1))
-           (b19 (logand (ash new-acc -19) 1)))
-      (declare (type u8 base ctrl old-msb new-msb b19) (type u16 freq) (type u32 old-acc new-acc))
-      (setf (aref *sid-acc* v) new-acc
-            (aref *sid-msb-rise* v) (if (and (= old-msb 0) (= new-msb 1)) 1 0))
-      (when (and (= (aref *sid-prev-bit19* v) 0) (= b19 1))
-        (let* ((sr (aref *sid-lfsr* v))
-               (fb (logand (logxor (ash sr -22) (ash sr -17)) 1))
-               (nsr (logand (logior (ash sr 1) fb) #x7FFFFF)))
-          (declare (type u32 sr fb nsr))
-          (setf (aref *sid-lfsr* v) (if (= nsr 0) #x7FFFF8 nsr))))
-      (setf (aref *sid-prev-bit19* v) b19)))
-  ;; 2. Apply hard sync (V0 <- V2, V1 <- V0, V2 <- V1)
-  (dotimes (v 3)
-    (let* ((src (if (= v 0) 2 (- v 1)))
-           (ctrl (aref *sid-regs* (+ (* v 7) 4))))
-      (declare (type u8 src ctrl))
-      (when (and (logbitp 1 ctrl) (= (aref *sid-msb-rise* src) 1))
-        (setf (aref *sid-acc* v) 0))))
-  ;; 3. Step ADSR envelopes & evaluate waveforms
+  (sid-oscillators)
+  (sid-envelopes)
+  ;; the waveforms
   (let ((vf-in 0) (vdirect 0)
         (rf (aref *sid-regs* #x17))
         (mv (aref *sid-regs* #x18)))
     (declare (type s32 vf-in vdirect) (type u8 rf mv))
     (dotimes (v 3)
-      (sid-step-env v)
       (let* ((src (if (= v 0) 2 (- v 1)))
              (w (sid-voice-wave v src))
              (centered (- (the s32 w) 2048))

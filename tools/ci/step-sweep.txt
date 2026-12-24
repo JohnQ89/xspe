@@ -20,6 +20,11 @@ atari800 --file src/dev/audio/pokey/pokey.lisp
     --among ch=0,1,2,3 --clocks 600 --never '(= *pokey-poly4* 0)' --never '(= *pokey-poly5* 0)' --never '(= *pokey-poly9* 0)'
     --never '(= *pokey-poly17* 0)'
 bbcmicro
+# no machine loads the SID; its combined waves are called by the step, not by the rows. A register at 0 and the filter at
+# the ends of its 16 bits are set, for the reseed and the clamps
+c64 --file src/dev/audio/sid/sid.lisp
+    --also src/core/soundchip.lisp src/dev/audio/sid/package.lisp src/dev/audio/sid/sid.lisp --not sid-voice-wave
+    --shake *sid-lfsr*=0,1,7ffff8 --shake *sid-vlp*=0,7fff,-8000 --shake *sid-vbp*=0,7fff,-8000
 cave
 coco
 coleco
