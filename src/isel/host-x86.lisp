@@ -802,7 +802,7 @@
 
   (defun x86-control-form (f mode)
     "-> (name params effects) of form F of x86 MODE (an X86-MODE) for glue.lisp's control goals, or nil
-     where symexec does not read its body"
+     where symexec does not read its body; a write that no goal names (an exception, a state slot) keeps its key"
     (let* ((ops (isa.x86:x86f-operands f))
            (params (mapcar #'first ops))
            (pc (isa.x86::x86-mode-pc mode))
@@ -830,8 +830,8 @@
                        (let ((m (cdr x)))
                          (push (cons (list :mem (second m) (val (third m))) (val (fourth m))) effects)))
                       ((and (symbolp (car x)) (not (member (car x) seen)))
-                       (push (car x) seen)
-                       (push (cons (place (car x)) (val (cdr x))) effects))))
+                       (push (car x) seen) (push (cons (place (car x)) (val (cdr x))) effects))
+                      ((consp (car x)) (push x effects))))
               (dolist (b env)
                 (unless (or (member (first b) seen) (eq (second b) (first b)))
                   (push (cons (place (first b)) (val (second b))) effects)))
