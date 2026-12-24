@@ -15,5 +15,9 @@
 (card-close 1)
 (format t "at an empty place: ~D, " (card-open 1 (pci-place 0 #x27 0 0)))
 (card-say-refusal 1)
+;; Blackwell's channel has no USERMODE class in this table: the card is refused by its SM, before a channel
+(hostisa.nvrm:nvrm-ref-enable :device #x2C02 :arch #x01B0 :impl #x03)
+(format t "~%Blackwell: ~D, " (card-open 1 +any-place+))
+(card-say-refusal 1)
 (let ((three 3))
   (format t "~%a slot that the build has not, known at the run: ~D, a wait ~D~%" (card-open three +any-place+) (wait three 1 1 0)))

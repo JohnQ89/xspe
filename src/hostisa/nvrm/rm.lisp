@@ -443,10 +443,11 @@
   (nvrm-class-select class-id :smem-kib))
 
 (defmacro nvrm-say-supported-sms ()
-  "Print the SMs of the SM table as SM60/SM61/SM75/SM86/SM89."
+  "Print the SMs of the SM table that nvrm drives as SM60/SM61/SM75/SM86/SM89: Blackwell's (QMD 5) has no USERMODE
+class here, and only d3dkmt_nv drives it."
   `(progn
      ,@(let ((lead t) (out nil))
-         (dolist (row *nvrm-sms* (nreverse out))
+         (dolist (row (remove 5 *nvrm-sms* :key #'sixth) (nreverse out))
            (push `(host-write-string ,(format nil "~:[/~;~]SM~D" lead (first row))) out)
            (setq lead nil)))
      nil))

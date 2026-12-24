@@ -14,7 +14,8 @@
 (defconstant +nv-pic-max+ 4194304 "2048 x 2048")
 (defconstant +nv-card+ 0 "the slot of the card that shows (docs/multigpu.md)")
 (defconstant +nv-qring-slots+ 16 "multi-dispatch batch slots before the processor waits")
-(defconstant +nv-qring-stride+ #x400 "1 KiB per batch slot: CB0[0..255], QMD[256..511], PB[512..1023]")
+(defconstant +nv-qring-stride+ #x400 "1 KiB per batch slot: CB0[0..255], QMD[256..511] and PB[512..1023],
+or Blackwell's QMD[256..639] and PB[640..1023]")
 ;; the presenter's word buffer, and the kernels' encoders over it
 (define-words nv)
 (define-nvrm-sm89-builders nv-sm89 nv-words-get32 nv-words-set32)
@@ -459,11 +460,11 @@ Blackwell, which runs neither's words."
   `(if (>= *nvrm-sass-sm* 100)
        0
        (progn
-     (nv-words-clear (* 4 +words+))
-     (let ((bytes (if (< *nvrm-sass-sm* 75) (,sm61 0) (,sm89 0))))
-       (declare (type u32 bytes))
-       (nv-words-put +nv-card+ *nv-heap* ,offset 0 (ash (+ bytes 3) -2))
-       (+ (block-address +nv-card+ *nv-heap*) (wrap 64 ,offset))))))
+         (nv-words-clear (* 4 +words+))
+         (let ((bytes (if (< *nvrm-sass-sm* 75) (,sm61 0) (,sm89 0))))
+           (declare (type u32 bytes))
+           (nv-words-put +nv-card+ *nv-heap* ,offset 0 (ash (+ bytes 3) -2))
+           (+ (block-address +nv-card+ *nv-heap*) (wrap 64 ,offset))))))
 
 (defun nv-gpu-open ()
   "Open the card, refuse a chip that the SM table does not hold, open the compute channel and upload the kernels -> 1 or 0."

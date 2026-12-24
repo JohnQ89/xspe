@@ -43,5 +43,6 @@ sm89: PASS
 left: 0 objects, 0 maps
 at its place: 1
 at an empty place: 0, no NVIDIA card opens at this place, errno 0
+Blackwell: 0, unsupported GPU (sm120); only SM60/SM61/SM75/SM86/SM89 supported
 a slot that the build has not, known at the run: 0, a wait 2
 [exit 0]
