@@ -1923,7 +1923,7 @@ if(XSPE_HAVE_M32)
             set_tests_properties(lower_hostmem_${c} PROPERTIES FIXTURES_REQUIRED hostmem_map)
         endforeach()
         set_tests_properties(lower_hostmem_taken PROPERTIES
-            PASS_REGULAR_EXPRESSION "guest memory's areas,[ \n]+50000000..5fffffff, has no room at the host's 90010000..a000ffff")
+            PASS_REGULAR_EXPRESSION "guest memory's areas,[ \n]+50000000..6fffffff, has no room at the host's 90010000..b000ffff")
     endif()
 endif()
 
