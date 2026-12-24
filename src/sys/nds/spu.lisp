@@ -39,10 +39,9 @@
 ;;;; summed, scaled by the master volume and clamped to 16 bits. The mix runs
 ;;;; up to the board's time before each register write (what played until
 ;;;; then is mixed as it was) and at each frame's end. It goes to the host as
-;;;; the other machines' sound does (host-audio-block, host-audio-period,
-;;;; src/lib/hosts.lisp, as src/sys/n64/interfaces.lisp sends it): 48 kHz stereo f32
-;;;; frames, 256 a block, each mix sample repeated as the rates' ratio says
-;;;; (the nearest one; no filter).
+;;;; the other machines' sound does (DEFINE-SOUND-OUT,
+;;;; src/lib/sound.lisp): 48 kHz stereo f32 frames, 256 a block, each mix sample
+;;;; repeated as the rates' ratio says (the nearest one; no filter).
 
 (in-package :sys.nds)
 
@@ -55,8 +54,8 @@
          (type (simple-array s32 (16)) *ch-pos* *ch-cur* *ch-adv* *ch-adi* *ch-adlv* *ch-adli*)
          (type (simple-array u8 (2)) *cap-cnt*) (type (simple-array u32 (2)) *cap-to* *cap-len* *cap-timer* *cap-pos* *cap-out* *cap-word* *cap-n*)
          (type (simple-array u32 (16)) *cap-wait*)
-         (type u16 *soundcnt* *soundbias*) (type u64 *spu-mixed-to* *spu-samples* *spu-periods*)
-         (type u32 *spu-out-buf* *spu-out-n* *spu-acc*) (type u8 *audio-on*))
+         (type u16 *soundcnt* *soundbias*) (type u64 *spu-mixed-to* *spu-samples*)
+         (type u8 *audio-on*))
 (def16 *ch-cnt* 0)
 (def16 *ch-src* 0)
 (def16 *ch-loop* 0)                      ; the loop's start, bytes
@@ -89,10 +88,6 @@
 (defparameter *soundbias* #x200)
 (defparameter *spu-mixed-to* 0)          ; the bus cycle the mix reached
 (defparameter *spu-samples* 0)
-(defparameter *spu-periods* 0)
-(defparameter *spu-out-buf* 0)           ; staging: a block of 256 frames, f32 stereo
-(defparameter *spu-out-n* 0)
-(defparameter *spu-acc* 0)
 (defparameter *audio-on* 1)
 
 (defun adpcm-step (i)
@@ -228,22 +223,8 @@
     (voices-sound ((spu-pcm i) (spu-adpcm i) (spu-psg i)) v)
     v))
 
-(defun spu-out (l r)
-  "a mixed sample (16 bits each side) to the host's 48 kHz blocks"
-  (declare (type s32 l r))
-  ;; 48000 frames a second over the bus's cycles: the fraction is exact
-  (setq *spu-acc* (+ *spu-acc* (* 48000 +spu-sample-cycles+)))
-  (loop while (>= *spu-acc* +bus-hz+)
-        do (setq *spu-acc* (- *spu-acc* +bus-hz+))
-           (let ((ea (+ *spu-out-buf* (* 8 *spu-out-n*))))
-             (mem-write 32 ea (f32-bits (/ (float l 1.0) 32768.0)))
-             (mem-write 32 (+ ea 4) (f32-bits (/ (float r 1.0) 32768.0))))
-           (setq *spu-out-n* (+ *spu-out-n* 1))
-           (when (>= *spu-out-n* 256)
-             (host-audio-block 0 *spu-out-buf* 2 #x3F800000)
-             (host-audio-period *spu-periods*)
-             (setq *spu-periods* (+ *spu-periods* 1) *spu-out-n* 0)))
-  nil)
+;; a mixed sample (16 bits each side) every 1024 bus cycles to the host's 48 kHz blocks
+(define-sound-out spu-out (:rate +bus-hz+ +spu-sample-cycles+) (:full 32768))
 
 ;;; ---- the capture units ------------------------------------------------------------------------------------
 
@@ -409,6 +390,6 @@
   (dotimes (k 2) (setf (aref *cap-cnt* k) 0 (aref *cap-to* k) 0 (aref *cap-len* k) 0 (aref *cap-timer* k) 0
                         (aref *cap-pos* k) 0 (aref *cap-out* k) 0 (aref *cap-word* k) 0 (aref *cap-n* k) 0))
   (dotimes (i 16) (setf (aref *cap-wait* i) 0))
-  (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0 *spu-out-n* 0 *spu-acc* 0)
-  (when (= *spu-out-buf* 0) (setq *spu-out-buf* (stage-alloc 2048)))
+  (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0)
+  (spu-out-reset)
   nil)

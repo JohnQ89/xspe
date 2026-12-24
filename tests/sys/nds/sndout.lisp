@@ -46,13 +46,13 @@
 (defun t-side (off)
   "the 16 bits of the block's f32 at byte OFF"
   (declare (type u32 off))
-  (logand (truncate (* (bits-f32 (mem-read 32 (+ *spu-out-buf* off))) 32768.0)) #xFFFF))
+  (logand (truncate (* (bits-f32 (mem-read 32 (+ lib::*sound-block* off))) 32768.0)) #xFFFF))
 
 (defun t-case (cnt)
   "a sample with SOUNDCNT = CNT, its first output frame said"
   (declare (type u32 cnt))
   (spu-write 16 #x04000500 cnt)
-  (setq *spu-out-n* 0)
+  (setq lib::*sound-at* 0)
   (t-mix 1)
   (host-write-string "soundcnt ")
   (host-write-hex cnt 4)
