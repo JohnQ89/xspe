@@ -152,6 +152,14 @@ got, gone = at.compare(FakeReads({'t_none': (['$B/prog', 'x'], ['x.lisp']), 't_c
 if got != {'t_cmd': 'its command line changed'} or gone:
     bad += 1
     print('FAIL compare with a test that has no command in the base tree: %s, %s' % (got, gone))
+# ccache's folder for its paths is $S in a tree whose build folder lies in the source, $B beside it: no other command line; the
+# compiler beside it is one
+cc = '-DCC_LAUNCHER=cmake;-E;env;CCACHE_BASEDIR=%s;CCACHE_DIR=/c;/usr/bin/ccache'
+got, gone = at.compare(FakeReads({'t_in': ([cc % '$S', '-DCC=clang'], []), 't_cc': ([cc % '$S', '-DCC=clang'], [])}),
+                       FakeReads({'t_in': ([cc % '$B', '-DCC=clang'], []), 't_cc': ([cc % '$B', '-DCC=gcc'], [])}))
+if got != {'t_cc': 'its command line changed'} or gone:
+    bad += 1
+    print('FAIL compare with another CCACHE_BASEDIR: %s, %s' % (got, gone))
 
 if not CMAKE or not NINJA:
     sys.exit('this test needs cmake and ninja: cmake is %s, ninja is %s' % (CMAKE, NINJA))

@@ -865,6 +865,16 @@ def make_base(head, rng, declared):
     return Reads(build).load(), what, left
 
 
+# where ccache takes its paths from (cmake/ccache.cmake): the source tree for a build folder in it, else the build folder. The
+# base's build folder lies beside its source and the head's may lie in it, so this alone differs, for each test with a compiler
+_CCACHE_BASEDIR = re.compile(r'\bCCACHE_BASEDIR=[^;\s"]*')
+
+
+def told(argv):
+    """a test's command line without what tells ccache alone something"""
+    return [_CCACHE_BASEDIR.sub('CCACHE_BASEDIR=', a) for a in argv]
+
+
 def compare(head, base):
     """the tests a configure change reaches: test -> why; and the tests it removed. A test with no command in one tree
     (in neither ctest's list nor CTestTestfile.cmake) has nothing to compare: it is reached only by the files it
@@ -876,7 +886,7 @@ def compare(head, base):
             out[n] = 'new'
         elif not h['argv'] or not b['argv']:
             continue
-        elif h['argv'] != b['argv']:
+        elif told(h['argv']) != told(b['argv']):
             out[n] = 'its command line changed'
         elif h['files'] != b['files'] or h['prefixes'] != b['prefixes']:
             more = sorted((h['files'] - b['files']) | (h['prefixes'] - b['prefixes']))
