@@ -205,6 +205,32 @@ public record Span(int from, long[] marks) {
     "(java-set-field \"item\" \"Ljava/lang/Object;\" item))"
     "(:method \"item\" \"()Ljava/lang/Object;\" () (:public) (java-return (java-field \"item\" \"Ljava/lang/Object;\")))"))
 
+;;;; ---- enum constructors [JLS21] 8.9 ----
+
+(defparameter *enums*
+  "package e;
+public enum Unit {
+    ONE,
+    TWO(2) { int twice() { return 4; } },
+    THREE;
+    final int size;
+    Unit() { this(1); }
+    Unit(int size) { this.size = size; }
+}
+")
+
+(defparameter *plain*
+  "package e2;
+public enum Bare { X { int f() { return 1; } }, Y }
+")
+
+;; every constructor passes the constant's name and ordinal up to Enum's, a constant's class body's too
+(defparameter *enums-say*
+  '("(:method \"<init>\" \"(Ljava/lang/String;II)V\" (%name %ordinal size) (:private :constructor) (dex-invoke-direct this \"Ljava/lang/Enum;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal)"
+    "(:method \"<init>\" \"(Ljava/lang/String;II)V\" (%name %ordinal size) (:constructor) (dex-invoke-direct this \"Le/Unit;\" \"<init>\" \"(Ljava/lang/String;II)V\" %name %ordinal size))"
+    "(:method \"<init>\" \"(Ljava/lang/String;I)V\" (%name %ordinal) (:constructor) (dex-invoke-direct this \"Le2/Bare;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal))"
+    "(:method \"<init>\" \"(Ljava/lang/String;I)V\" (%name %ordinal) (:private :constructor) (dex-invoke-direct this \"Ljava/lang/Enum;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal))"))
+
 (defun fix-test (name sources says)
   "lower SOURCES, each (path . text), and see each of SAYS in the long forms"
   (let ((libs (lower-classes (compile-units (mapcar (lambda (s) (cons (car s) (parse-string (cdr s) (car s))))
@@ -315,6 +341,7 @@ public record Span(int from, long[] marks) {
 
 (compile-test)
 (fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
+(fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (shapes-test)
 (refusals-test)
 (format t "dexpar: ~D failures~%" *failures*)

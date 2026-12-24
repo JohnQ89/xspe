@@ -142,7 +142,7 @@
   (:field "sign" "Ljava/lang/String;" (:final))
   (:field "$VALUES" "[Lp/Extra$Op;" (:private :static :final :synthetic))
   (:method "<init>" "(Ljava/lang/String;ILjava/lang/String;)V" (%name %ordinal s) (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V")
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V" %name %ordinal)
     (java-set-field "sign" "Ljava/lang/String;" s))
   (:method "apply" "(II)I" (a b) (:abstract))
   (:method "values" "()[Lp/Extra$Op;" () (:public :static)
@@ -164,7 +164,7 @@
       (dex-sput-object :self "$VALUES" "[Lp/Extra$Op;" %values))))
 (java-class "Lp/Extra$Op$1;"
   (:super "Lp/Extra$Op;" :source "p/Extra.java")
-  (:method "<init>" "(Ljava/lang/String;)V" (s) (:constructor)
+  (:method "<init>" "(Ljava/lang/String;ILjava/lang/String;)V" (%name %ordinal s) (:constructor)
     (dex-invoke-direct this "Lp/Extra$Op;" "<init>" "(Ljava/lang/String;ILjava/lang/String;)V" %name %ordinal
       s))
   (:method "apply" "(II)I" (a b) () (java-return (dex-add-int a b))))
@@ -266,7 +266,7 @@
   (:field "B" "Lp/Shapes$Mode;" (:public :static :final :enum))
   (:field "$VALUES" "[Lp/Shapes$Mode;" (:private :static :final :synthetic))
   (:method "<init>" "(Ljava/lang/String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V"))
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V" %name %ordinal))
   (:method "values" "()[Lp/Shapes$Mode;" () (:public :static)
     :form
     (dex-check-cast "[Lp/Shapes$Mode;"

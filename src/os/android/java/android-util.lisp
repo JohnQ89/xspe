@@ -782,8 +782,7 @@
   (:enums "EMPTY_ARRAY" "NONEMPTY_ARRAY" "EMPTY_OBJECT" "DANGLING_NAME" "NONEMPTY_OBJECT" "EMPTY_DOCUMENT"
     "NONEMPTY_DOCUMENT" "CLOSED")
   (:field "$VALUES" "[~JsonReader$Scope;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY_ARRAY"
@@ -816,8 +815,7 @@
   (:enums "BEGIN_ARRAY" "END_ARRAY" "BEGIN_OBJECT" "END_OBJECT" "NAME" "STRING" "NUMBER" "BOOLEAN" "NULL"
     "END_DOCUMENT")
   (:field "$VALUES" "[~JsonToken;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "BEGIN_ARRAY"
@@ -1085,8 +1083,7 @@
   (:enums "EMPTY_ARRAY" "NONEMPTY_ARRAY" "EMPTY_OBJECT" "DANGLING_NAME" "NONEMPTY_OBJECT" "EMPTY_DOCUMENT"
     "NONEMPTY_DOCUMENT" "CLOSED")
   (:field "$VALUES" "[~JsonWriter$Scope;" (:private :static :final :synthetic))
-  (:method "<init>" "(~String;I)V" (%name %ordinal) (:private :constructor)
-    (dex-invoke-direct this "~Enum;" "<init>" "(~String;I)V"))
+  (:super-init "(~String;I)V" (%name %ordinal) (:private :constructor))
   (:enum-methods)
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY_ARRAY"

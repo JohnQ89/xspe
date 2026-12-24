@@ -88,10 +88,16 @@
        (not (interface-p (cls-encl c)))
        (cls-encl c)))
 
+(defun enum-ctor-p (c)
+  "whether a constructor of C takes a constant's name and ordinal: an enum's, or that of a constant's class body
+[JLS21] 8.9.1"
+  (or (enum-p c)
+      (and (eq (cls-nest c) :anon) (cls-super c) (enum-p (ct-cls (cls-super c))))))
+
 (defun ctor-desc (owner params)
   (with-output-to-string (o)
     (write-char #\( o)
-    (when (enum-p owner) (write-string "Ljava/lang/String;I" o))
+    (when (enum-ctor-p owner) (write-string "Ljava/lang/String;I" o))
     (let ((outer (if (source-p owner) (cls-outer owner) (inner-of-nonsource owner))))
       (when outer (write-string (cls-desc outer) o)))
     (dolist (p params) (write-string (desc p) o))
@@ -1289,7 +1295,7 @@
            (args nil))
       (when (mth-varargs m) (setq acc (append acc (list ":varargs"))))
       (when ctor (setq acc (append acc (list ":constructor"))))
-      (when (and ctor (enum-p ci)) (setq args (L "%name" "%ordinal")))
+      (when (and ctor (enum-ctor-p ci)) (setq args (L "%name" "%ordinal")))
       (when (and ctor (cls-outer ci)) (setq args (append args (list "%outer"))))
       (setq args (append args (mapcar (lambda (v) (vname b v)) pvars)))
       (when ctor (setq args (append args (mapcar (lambda (v) (vname b v)) (cls-captures ci)))))
@@ -1322,6 +1328,8 @@
                             (sd (cls-desc sup))
                             (superd (if (enum-p ci) "(Ljava/lang/String;I)V" "()V"))
                             (call (L "dex-invoke-direct" "this" (q sd) (q "<init>") (q superd))))
+                       ;; Enum's constructor takes what the constant's creation passed down
+                       (when (enum-p ci) (setq call (append call (L "%name" "%ordinal"))))
                        (push call forms)
                        (unless (source-p sup) (foreign-method sd "<init>" superd))))
                    (unless calls-this
