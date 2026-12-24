@@ -1270,6 +1270,9 @@ static inline void CTIL_N(host_barrier)(uint8_t order)
 #else
 #define CTIL_CAS(p, o, n) ((uint8_t)__atomic_compare_exchange_n((p), &(o), (n), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
 #endif
+/* a doubleword at a multiple of 8, as each caller of CTIL_CAS checks: said in the type, since IA-32's ABI has a uint64_t at
+ * multiples of 4, and the compiler then calls a library's __atomic_compare_exchange for what is one CMPXCHG8B */
+typedef uint64_t CTIL_N(cas_u64) __attribute__((aligned(8)));
 
 static inline uint8_t CTIL_N(host_mem_cas32)(uint32_t ea, uint32_t old, uint32_t new_)
 {
@@ -1290,7 +1293,7 @@ static inline uint8_t CTIL_N(host_mem_cas64)(uint32_t ea, uint64_t old, uint64_t
 	uint8_t r;
 	if (CTIL_MEM_FITS(ea, 8) && !(ea & 7)) {
 		uint64_t o = CTIL_MEM_BE64(old);
-		return CTIL_CAS((uint64_t *)(void *)CTIL_N(mem_at)(ea), o, CTIL_MEM_BE64(new_));
+		return CTIL_CAS((CTIL_N(cas_u64) *)(void *)CTIL_N(mem_at)(ea), o, CTIL_MEM_BE64(new_));
 	}
 	CTIL_N(host_cas_lock)();
 	r = CTIL_N(host_mem_read64)(ea) == old;
@@ -1351,7 +1354,7 @@ static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_
 		uint8_t *p = CTIL_N(wmem_span)(ea, 8);
 		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 			uint64_t o = CTIL_WMEM_LE64(old);
-			return CTIL_CAS((uint64_t *)(void *)p, o, CTIL_WMEM_LE64(new_));
+			return CTIL_CAS((CTIL_N(cas_u64) *)(void *)p, o, CTIL_WMEM_LE64(new_));
 		}
 	}
 	CTIL_N(host_cas_lock)();

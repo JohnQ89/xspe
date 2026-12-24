@@ -25,6 +25,10 @@
     (word-at (+ at #x0FFFFFF8) #xFEDCBA9876543210)
     (show "byte" (mem-read 8 (+ at #x0FFFFFFF) :le))
     (show "hash" (host-mem-hash at 16))
+    ;; a doubleword's compare-and-swap is one instruction, no call of a library that a kit is not linked with
+    (show "cas" (mem-cas 64 (+ at 8) 0 #x0011223344556677 :be))
+    (show "cas again" (mem-cas 64 (+ at 8) 0 1 :be))
+    (show "word" (mem-read 64 (+ at 8) :be))
     (let ((z (+ at #x10000)))
       (declare (type (unsigned-byte 32) z))
       (dotimes (i (* 4 4096)) (mem-write 8 (+ z i) (logior 1 (logand i 255))))
