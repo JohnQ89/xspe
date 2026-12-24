@@ -1,0 +1,33 @@
+goals:
+br-ne: next pc (if (/= (:reg isa.rop::ra) (:reg isa.rop::rb)) (:slot target) (:slot next))
+br-ne32: next pc (if (/= (wrap 32 (:reg isa.rop::ra)) (wrap 32 (:reg isa.rop::rb))) (:slot target) (:slot next))
+bne next: (:branch (/= (:reg isa.rv64::rs1) (:reg isa.rv64::rs2)) (wrap 64 (+ pc (sext 13 (logior (ash (bit-at isa.rv64::bimm12hi 6) 12) (ash (bit-at isa.rv64::bimm12lo 0) 11) (ash (bit-field isa.rv64::bimm12hi 0 6) 5) (ash (bit-field isa.rv64::bimm12lo 1 4) 1))))))
+beq next: (:branch (= (:reg isa.rv64::rs1) (:reg isa.rv64::rs2)) (wrap 64 (+ pc (sext 13 (logior (ash (bit-at isa.rv64::bimm12hi 6) 12) (ash (bit-at isa.rv64::bimm12lo 0) 11) (ash (bit-field isa.rv64::bimm12hi 0 6) 5) (ash (bit-field isa.rv64::bimm12lo 1 4) 1))))))
+subw value: (wrap 64 (sext 32 (- (wrap 32 (:reg isa.rop::ra)) (wrap 32 (:reg isa.rop::rb)))))
+reach: -4096 .. 4094 align 2
+slices: ((isa.rv64::bimm12hi (12 1) (5 6)) (isa.rv64::bimm12lo (1 4) (11 1)))
+
+the forms that are the operation:
+br-ne by bne: proved (SAT)
+br-ne32 by subw, bne x0: proved (SAT)
+br-ne32 by bne, both sign-extended: proved (SAT)
+br-ne32 by bne, both zero-extended: proved (SAT)
+
+the forms that are not:
+br-ne by beq: refuted (((:slot target) . 9223372036854776022) ((:slot next) . 9223372036854772734) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 0))
+br-ne32 by subw, beq x0: refuted (((:slot target) . 0) ((:slot next) . 18446744073709547650) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 0))
+br-ne32 by beq, both sign-extended: refuted (((:slot target) . 0) ((:slot next) . 2) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 0))
+br-ne32 by beq, both zero-extended: refuted (((:slot target) . 9223372036854776384) ((:slot next) . 9223372036854775168) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 0))
+br-ne by bne, exchanged: refuted (((:slot target) . 9223372036854776022) ((:slot next) . 9223372036854772734) ((:reg isa.rop::ra) . 17925452416842727680) ((:reg isa.rop::rb) . 144115222436151297))
+br-ne32 by subw, bne x0, exchanged: refuted (((:slot target) . 0) ((:slot next) . 18446744073709547650) ((:reg isa.rop::ra) . 33571905) ((:reg isa.rop::rb) . 2415986753))
+br-ne by subw, bne x0: refuted (((:slot target) . 5121) ((:slot next) . 3073) ((:reg isa.rop::ra) . 170924039) ((:reg isa.rop::rb) . 4465891335))
+br-ne32 by bne: refuted (((:slot target) . 504) ((:slot next) . 18446744073709550072) ((:reg isa.rop::ra) . 4629702615960125440) ((:reg isa.rop::rb) . 144116596825128960))
+br-ne32 by bne, ra alone sign-extended: refuted (((:slot target) . 504) ((:slot next) . 18446744073709550072) ((:reg isa.rop::ra) . 18446744071562067968) ((:reg isa.rop::rb) . 11506692879665856512))
+br-ne32 by bne, one of each: refuted (((:slot target) . 506) ((:slot next) . 18446744073709550074) ((:reg isa.rop::ra) . 18446744071562067968) ((:reg isa.rop::rb) . 2147483648))
+br-ne by bne, 14 bits: refuted (((:slot target) . 130) ((:slot next) . 18446744073709547328) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 9223372036854775808))
+br-ne by bne, an odd distance: refuted (((:slot target) . 2) ((:slot next) . 18446744073709548547) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 9223372036854775808))
+br-ne by bne, any distance: refuted (((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 9223372036854775808) ((:slot target) . 0) ((:slot next) . 9223372036854777566))
+br-ne by bne, counted from the next address: refuted (((:slot target) . 4) ((:slot next) . 18446744073709549570) ((:reg isa.rop::ra) . 0) ((:reg isa.rop::rb) . 9223372036854775808))
+
+brnerv64: PASS
+[exit 0]
