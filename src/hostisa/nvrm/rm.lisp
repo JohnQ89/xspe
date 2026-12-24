@@ -111,6 +111,8 @@
       ("AMPERE_COMPUTE_B" #x0000C7C0)
       ("HOPPER_CHANNEL_GPFIFO_A" #x0000C86F)
       ("BLACKWELL_CHANNEL_GPFIFO_A" #x0000C96F)
+      ("BLACKWELL_CHANNEL_GPFIFO_B" #x0000CA6F)
+      ("BLACKWELL_COMPUTE_B" #x0000CEC0)
       ("ADA_A" #x0000C997)
       ("ADA_COMPUTE_A" #x0000C9C0)
       ;; Usermode & USERD offsets ([NVRM-ABI] clc361.h, clc56f.h)
@@ -229,6 +231,7 @@
       ("NVRM_SPA_VERSION_TURING" #x00000705)                 ; MAJOR 15:8, MINOR 7:0: SM 7.5 *(unverified)*
       ("NVRM_SPA_VERSION_AMPERE" #x00000806)
       ("NVRM_SPA_VERSION_ADA" #x00000809)
+      ("NVRM_SPA_VERSION_BLACKWELL" #x00000C00)            ; SM 12.0 *(unverified)*
       ("NVRM_SET_SHADER_LOCAL_MEMORY_A" #x0790)
       ("NVRM_SET_SHADER_LOCAL_MEMORY_B" #x0794)
       ("NVRM_SET_SHADER_LOCAL_MEMORY_WINDOW_A" #x07B0)
@@ -364,7 +367,8 @@
 ;;; the compute class's QMD (qmd1.lisp, qmd2.lisp, qmd3.lisp), SMEM-KIB the largest shared-memory carveout of
 ;;; an SM ([MESATU] nouveau_device.c: Pascal GP100 64 KiB and GP10x 96 KiB, Turing 32 or 64 KiB, Ampere GA10x
 ;;; and Ada up to 100 KiB), SPA the SET_SPA_VERSION payload and 3D the 3D class ([OPENGPUDOC] classes/3d: its
-;;; number; which chip has it is by the family's name *(unverified)*), whose method table cls3d.lisp names. A GPU
+;;; number; which chip has it is by the family's name *(unverified)*), whose method table cls3d.lisp names, or NIL:
+;;; no 3D class is driven. A GPU
 ;;; whose SM has no row is refused, named, once (card.lisp).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -378,7 +382,7 @@
       (:qmd (sixth row))
       (:smem-kib (seventh row))
       (:spa (nvrm-const-value (eighth row)))
-      (:class-3d (nvrm-const-value (nth 8 row))))))
+      (:class-3d (if (nth 8 row) (nvrm-const-value (nth 8 row)) 0)))))
 
 (defmacro defnvrm-sm (sm chips compute channel gpfifo qmd smem-kib spa class-3d)
   "Declare that xspe drives SM (gpus.lisp's chips matching CHIPS) with these classes, QMD version and limits."
@@ -393,6 +397,8 @@
 (defnvrm-sm 75 "TU1[01][0-9]" "TURING_COMPUTE_A" "TURING_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 2 64 "NVRM_SPA_VERSION_TURING" "TURING_A")
 (defnvrm-sm 86 "GA10[2-7]" "AMPERE_COMPUTE_B" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_AMPERE" "AMPERE_B")
 (defnvrm-sm 89 "AD10[2-7]" "ADA_COMPUTE_A" "AMPERE_CHANNEL_GPFIFO_A" "NV_GPFIFO_FMT_TURING" 3 100 "NVRM_SPA_VERSION_ADA" "ADA_A")
+;; no 3D class: its method table has not been held against clce97.h, and d3dkmt_nv draws nothing with it
+(defnvrm-sm 120 "GB20[2-7]" "BLACKWELL_COMPUTE_B" "BLACKWELL_CHANNEL_GPFIFO_B" "NV_GPFIFO_FMT_TURING" 5 100 "NVRM_SPA_VERSION_BLACKWELL" nil)
 
 (defmacro nvrm-sm-select (sm field)
   "FIELD of SM's row of the SM table, or 0 when xspe does not drive SM."

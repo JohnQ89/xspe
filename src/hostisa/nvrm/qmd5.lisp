@@ -111,3 +111,32 @@ registers, no shared memory -> 384."
        (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-semaphore0-addr-upper (logand (ash ,va -32) #x1FFFFFF))
        (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-semaphore0-payload-lower (wrap 64 ,pay))
        nil)))
+
+;;; ---- the compute state and the release of a Blackwell channel ------------------------------------------
+
+(defmacro nvrm-pb-emit-compute-init-class-body (set32 arg-off class-id)
+  "The state of subchannel 1 that a launch of CLASS-ID needs, at byte offset ARG-OFF -> its bytes. Blackwell binds
+its object and has the shared window at 1 << 32 and the local one at 0xFF << 24 ([OPENGPUDOC] clcec0.h)."
+  (let ((off (gensym "OFF")) (cls (gensym "CLS")) (subch (gensym "SUBCH")) (inc (gensym "INC")))
+    `(let ((,off ,arg-off) (,cls ,class-id))
+       (declare (type u32 ,off ,cls))
+       (if (/= (nvrm-qmd-major-for-class ,cls) 5)
+           (nvrm-pb-emit-compute-init-body ,set32 ,off)
+           (let ((,subch (nvrm-const "NVRM_COMPUTE_SUBCH"))
+                 (,inc (nvrm-const "NV_PB_MODE_INCREMENT")))
+             (declare (type u32 ,subch ,inc))
+             (,set32 ,off (nvrm-pb-header ,inc (nvrm-const "NVRM_COMP_SET_OBJECT") ,subch 1))
+             (,set32 (+ ,off 4) ,cls)
+             (,set32 (+ ,off 8) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SHADER_SHARED_MEMORY_WINDOW_A") ,subch 2))
+             (,set32 (+ ,off 12) 1)
+             (,set32 (+ ,off 16) 0)
+             (,set32 (+ ,off 20) (nvrm-pb-header ,inc (nvrm-const "NVRM_SET_SHADER_LOCAL_MEMORY_WINDOW_A") ,subch 2))
+             (,set32 (+ ,off 24) 0)
+             (,set32 (+ ,off 28) #xFF000000)
+             32)))))
+
+(defmacro nvrm-pb-emit-sem-release-class-body (set32 arg-off gpu-va payload class-id)
+  "The channel's release of the 32-bit PAYLOAD at GPU-VA after its work, on CLASS-ID's channel -> its bytes."
+  `(if (= (nvrm-qmd-major-for-class ,class-id) 5)
+       (nvrm-pb-emit-sem-execute-body ,set32 ,arg-off ,gpu-va ,payload)
+       (nvrm-pb-emit-sem-release-body ,set32 ,arg-off ,gpu-va ,payload)))

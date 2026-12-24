@@ -125,10 +125,10 @@
 ;; The SM table: Pascal sm60/sm61 is driven with PASCAL_COMPUTE_A/B, PASCAL_CHANNEL_GPFIFO_A and QMD v2.01,
 ;; Turing sm75 with TURING_COMPUTE_A, TURING_CHANNEL_GPFIFO_A and QMD v2.03; an SM with no row (Volta sm70,
 ;; GA100 sm80, Hopper sm90) has no class, so it is refused.
-(check-eq "sm-table" (length *nvrm-sms*) 5)
+(check-eq "sm-table" (length *nvrm-sms*) 6)
 (dolist (c '((60 #xC0C0 #xC06F 0 1 64 #x0600 #xC097) (61 #xC1C0 #xC06F 0 1 96 #x0601 #xC197)
              (75 #xC5C0 #xC46F 1 2 64 #x0705 #xC597) (86 #xC7C0 #xC56F 1 3 100 #x0806 #xC797)
-             (89 #xC9C0 #xC56F 1 3 100 #x0809 #xC997)))
+             (89 #xC9C0 #xC56F 1 3 100 #x0809 #xC997) (120 #xCEC0 #xCA6F 1 5 100 #x0C00 0)))
   (destructuring-bind (sm cls ch gfmt qmd kib spa cls3d) c
     (check-eq "sm-3d" (nvrm-3d-class-for-sm sm) cls3d)
     (check-eq "sm-compute" (nvrm-compute-class-for-sm sm) cls)
@@ -137,10 +137,30 @@
     (check-eq "class-qmd" (nvrm-qmd-major-for-class cls) qmd)
     (check-eq "class-smem" (nvrm-smem-max-kib-for-class cls) kib)
     (check-eq "class-spa" (nvrm-spa-version-for-class cls) spa)))
-(dolist (sm '(53 70 80 87 90 100 120 0))
+(dolist (sm '(53 70 80 87 90 100 0))
   (check-eq "sm-unsupported-compute" (nvrm-compute-class-for-sm sm) 0)
   (check-eq "sm-unsupported-channel" (nvrm-channel-class-for-sm sm) 0)
   (check-eq "sm-unsupported-3d" (nvrm-3d-class-for-sm sm) 0))
+
+;; Blackwell's launch state binds its object and has its own windows and release; older classes keep theirs
+(defun pb-words (cls)
+  (let ((w (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (macrolet ((w-set (o v) `(setf (aref w (ash ,o -2)) ,v)))
+      (let* ((a (nvrm-pb-emit-compute-init-class-body w-set 0 cls))
+             (b (nvrm-pb-emit-sem-release-class-body w-set a #x123456780 7 cls)))
+        (list* a b (loop for i below (ash (+ a b) -2) collect (aref w i)))))))
+(check-eq "init-and-release-ada" (if (equal (subseq (pb-words #xC9C0) 0 2) '(24 20)) 1 0) 1)
+(check-eq "init-and-release-blackwell"
+          (if (equal (pb-words #xCEC0) '(32 24 #x20012000 #xCEC0 #x200220A8 1 0 #x200221EC 0 #xFF000000
+                                         #x20050017 #x23456780 1 7 0 #x00100001)) 1 0)
+          1)
+
+;; a launch of a class rounds the compiler's registers up to what a card allocates, as each version's builder does
+(defun qmd-registers (cls gprs)
+  (let ((w (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (nvrm-qmd-init w 0 cls #x100000 1 1 1 8 1 1 gprs)
+    (nvrm-words-get-bits w 0 1128 1136)))
+(check-eq "blackwell-registers" (qmd-registers #xCEC0 5) (nvrm-qmd3-round-gpr-count 5))
 
 ;; The host's 3D class tables: a method, a field and a value of each, by NVIDIA's names, against the numbers of the
 ;; class headers ([OPENGPUDOC] clb197.h, clc797.h), and one that only Ampere has. The compute classes of the same

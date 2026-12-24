@@ -139,28 +139,30 @@
          (slot (mod *nv-slot* +nv-qring-slots+))
          (slot-off (+ +nv-qring-off+ (* slot +nv-qring-stride+)))
          (slot-qmd-off (+ slot-off #x100))
-         (slot-pb-off (+ slot-off #x200))
+         (qmd-bytes (if (= (nvrm-qmd-major-for-class cls) 5) 384 256))
+         (slot-pb-off (+ slot-off (if (= qmd-bytes 384) #x280 #x200)))
          (slot-cb0-gpu (+ (block-address +nv-card+ 1) (wrap 64 slot-off)))
          (slot-qmd-gpu (+ slot-cb0-gpu #x100))
          (copy-dw (min 64 (ash (+ cb0-bytes 3) -2)))
          (value (fence-next +nv-card+ +work-compute+))
          (pb-len 0))
-    (declare (type u32 cls slot slot-off slot-qmd-off slot-pb-off copy-dw pb-len)
+    (declare (type u32 cls slot slot-off slot-qmd-off slot-pb-off copy-dw pb-len qmd-bytes)
              (type u64 slot-cb0-gpu slot-qmd-gpu value))
     (dotimes (i (max 1 copy-dw))
       (block-write32 +nv-card+ 1 (+ slot-off (* i 4)) (block-read32 +nv-card+ 1 (+ +nv-cb0-off+ (* i 4)))))
-    (nv-words-clear 256)
+    (nv-words-clear qmd-bytes)
     (nvrm-qmd-init-class-body nv-words-get32 nv-words-set32 0 cls prog-gpu gx gy gz bx by bz gpr-count)
     (when (> cb0-bytes 0)
       (nvrm-qmd-set-cbuf-class-body nv-words-get32 nv-words-set32 0 cls 0 slot-cb0-gpu cb0-bytes))
     (when (> shared-bytes 0)
       (nvrm-qmd-set-shared-class-body nv-words-get32 nv-words-set32 0 cls shared-bytes 1))
-    (nv-put-words slot-qmd-off 256)
-    (setq pb-len (nvrm-pb-emit-compute-init-body nv-words-set32 0))
+    (nv-put-words slot-qmd-off qmd-bytes)
+    (setq pb-len (nvrm-pb-emit-compute-init-class-body nv-words-set32 0 cls))
     (when (= (nvrm-qmd-major-for-class cls) 1)
       (incf pb-len (nvrm-pb-emit-program-region-body nv-words-set32 pb-len (logand prog-gpu (lognot #xFFFFFFFF)))))
     (incf pb-len (nvrm-pb-emit-qmd-launch-class-body nv-words-set32 pb-len slot-qmd-gpu cls))
-    (incf pb-len (nvrm-pb-emit-sem-release-body nv-words-set32 pb-len (fence-address +nv-card+ +work-compute+) (wrap 32 value)))
+    (incf pb-len (nvrm-pb-emit-sem-release-class-body nv-words-set32 pb-len (fence-address +nv-card+ +work-compute+)
+                                                  (wrap 32 value) cls))
     (nv-put-words slot-pb-off pb-len)
     (setq value (submit +nv-card+ +work-compute+ 1 slot-pb-off pb-len))
     (when (= value 0) (nv-refused) (nv-lost) (return-from nv-queue-qmd 0))
@@ -452,13 +454,16 @@
           (nv-queue-qmd tri-gpu gx bb-h 1 bx 1 1 256 36 0)))))
 
 (defmacro nv-put-kernel (sm89 sm61 offset)
-  "The kernel that SM89 builds, or SM61 on Pascal, goes to OFFSET of the kernels' block -> its GPU address."
-  `(progn
+  "The kernel that SM89 builds, or SM61 on Pascal, goes to OFFSET of the kernels' block -> its GPU address, or 0 on
+Blackwell, which runs neither's words."
+  `(if (>= *nvrm-sass-sm* 100)
+       0
+       (progn
      (nv-words-clear (* 4 +words+))
      (let ((bytes (if (< *nvrm-sass-sm* 75) (,sm61 0) (,sm89 0))))
        (declare (type u32 bytes))
        (nv-words-put +nv-card+ *nv-heap* ,offset 0 (ash (+ bytes 3) -2))
-       (+ (block-address +nv-card+ *nv-heap*) (wrap 64 ,offset)))))
+       (+ (block-address +nv-card+ *nv-heap*) (wrap 64 ,offset))))))
 
 (defun nv-gpu-open ()
   "Open the card, refuse a chip that the SM table does not hold, open the compute channel and upload the kernels -> 1 or 0."

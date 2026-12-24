@@ -1,4 +1,4 @@
-;;;; present_grv_hw.lisp - Live RTX 4090 C99 test of present-nv-dispatch-grv-bytes (nvgrv).
+;;;; present_grv_hw.lisp - Live card test of present-nv-dispatch-grv-bytes (nvgrv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -13,6 +13,12 @@
     (when (= (present-nv-gpu) 0)
       (present-close)
       (host-write-string "SKIP: no NVIDIA WDDM adapter or NVC9C0 exec")
+      (host-newline)
+      (return-from main nil))
+    ;; the kernels are one encoding's: SM89's, or Blackwell's from SM100 on
+    (when (/= (if (>= hostisa.nvrm:*nvrm-sass-sm* 100) 1 0) (if (>= (present-grv-hw-sm) 100) 1 0))
+      (present-close)
+      (host-write-string "SKIP: the kernels are not this card's encoding")
       (host-newline)
       (return-from main nil))
     (let* ((out-cpu (+ (+ (hostisa.d3dkmt.nv::block-place gpucard::*card-0* (present-nv-buf)) (wrap 64 (present-nv-buf-off))) #x1000))
@@ -30,7 +36,7 @@
       (host-d3dkmt-arg-set32 68 #x10)
       (host-d3dkmt-write-mem (+ (hostisa.d3dkmt.nv::block-place gpucard::*card-0* 1) (wrap 64 (present-nv-cb0-off))) 0 256)
       (unless (= (present-nv-dispatch-grv-bytes (present-grv-hw-k1-bytes) (present-grv-hw-k1-gprs)
-                                                1 1 1 8 1 1 256 0)
+                                                1 1 1 8 1 1 256 0 (present-grv-hw-sm))
                  1)
         (setq ok 0))
       (setq tid 0)
@@ -50,7 +56,7 @@
       (host-d3dkmt-arg-set32 68 7)
       (host-d3dkmt-write-mem (+ (hostisa.d3dkmt.nv::block-place gpucard::*card-0* 1) (wrap 64 (present-nv-cb0-off))) 0 256)
       (unless (= (present-nv-dispatch-grv-bytes (present-grv-hw-k2-bytes) (present-grv-hw-k2-gprs)
-                                                1 1 1 8 1 1 256 0)
+                                                1 1 1 8 1 1 256 0 (present-grv-hw-sm))
                  1)
         (setq ok 0))
       (setq tid 0)

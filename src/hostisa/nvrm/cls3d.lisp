@@ -18,7 +18,7 @@
   (defun nvrm-3d-table-list ()
     "the tables in use as MXR's engines; an error for an SM whose 3D class has none"
     (let ((out nil))
-      (dolist (row *nvrm-sms* (nreverse out))
+      (dolist (row (remove 0 *nvrm-sms* :key (lambda (r) (nvrm-sm-row-value r :class-3d))) (nreverse out))
         (let ((e (find (nvrm-sm-row-value row :class-3d) *nvrm-3d-tables*
                        :key (lambda (c) (nvrm-const-value (first c))))))
           (unless e (error "nvrm: SM~D's 3D class has no method table (cls3d.lisp)" (first row)))

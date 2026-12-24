@@ -1008,28 +1008,17 @@ constant buffer 0 of CB-BYTES at CB-GPU-VA, BARRIERS, and PAYLOAD released at SE
      (d3dkmt-nv-qmd3-set-release0 0 sem-gpu-va payload)
      256)))
 
-(defun d3dkmt-nv-grid-method (off method value)
-  "One method of the compute subchannel at byte OFF of d3dkmt_arg -> the next offset."
-  (declare (type u32 off method value))
-  (host-d3dkmt-arg-set32 off (d3dkmt-nv-pb-header 1 method 1 1))
-  (host-d3dkmt-arg-set32 (+ off 4) value)
-  (+ off 8))
-
 (defun d3dkmt-nv-grid-pb (sm qmd-gpu-va fence-gpu-va fence)
   "The push buffer at byte 0 of d3dkmt_arg for SM: the compute state, the launch of the descriptor at QMD-GPU-VA
 and the queue's release of FENCE at FENCE-GPU-VA -> its bytes."
   (declare (type u32 sm) (type u64 qmd-gpu-va fence-gpu-va fence))
   (cond
     ((>= sm 100)
-     (let ((n 0))
+     (let ((n (hostisa.nvrm:nvrm-pb-emit-compute-init-class-body host-d3dkmt-arg-set32 0 #xCEC0)))
        (declare (type u32 n))
-       (setq n (d3dkmt-nv-grid-method n #x0000 #xCEC0))          ; SET_OBJECT
-       (setq n (d3dkmt-nv-grid-method n #x02A0 1))               ; shared window 1 << 32 (clcec0.h)
-       (setq n (d3dkmt-nv-grid-method n #x02A4 0))
-       (setq n (d3dkmt-nv-grid-method n #x07B0 0))               ; local window 0xFF << 24
-       (setq n (d3dkmt-nv-grid-method n #x07B4 #xFF000000))
        (incf n (hostisa.nvrm:nvrm-pb-emit-qmd-launch-class-body host-d3dkmt-arg-set32 n qmd-gpu-va #xCEC0))
-       (incf n (d3dkmt-nv-pb-emit-sem-execute n fence-gpu-va (wrap 32 fence)))
+       (incf n (hostisa.nvrm:nvrm-pb-emit-sem-release-class-body host-d3dkmt-arg-set32 n fence-gpu-va (wrap 32 fence)
+                                                                 #xCEC0))
        n))
     (t
      (d3dkmt-nv-pb-emit-compute-init 0)

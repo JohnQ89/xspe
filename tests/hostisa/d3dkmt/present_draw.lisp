@@ -17,11 +17,11 @@
 (unless (= (present-nv-gpu) 1) (error "d3dkmt_nv_present_draw: the reference GPU did not open"))
 (swdraw-run)
 (check-card-idle)
-;; a chip with no compute class (GB20x, sm120): no channel is opened, and the CPU still draws
+;; a chip with no compute class (GB100, sm100): no channel is opened, and the CPU still draws
 (present-close)
-(hostisa.d3dkmt.nv:d3dkmt-nv-ref-enable #x01B0 #x2C02)
+(hostisa.d3dkmt.nv:d3dkmt-nv-ref-enable #x01A0 #x2330)
 (present-open 8 8 2)
-(unless (= (present-nv-gpu) 0) (error "d3dkmt_nv_present_draw: a channel opened on sm120"))
+(unless (= (present-nv-gpu) 0) (error "d3dkmt_nv_present_draw: a channel opened on sm100"))
 (swdraw-run)
 (check-card-idle)
 ;; the frame's end takes the picture to show, as every presenter's does (src/sys/nx/gpucomp.lisp): 0 is black

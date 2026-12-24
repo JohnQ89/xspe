@@ -12,6 +12,7 @@
   (format t "  nil)~%~%"))
 
 (format t ";;;; Auto-generated GRVSM89 kernels for d3dkmt_nv_present_grv_hw.~%(in-package :present)~%~%")
+(format t "(defun present-grv-hw-sm () ~A)~%~%" (subseq (symbol-name (isa.nvsass::nvsass-model)) 2))
 
 ;; K1: out[tid] = p0 + tid * p1
 (grv-reset)

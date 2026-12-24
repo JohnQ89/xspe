@@ -38,7 +38,8 @@
     #:nvrm-qmd-init #:nvrm-qmd-set-cbuf #:nvrm-qmd-set-release #:nvrm-qmd-set-shared
     #:nvrm-pb-emit-qmd-launch-class
     ;; QMD 05_00 (Blackwell, qmd5.lisp)
-    #:nvrm-qmd5-init-body #:nvrm-qmd5-set-release-body #:nvrm-qmd5-set-cbuf-body #:nvrm-qmd5-set-shared-body
+    #:nvrm-qmd5-init-body #:nvrm-qmd5-set-release-body #:nvrm-qmd5-set-cbuf-body #:nvrm-qmd5-set-shared-body #:nvrm-pb-emit-compute-init-class-body
+    #:nvrm-pb-emit-sem-release-class-body
     ;; QMD v3.00 builders (Ampere 0xC7C0 sm86 and Ada 0xC9C0 sm89)
     #:nvrm-words-set-bits #:nvrm-words-get-bits
     #:nvrm-qmd3-init-body #:nvrm-qmd3-set-cbuf-body #:nvrm-qmd3-set-release-body

@@ -20,6 +20,12 @@
       (host-write-string "SKIP: no NVIDIA WDDM adapter or NVC9C0 exec")
       (host-newline)
       (return-from main nil))
+    ;; what follows runs the fill, blit and triangle programs, which Blackwell has none of (nvframe.lisp)
+    (when (>= hostisa.nvrm:*nvrm-sass-sm* 100)
+      (present-close)
+      (host-write-string "SKIP: no fill, blit or triangle program for Blackwell")
+      (host-newline)
+      (return-from main nil))
     ;; 1. Direct GPU buffer fill + partial channel mask RMW on live RTX 4090
     (let ((bgpu (present-nv-buf-gpu))
           (bcpu (+ (hostisa.d3dkmt.nv::block-place gpucard::*card-0* (present-nv-buf)) (wrap 64 (present-nv-buf-off))))
