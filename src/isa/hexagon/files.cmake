@@ -14,7 +14,7 @@ function(xspe_hexagon_files var models)
     set(l ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp)
     # a machine with devices in the address space sets XSPE_HEXAGON_BUS in its
     # machine.cmake: every load, store and fetch then goes through functions
-    # it defines again (core's defbus and defbusmap, src/core/bus.lisp)
+    # it defines again (core's defbus and defbusmap, src/core/bus.lisp and busmap.lisp)
     if(ARGC GREATER 2 AND ARGV2)
         list(APPEND l ${d}/bus.lisp)
     endif()

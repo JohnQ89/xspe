@@ -59,7 +59,7 @@ Modes: `lle` (the only one: no firmware is answered, the image runs on the model
   0x0a3a1000 (19.2 MHz, frame n on the L2VIC's input 2 + n; TIMERLO and
   TIMERHI read frame 0), ss-csr at 0x0a380000 (reads 0). They sit on the
   memory map (`XSPE_HEXAGON_BUS`, src/isa/hexagon/bus.lisp), declared once
-  with core's `defbusmap` (src/core/bus.lisp), which reaches them by a
+  with core's `defbusmap` (src/core/busmap.lisp), which reaches them by a
   bus call (the build's mechanism for this guest on its host).
 - The clock: a packet a nanosecond; the threads run in parallel, a round
   of turns advances the clock by the most packets one ran, and ends at
