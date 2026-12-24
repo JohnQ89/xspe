@@ -136,14 +136,15 @@ ps2 --file src/dev/audio/spu2/spu2.lisp
     --shake s.left=0,1,2,80,100 --shake s.pending=0,1,200 --among b.noise-timer=0,3,7,100,20000 --clocks 3
 ps2 --file src/sys/ps2/spu2io.lisp
     --rows 1500 --steps iop-spu2-out
-# the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
+# the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart.
+# 4000 Hz of the machine: a rate that a command sets is some hundred ticks by the last NOW
 q35 --file src/dev/audio/sb16/dsp.lisp
-    --object b=(make-sb) --object dma=(make-isadma) --steps dsp-catch-up --clocks 40 --among auto=0,1 --among out=0,1 --among signed=0,1
-    --among stereo=0,1 --among ref=0,1 --among bit=0,1,2,3,4,5,6,7,8 --among fmt=0,1,2,3,4,5,6 --among len=0,1,2,5,-1 --among now=0,1,2,3,7,18,40
+    --object 'b=(make-sb :hz 4000)' --object dma=(make-isadma) --steps dsp-catch-up --clocks 40 --among auto=0,1 --among out=0,1 --among signed=0,1
+    --among stereo=0,1 --among ref=0,1 --among bit=0,1,2,3,4,5,6,7,8 --among fmt=0,1,2,3,4,5,6 --among len=0,1,2,5,-1 --among now=0,1,2,3,7,18
     --shake b.version=1,2,3,4,5 --shake b.fmt8=0,1,2,3,4,5,6 --shake b.len8=0,1,2,3 --shake b.len16=0,1,2,3 --shake b.en8=0,1 --shake b.en16=0,1
     --shake b.pause8=0,1 --shake b.pause16=0,1 --shake b.out8=0,1 --shake b.out16=0,1 --shake b.auto8=0,1 --shake b.auto16=0,1 --shake b.exit8=0,1
     --shake b.exit16=0,1 --shake b.stereo16=0,1 --shake b.signed16=0,1 --shake b.speaker=0,1 --shake b.mixreg[e]=0,2 --shake b.dat2=0,1,5a,80,a5,ff
-    --shake b.dacpos=0,1 --shake b.rate=0,1,2 --shake b.silence=-1,0,1 --shake b.stp=-8,0,8,10,18,20,28,30,38,3f --shake b.ref=0,1,80,fe,ff
+    --shake b.dacpos=0,1 --shake b.rate=0,1,7d0,fa0,1f40 --shake b.silence=-1,0,1 --shake b.stp=-8,0,8,10,18,20,28,30,38,3f --shake b.ref=0,1,80,fe,ff
 segas16
 sg1000
 # no machine loads it yet: its files by --also, its state by --object. OFF: every register and the gaps between, any offset
