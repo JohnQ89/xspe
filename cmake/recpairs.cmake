@@ -53,7 +53,7 @@ endfunction()
 
 # xspe_rec_spu_default(OUT PLATFORM INTERP UNIT)  whether a kit's recompiler also writes a guest's code for one of the
 # Cell's SPUs, when nobody says (the switch rec-spu, cmake/switch.cmake): ON where the kit runs beside SPUs of its own (LV2),
-# recompiles, and its machine names the unit that they run (XSPE_MACHINE_REC_SPU, src/rec/<unit>spum.lisp)
+# recompiles, and its machine declares a unit that they may run (UNIT, its name: cmake/unit.cmake)
 function(xspe_rec_spu_default out platform interp unit)
     if(platform STREQUAL "lv2" AND NOT interp AND NOT unit STREQUAL "")
         set(${out} ON PARENT_SCOPE)

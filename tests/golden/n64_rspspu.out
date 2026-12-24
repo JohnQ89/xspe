@@ -19,13 +19,13 @@ a job's state, by accessor, offset, bytes, elements:
   (MIPS-RSPDIVOUT 3048 2 NIL :KEPT)
   (MIPS-RSPDPH 3050 1 NIL :KEPT)
 an instruction may name what stays on the page when its ((LOGAND SYS.N64::WORD 4227858432) ((1207959552 3355443200 3892314112) T) (T NIL))
-the pages: +line+ 4010000, +state+ 4011000, +again+ 4012000, +start+ 4013000, +theirs+ 4014000, +jobs+ 4015000, +tables+ 4020000, +programs+ 4040000, +room+ 2B000, +most+ 2E, +memory+ 4000000, +memory-bytes+ 1000
+the pages: +line+ 4010000, +state+ 4011000, +again+ 4012000, +start+ 4013000, +theirs+ 4014000, +jobs+ 4015000, +tables+ 4020000, +programs+ 4040000, +room+ 2C000, +most+ 2D, +memory+ 4000000, +memory-bytes+ 1000
 refused: its :memory is 8192 bytes, and its accesses are written for one of 4096 (+SPU-WINDOW-MASK+)
 refused: its :memory is 4096 and 4096 bytes, and its accesses are written for one of 4096 (+SPU-WINDOW-MASK+)
 refused: its :code of 131072 bytes leaves less than 64 KiB of the local store for what is written of it
 refused: an SPU runs one unit of a kit's, and declared are RSP, OTHER
 and for the RSP as it is: NIL
-pages from 4010000 to 4060000 have room for 0 programs, and as they are for 46
+pages from 4010000 to 4060000 have room for 0 programs, and as they are for 45
 open: 1
 by itself: an SPU, more than 80 % of 5234 instructions the SPU's; 15 windows, halted; as the RSP's own steps
 the thread ended with 102

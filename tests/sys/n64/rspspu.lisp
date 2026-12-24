@@ -32,7 +32,7 @@
   (format t "an instruction may name what stays on the page when its ~S~%" (cdr (macroexpand-1 '(rec-spu::spu-unit-kept-p word))))
   (format t "the pages: ~{~{~(~A~) ~X~}~^, ~}~%" (spulink::pages)))
 (flet ((say-with (key value)
-         (let ((*units* (list (copy-list (first *units*))))) (setf (getf (cdr (first *units*)) key) value) (format t "refused: ~A~%" (rec-spu::spu-unit-misfit)))))
+         (let ((*units* (list (copy-list (first *units*))))) (setf (getf (cdr (first *units*)) key) value) (format t "refused: ~A~%" (or (rec-spu::spu-unit-misfit) (rec-spu::spu-unit-crowded))))))
   (say-with :memory '((#x04000000 #x2000 :read :write)))
   (say-with :memory '((#x04000000 #x1000 :read) (#x04001000 #x1000 :read :write)))
   (say-with :code '(#x04000000 #x20000 :read))
@@ -82,7 +82,7 @@
 
 (os.lv2::defhost-body run:host-real-usec ()
   (when (and (/= (link-word 0) (link-word 128))
-             (case *link-asleep* (:run (= (logand (link-word 0) 3) 1)) (:piece (and (= (logand (link-word 0) 3) 0) (< #x4000 (link-word 12) #x2C000)))))
+             (case *link-asleep* (:run (= (logand (link-word 0) 3) 1)) (:piece (and (= (logand (link-word 0) 3) 0) (< #x4000 (link-word 12) rec-spu::+spu-unit-tables+)))))
     ;; a run is held back in the middle: it has DMEM as it was, and what it puts back later is old
     (when (eq *link-asleep* :run)
       (dotimes (i 10000) (when (<= #x4000 (isa.spu::spu-pc *link-spu*) #x2BFFF) (return)) (isa.spu::spu-run *link-spu* 1)))

@@ -68,7 +68,7 @@
     (destructuring-bind (at to) (unit-get (the-unit) :pages)
       (let* ((memory (second (first (unit-get (the-unit) :memory)))) (tables (written "+SPU-UNIT-TABLES+")) (out nil)
              (room (up (+ (written "+SPU-UNIT-HEAD+") (- tables (written "+SPU-PROGRAM+"))) 4096)))
-        (loop for (name bytes) in `((+line+ 4096) (+state+ 4096) (+again+ 4096) (+start+ ,memory) (+theirs+ ,memory) (+jobs+ 2048)
+        (loop for (name bytes) in `((+line+ 4096) (+state+ 4096) (+again+ 4096) (+start+ ,memory) (+theirs+ ,memory) (+jobs+ ,(- (written "+SPU-UNIT-JOBS-OWN+") (written "+SPU-UNIT-JOBS+")))
                                     (+tables+ ,(- (written "+SPU-UNIT-JOBS+") tables)) (+programs+ ,room))
               do (setq at (up at (if (> bytes 65536) 65536 4096))) (push (list name at) out) (incf at bytes))
         (let ((most (floor (- to (second (first out))) room)))

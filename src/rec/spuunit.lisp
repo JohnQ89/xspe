@@ -7,8 +7,9 @@
 ;;;;                          effect is no plain word of a device's
 ;;;;   where they are         :CODE, whose first word is the one at pc 0: how many there are, and the program's own sizes with them
 ;;;;   the memory of a job    :MEMORY, the local store's first bytes
-;;;;   the registers' words   :REGISTERS and their DEFDEVREGs (UNIT-WORDS), at +SPU-UNIT-REGISTERS+ of the state's page
+;;;;   the registers' words   :REGISTERS and their DEFDEVREGs (UNIT-WORDS), behind the state on its page
 ;;;;   the state of a job     what the instructions name, and the places of DEFCONTROL (SPU-UNIT-SLOTS)
+;;;;   where all that lies    from the size of each (SPU-UNIT-JOBS-GIVEN's section)
 ;;;;
 ;;;; Which register of the SPU's holds what is spumap.lisp's. The unit has branches with one delay slot, and a code and a memory
 ;;;; that the local store has whole.
@@ -23,8 +24,8 @@
 ;;;; at 0, the state from +SPU-STATE+, the caller's line at +SPU-LINE+ with `left` in its first word, the way back in r0,
 ;;;; r1 a multiple of 16 and kept. Where `left` is less than the block's instructions nothing runs: reason
 ;;;; +SPU-STOP-LEFT+, count 0. Else the state is written back, its pc behind the block: reason +SPU-STOP-CALLER+, and
-;;;; the count is the block's instructions. It uses 768 bytes from +SPU-STATE+ + C00h on for values that have no register, and
-;;;; may change every register but r1, those that the SPU's ABI has a called function keep among them.
+;;;; the count is the block's instructions. It may change every register but r1, those that the SPU's ABI has a called
+;;;; function keep among them.
 ;;;;
 ;;;; The emitters are gen.lisp's, from the pair's plans on the host :spu (src/isel/cellvec.lisp), and spurungen.lisp's
 ;;;; from the forms of the accesses.
@@ -38,11 +39,6 @@
   (defun spu-unit-has (key) (unit-get (spu-unit-name) key))
   (setq *spu-guest* (spu-unit-has :isa))
 
-  ;; BY HAND (#4373): these four places. Wanted: laid out from the sizes of what lies there.
-  (defconstant +spu-unit-spill+ #xC00)       ; the state's page: its slots, the values that have no register, the devices' words,
-  (defconstant +spu-unit-registers+ #xF00)   ; and the caller's line
-  (defconstant +spu-unit-tables+ #x2C000)    ; in the local store: the shuffle tables, behind the programs, up to
-  (defconstant +spu-unit-jobs+ #x3F000)      ; the program that takes the jobs
   (defconstant +spu-unit-code-bytes+ (second (spu-unit-has :code)))
   (defconstant +spu-unit-code-words+ (floor +spu-unit-code-bytes+ 4))
   (defconstant +spu-unit-code-mask+ (- +spu-unit-code-bytes+ 4))
@@ -51,16 +47,12 @@
   (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
   (defun spu-unit-misfit ()
     "why the unit declared cannot be written here, nil when it can: what the code below takes for granted of it"
-    (let ((c (find-control (spu-unit-has :isa))) (code (second (spu-unit-has :code))) (memory (spu-unit-has :memory)) (window (+ +spu-window-mask+ 1))
-          (last (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name))) :initial-value -1)))
+    (let ((c (find-control (spu-unit-has :isa))) (memory (spu-unit-has :memory)) (window (+ +spu-window-mask+ 1)))
       (cond ((rest *units*) (format nil "an SPU runs one unit of a kit's, and declared are ~{~A~^, ~}" (mapcar #'first *units*)))
             ((not (and (eql (getf c :delay) 1) (eql (getf c :insn-bytes) 4))) "its branches have not one delay slot, or its instructions not 4 bytes")
             ((and (getf c :load-delay) (spu-unit-model-p (getf (getf c :load-delay) :when))) "its loads have a delay slot")
             ((or (rest memory) (/= (second (first memory)) window))
-             (format nil "its :memory is ~{~D~^ and ~} bytes, and its accesses are written for one of ~D (+SPU-WINDOW-MASK+)" (mapcar #'second memory) window))
-            ;; the table of the code's addresses, and at least 64 KiB for what is written of it
-            ((> (+ +spu-program+ code 65536) +spu-unit-tables+) (format nil "its :code of ~D bytes leaves less than 64 KiB of the local store for what is written of it" code))
-            ((> (+ +spu-unit-registers+ (* 4 (+ last 1))) (- +spu-line+ +spu-state+)) (format nil "its register ~D has no room before the caller's line" last)))))
+             (format nil "its :memory is ~{~D~^ and ~} bytes, and its accesses are written for one of ~D (+SPU-WINDOW-MASK+)" (mapcar #'second memory) window)))))
   (let ((why (spu-unit-misfit))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why)))
 
   (defun spu-unit-place (name)
@@ -68,6 +60,71 @@
      is the slot's last bytes, the state's machine being big-endian, as many as an access to it takes (REC-SLOT-BYTES)"
     (multiple-value-bind (at wide) (spu-slot (core::rf-slot (spu-guest-file (list name))))
       (values (- (+ at wide) (find (ceiling (spu-guest-bits (list name)) 8) '(1 2 4 8 16) :test #'<=) +spu-state+) wide))))
+
+;;; ---- the state of a job ------------------------------------------------------------------------------------------
+;;; Each register file that an instruction names, and what DEFCONTROL has between two instructions. A file
+;;; that an instruction names which goes to a device or ends the unit's run goes with every job; the others stay on the state's
+;;; page until an instruction of the caller's names one of them (SPU-UNIT-KEPT-P), or the run ends.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun spu-unit-names (insn)
+    "the register files that INSN names, and whether it goes with every job"
+    (let ((names nil) (files (core::find-regs *spu-guest*)) (writes (isel::guest-writes insn (isel::guest-assumptions insn))))
+      (if (eq writes :unknown)
+          (values files t)
+          (labels ((note (f) (when f (pushnew f names)))
+                   (walk (x)
+                     (cond ((consp x)
+                            (case (car x)
+                              (:reg (note (find :gpr files :key #'core::rf-role)))
+                              (:rf (note (core::regs-file *spu-guest* (second x)))))
+                            (walk (car x)) (walk (cdr x)))
+                           ((and x (symbolp x)) (note (find x files :key #'core::rf-slot))))))
+            (walk writes)
+            (values names (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :effect) (or (eq (cadar w) 'raise) (member (cadar w) (first (spu-unit-has :registers))))))
+                                   writes))))))
+
+  (defun spu-unit-slots ()
+    "((accessor offset bytes elements kind) ...) in the state's order, ELEMENTS nil for a single one; KIND :job goes with every job, :kept
+     stays on the page until it is named, :flag is the caller's alone, which no program reads or writes, and :next goes with a job but
+     is nobody's between two instructions"
+    (let ((all nil) (job nil) (c (find-control *spu-guest*)) (out nil))
+      (dolist (i (isa-insn-list *spu-guest*))
+        (multiple-value-bind (names own) (spu-unit-names i) (setq all (union names all)) (when own (setq job (union names job)))))
+      (flet ((slot (accessor n kind)
+               (multiple-value-bind (at bytes) (spu-slot accessor) (push (list accessor (- at +spu-state+) bytes n kind) out)))
+             (accessor (place) (car place)))
+        (dolist (f all) (slot (core::rf-slot f) (core::rf-count f) (if (member f job) :job :kept)))
+        (loop for (key kind) in '((:pc :job) (:npc :job) (:nnpc :next) (:taken :flag))
+              do (when (getf c key) (slot (accessor (getf c key)) nil kind)))
+        (destructuring-bind (&key flag taken-only taken kind target ((:when kinds)) &allow-other-keys) (getf c :delay-state)
+          (when flag (slot (accessor flag) nil :flag))
+          (when (and taken taken-only (spu-unit-model-p taken-only)) (slot (accessor taken) nil :flag))
+          (when (and kind kinds (spu-unit-model-p kinds)) (slot (accessor kind) nil :flag) (slot (accessor target) nil :flag))))
+      (sort out #'< :key #'second)))
+  (defparameter *spu-unit-slots* (spu-unit-slots))
+
+  ;; the state's page: the slots, the values that have no register (as many as a plan may ask for), the devices' words. The caller's
+  ;; line, whose place every program has the same (+SPU-LINE+), ends it
+  (defconstant +spu-unit-spill+ (* 16 (ceiling (loop for (nil at bytes n) in *spu-unit-slots* maximize (+ at (* bytes (or n 1)))) 16)))
+  (defconstant +spu-unit-registers+ (+ +spu-unit-spill+ (* 16 (rec-gen-spill-slots))))
+  (defun spu-unit-registers-end ()
+    (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name))) :initial-value -1)))))
+
+  (defun spu-unit-reached ()
+    "((from . to) ...): what of the state's page the instructions read or write, the registers' words, and the caller's line"
+    (append (loop for (nil at bytes n kind) in *spu-unit-slots* unless (eq kind :flag) collect (cons at (+ at (* bytes (or n 1)))))
+            (list (cons +spu-unit-registers+ (spu-unit-registers-end))
+                  (cons (- +spu-line+ +spu-state+) (+ (- +spu-line+ +spu-state+) 16))))))
+
+(defmacro spu-unit-kept-p (word)
+  "may the instruction WORD name a register file that stays on the state's page? By the bits that every instruction of the unit is told by"
+  (let* ((insns (isa-insn-list *spu-guest*)) (mask (reduce #'logand (mapcar #'insn-mask insns))) (kept (loop for (accessor nil nil nil kind) in *spu-unit-slots* when (eq kind :kept) collect accessor)))
+    `(case (logand ,word ,mask)
+       (,(sort (remove-duplicates (loop for i in insns when (some (lambda (f) (member (core::rf-slot f) kept)) (spu-unit-names i)) collect (logand (insn-match i) mask))) #'<) t)
+       (t nil))))
+
+;;; ---- the instructions ---------------------------------------------------------------------------------------
 
 ;; the guest's glue, as far as a straight block asks for it
 (defmacro rec-state-off (slot) (values (spu-unit-place slot)))
@@ -138,6 +195,39 @@
 (define-spu-unit-branches)
 (defmacro define-spu-unit-steps () `(define-rec-spu-steps spu-unit ,*spu-guest*))
 (define-spu-unit-steps)
+
+;;; ---- who runs them ----------------------------------------------------------------------------------------------
+;;; The local store: a job's memory at 0, the state's page and the programs from +SPU-PROGRAM+ on (genspu.lisp) up to the shuffle
+;;; tables; behind those the program that takes the jobs, and at the end what is its own. Here, as the tables are known now
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +spu-unit-entry+ (+ +spu-program+ +spu-unit-code-bytes+))
+  (defun spu-unit-jobs-given (at own &aux (memory (first (spu-unit-has :memory))) (state `(,+spu-state+ state (:ranges ,@(spu-unit-reached)))))
+    "the jobs (DEFINE-SPU-JOBS) for a program at AT with its own 512 bytes at OWN. COPY brings code or tables to the local store:
+     from, how many bytes, to. RUN brings the memory and the state, enters the program, says that it begins to write, and takes back
+     the state and, where the unit writes it, the memory"
+    `(:at ,at :own ,own :given (data state line) :wait :line :queue line :mark (line 128)
+      :kinds ((copy (:get (:word 3) (:word 1) (:word 2)))
+              (run ,@(when (member :read (cddr memory)) `((:get 0 data ,(second memory)))) (:get ,@state) (:enter ,+spu-unit-entry+)
+                   (:begin (line 256)) ,@(when (member :write (cddr memory)) `((:put 0 data ,(second memory)))) (:put ,@state))
+              (end (:leave #x102)))))
+  (defun spu-unit-below (at bytes) "the last line of 128 bytes from which there are BYTES up to AT" (* 128 (floor (- at bytes) 128)))
+  (defconstant +spu-unit-jobs-own+ (spu-unit-below (getf (core::costm-props (core::find-cost-model 'isa.spu:cell-spu)) :local-store-bytes) 512))
+  ;; the program is as long wherever it lies
+  (defconstant +spu-unit-jobs+ (spu-unit-below +spu-unit-jobs-own+ (* 4 (length (spu-jobs-words (spu-unit-jobs-given +spu-program+ +spu-unit-jobs-own+))))))
+  (defconstant +spu-unit-tables+ (spu-unit-below +spu-unit-jobs+ +rec-spu-table-bytes+))
+  (defun spu-unit-crowded ()
+    "what of the unit declared has no room in these places, nil when all has"
+    (let ((code (second (spu-unit-has :code))) (end (spu-unit-registers-end)))
+      ;; the table of the code's addresses, and at least 64 KiB for what is written of it
+      (cond ((> (+ +spu-program+ code 65536) +spu-unit-tables+) (format nil "its :code of ~D bytes leaves less than 64 KiB of the local store for what is written of it" code))
+            ((> end (- +spu-line+ +spu-state+)) (format nil "its state and registers end at ~X of their page, behind the caller's line at ~X" end (- +spu-line+ +spu-state+))))))
+  (let ((why (spu-unit-crowded))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why))))
+
+(defmacro define-spu-unit-jobs () `(define-spu-jobs spu-unit-jobs ,@(spu-unit-jobs-given +spu-unit-jobs+ +spu-unit-jobs-own+)))
+(define-spu-unit-jobs)
+
+;;; ---- the instructions that reach devices, and blocks ---------------------------------------------------------------
 
 ;; the caller fills the words of *SPU-UNIT-REGISTERS* before a run, and takes those that are written back after it, of which a write
 ;; keeps the bits of MASK. Every other access does something, or changes by itself as a clock, and is the caller's
@@ -321,8 +411,7 @@
   (defconstant +spu-unit-made-of+ 64)
   (defconstant +spu-unit-reached+ (+ +spu-unit-made-of+ (* 4 (ceiling +spu-unit-code-words+ 32))))
   (defconstant +spu-unit-words+ (+ +spu-unit-reached+ 64))
-  (defconstant +spu-unit-head+ (* 16 (ceiling (+ +spu-unit-words+ +spu-unit-code-bytes+) 16)))
-  (defconstant +spu-unit-entry+ (+ +spu-program+ +spu-unit-code-bytes+)))
+  (defconstant +spu-unit-head+ (* 16 (ceiling (+ +spu-unit-words+ +spu-unit-code-bytes+) 16))))
 
 ;; registers of the SPU's that the program holds from its way in on; no map gives them a role
 (defconstant +spu-unit-left+ 100)
@@ -656,74 +745,3 @@
     (if (= first (spu-unit-head +spu-unit-used+))
         (values 0 0)
         (progn (spu-unit-head-add +spu-unit-pieces+ 1) (values first (spu-unit-head +spu-unit-used+))))))
-
-;;; ---- the state of a job ------------------------------------------------------------------------------------------
-;;; Each register file that an instruction names, and what DEFCONTROL has between two instructions. A file
-;;; that an instruction names which goes to a device or ends the unit's run goes with every job; the others stay on the state's
-;;; page until an instruction of the caller's names one of them (SPU-UNIT-KEPT-P), or the run ends.
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun spu-unit-names (insn)
-    "the register files that INSN names, and whether it goes with every job"
-    (let ((names nil) (files (core::find-regs *spu-guest*)) (writes (isel::guest-writes insn (isel::guest-assumptions insn))))
-      (if (eq writes :unknown)
-          (values files t)
-          (labels ((note (f) (when f (pushnew f names)))
-                   (walk (x)
-                     (cond ((consp x)
-                            (case (car x)
-                              (:reg (note (find :gpr files :key #'core::rf-role)))
-                              (:rf (note (core::regs-file *spu-guest* (second x)))))
-                            (walk (car x)) (walk (cdr x)))
-                           ((and x (symbolp x)) (note (find x files :key #'core::rf-slot))))))
-            (walk writes)
-            (values names (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :effect) (or (eq (cadar w) 'raise) (member (cadar w) (first (spu-unit-has :registers))))))
-                                   writes))))))
-
-  (defun spu-unit-slots ()
-    "((accessor offset bytes elements kind) ...) in the state's order, ELEMENTS nil for a single one; KIND :job goes with every job, :kept
-     stays on the page until it is named, :flag is the caller's alone, which no program reads or writes, and :next goes with a job but
-     is nobody's between two instructions"
-    (let ((all nil) (job nil) (c (find-control *spu-guest*)) (out nil))
-      (dolist (i (isa-insn-list *spu-guest*))
-        (multiple-value-bind (names own) (spu-unit-names i) (setq all (union names all)) (when own (setq job (union names job)))))
-      (flet ((slot (accessor n kind)
-               (multiple-value-bind (at bytes) (spu-slot accessor) (push (list accessor (- at +spu-state+) bytes n kind) out)))
-             (accessor (place) (car place)))
-        (dolist (f all) (slot (core::rf-slot f) (core::rf-count f) (if (member f job) :job :kept)))
-        (loop for (key kind) in '((:pc :job) (:npc :job) (:nnpc :next) (:taken :flag))
-              do (when (getf c key) (slot (accessor (getf c key)) nil kind)))
-        (destructuring-bind (&key flag taken-only taken kind target ((:when kinds)) &allow-other-keys) (getf c :delay-state)
-          (when flag (slot (accessor flag) nil :flag))
-          (when (and taken taken-only (spu-unit-model-p taken-only)) (slot (accessor taken) nil :flag))
-          (when (and kind kinds (spu-unit-model-p kinds)) (slot (accessor kind) nil :flag) (slot (accessor target) nil :flag))))
-      (sort out #'< :key #'second)))
-  (defparameter *spu-unit-slots* (spu-unit-slots))
-  (let ((end (loop for (nil at bytes n) in *spu-unit-slots* maximize (+ at (* bytes (or n 1))))))
-    (when (> end +spu-unit-spill+) (error "the unit ~A cannot be written for an SPU: its state has ~D bytes, more than ~D" (spu-unit-name) end +spu-unit-spill+)))
-
-  (defun spu-unit-reached ()
-    "((from . to) ...): what of the state's page the instructions read or write, the registers' words, and the caller's line"
-    (append (loop for (nil at bytes n kind) in *spu-unit-slots* unless (eq kind :flag) collect (cons at (+ at (* bytes (or n 1)))))
-            (list (cons +spu-unit-registers+ (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) *spu-unit-registers*) :initial-value -1)))))
-                  (cons (- +spu-line+ +spu-state+) (+ (- +spu-line+ +spu-state+) 16))))))
-
-(defmacro spu-unit-kept-p (word)
-  "may the instruction WORD name a register file that stays on the state's page? By the bits that every instruction of the unit is told by"
-  (let* ((insns (isa-insn-list *spu-guest*)) (mask (reduce #'logand (mapcar #'insn-mask insns))) (kept (loop for (accessor nil nil nil kind) in *spu-unit-slots* when (eq kind :kept) collect accessor)))
-    `(case (logand ,word ,mask)
-       (,(sort (remove-duplicates (loop for i in insns when (some (lambda (f) (member (core::rf-slot f) kept)) (spu-unit-names i)) collect (logand (insn-match i) mask))) #'<) t)
-       (t nil))))
-
-;;; ---- who runs them ----------------------------------------------------------------------------------------------
-
-;; COPY brings code or tables to the local store: from, how many bytes, to. RUN brings the memory and the state,
-;; enters the program, says that it begins to write, and takes back the state and, where the unit writes it, the memory
-(defmacro define-spu-unit-jobs (enter &aux (memory (first (spu-unit-has :memory))))
-  `(define-spu-jobs spu-unit-jobs
-     :at ,+spu-unit-jobs+ :own ,(+ +spu-unit-jobs+ #x800) :given (data state line) :wait :line :queue line :mark (line 128)
-     :kinds ((copy (:get (:word 3) (:word 1) (:word 2)))
-             (run ,@(when (member :read (cddr memory)) `((:get 0 data ,(second memory)))) (:get ,+spu-state+ state (:ranges ,@(spu-unit-reached))) (:enter ,(eval enter))
-                  (:begin (line 256)) ,@(when (member :write (cddr memory)) `((:put 0 data ,(second memory)))) (:put ,+spu-state+ state (:ranges ,@(spu-unit-reached))))
-             (end (:leave #x102)))))
-(define-spu-unit-jobs +spu-unit-entry+)

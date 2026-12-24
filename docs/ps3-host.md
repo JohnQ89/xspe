@@ -180,8 +180,10 @@ full every block is dropped and made again, at about 80 microseconds each: a sce
 end how often the region was full.
 
 The N64 recompiles by default; the GBA interprets, as that was the faster way in its heavy frames (its `machine.cmake` says
-so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that names a unit for them
-(`XSPE_MACHINE_REC_SPU`, today the N64's RSP), also writes that unit's code for the SPUs: the switch `rec-spu`, on for it.
+so), and recompiles with `-DXSPE_MACHINE_INTERP=OFF`. A kit that recompiles, of a machine that declares a unit
+(`defunit`, `src/core/unit.lisp`; today the N64's RSP), also writes that unit's code for the SPUs: the switch `rec-spu`, on for
+it. The build finds the declaration in the machine's Lisp files (`cmake/unit.cmake`) and gives the guest memory that its `:pages`
+name to the machine's parts.
 `cbcaot_ppc64` ahead-of-time compilation needs none of this.
 
 In such a kit the N64's RSP, which the machine declares as a unit (`defunit`, `src/sys/n64/sp.lisp`), runs on an SPU

@@ -227,6 +227,7 @@
                       defs))))))
       (format t "~D emitters of ~D forms: ~D steps, ~D constants, ~D tables~%" (length made) (/ (length forms) 6) (/ (length steps) 2) (/ (length constants) 2) (length tables))
       `(progn
+         (defconstant +rec-spu-table-bytes+ ,(* 256 (length tables)))
          ,@(loop for (name type list) in `((*rec-spu-forms* u32 ,forms) (*rec-spu-steps* u64 ,steps) (*rec-spu-constants* u64 ,constants) (*rec-spu-numbers* u32 ,numbers)
                                            (*rec-spu-tables* u8 ,(loop for (bytes) in (mapcar #'list tables) append bytes)))
                  for l = (or list '(0))
