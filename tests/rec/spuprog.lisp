@@ -1,7 +1,7 @@
 ;;;; spuprog.lisp - programs of the N64's RSP with branches, written for the SPU piece by piece, as one entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The writer is RSP-SPU-PIECE (src/rec/rspspu.lisp). A program is a loop of three turns with two calls, one of which
+;;;; The writer is SPU-UNIT-PIECE (src/rec/spuunit.lisp). A program is a loop of three turns with two calls, one of which
 ;;;; calls again, conditional branches forward, a jump and a call through registers, random instructions between them and
 ;;;; in every slot. The entry writes each from IMEM's word 0 on and prints the digest of its code and table; lowered to C
 ;;;; it prints the same (rec_spuprogc). spuprogrun.lisp runs them.
@@ -59,15 +59,15 @@
   (let ((n (floor (length *spu-prog-words*) 80)))
     (dotimes (k n)
       (spu-prog-load k)
-      (rsp-spu-program +spu-prog-at+ +spu-prog-room+)
-      (multiple-value-bind (from to) (rsp-spu-piece +spu-prog-at+ 0)
+      (spu-unit-program +spu-prog-at+ +spu-prog-room+)
+      (multiple-value-bind (from to) (spu-unit-piece +spu-prog-at+ 0)
         (declare (type u32 from to))
         (let ((h #xCBF29CE484222325) (bytes (- to +spu-program+)))
           (declare (type u64 h) (type u32 bytes))
-          (dotimes (i (ash bytes -2)) (setq h (wrap 64 (* (logxor h (mem-read 32 (+ +spu-prog-at+ +rsp-spu-head+ (* 4 i)))) #x100000001B3))))
-          (spu-prog-say "program " k) (spu-prog-say ": " (- to from)) (spu-prog-say " bytes of code, blocks " (mem-read 32 (+ +spu-prog-at+ +rsp-spu-blocks+)))
-          (spu-prog-say ", instructions " (mem-read 32 (+ +spu-prog-at+ +rsp-spu-insns+))) (spu-prog-say ", quadwords of the state loaded " (mem-read 32 (+ +spu-prog-at+ +rsp-spu-loads+)))
-          (spu-prog-say " and stored " (mem-read 32 (+ +spu-prog-at+ +rsp-spu-stores+)))
+          (dotimes (i (ash bytes -2)) (setq h (wrap 64 (* (logxor h (mem-read 32 (+ +spu-prog-at+ +spu-unit-head+ (* 4 i)))) #x100000001B3))))
+          (spu-prog-say "program " k) (spu-prog-say ": " (- to from)) (spu-prog-say " bytes of code, blocks " (mem-read 32 (+ +spu-prog-at+ +spu-unit-blocks+)))
+          (spu-prog-say ", instructions " (mem-read 32 (+ +spu-prog-at+ +spu-unit-insns+))) (spu-prog-say ", quadwords of the state loaded " (mem-read 32 (+ +spu-prog-at+ +spu-unit-loads+)))
+          (spu-prog-say " and stored " (mem-read 32 (+ +spu-prog-at+ +spu-unit-stores+)))
           (host-write-string ", digest ") (host-write-hex h 16) (host-newline))))
     0))
 

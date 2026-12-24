@@ -2,4 +2,4 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :rec)
-(setq *rsp-spu-prove* nil)
+(setq *spu-unit-prove* nil)

@@ -118,8 +118,8 @@ endif()
 
 # a second host in the same kit, whose code goes to a memory of its own: XSPE_REC_SECOND its package, in place of REC,
 # XSPE_REC_SECOND_LISP the recompiler's files for it, XSPE_REC_SECOND_ISA and _ISEL what they need beside the kit's own
-# (cmake/kit.cmake). The one host of this kind is the Cell's SPU (spurun.lisp): the switch rec-spu, for the guest whose glue
-# there the machine names, XSPE_MACHINE_REC_SPU (machine.cmake)
+# (cmake/kit.cmake). The one host of this kind is the Cell's SPU (spurun.lisp): the switch rec-spu, for the unit of the machine's
+# (DEFUNIT) that it names, XSPE_MACHINE_REC_SPU (machine.cmake), whose register map there is <unit>spum.lisp
 set(XSPE_REC_SECOND)
 set(XSPE_REC_SECOND_ISA)
 set(XSPE_REC_SECOND_ISEL)
@@ -128,7 +128,7 @@ if(XSPE_REC_SPU)
     set(XSPE_REC_SECOND rec-spu)
     set(XSPE_REC_SECOND_ISA ${XSPE_SPU})
     set(XSPE_REC_SECOND_ISEL ${XSPE_ISEL_CELLVEC})
-    foreach(f package emitspu spujobs spuguest genspu regmap ${XSPE_MACHINE_REC_SPU}m hosts emit spurun vec space gen spurungen ${XSPE_MACHINE_REC_SPU})
+    foreach(f package emitspu spujobs spuguest genspu regmap ${XSPE_MACHINE_REC_SPU}spum hosts emit spurun vec space gen spurungen spuunit)
         list(APPEND XSPE_REC_SECOND_LISP ${CMAKE_CURRENT_LIST_DIR}/${f}.lisp)
     endforeach()
 endif()

@@ -6,18 +6,18 @@
 ;; the RSP's COP0 as the machine has it where a write only keeps bits (the ISA's own keeps all: rsp.lisp, for its tests)
 (defun isa.mips:rsp-cop0-write (n v)
   (declare (type (unsigned-byte 4) n) (type (unsigned-byte 32) v))
-  (setf (aref isa.mips::*rsp-cop0* n) (logand v (or (second (assoc n (rest (assoc 'isa.mips:rsp-cop0-write *rsp-spu-cop0*)))) #xFFFFFFFF)))
+  (setf (aref isa.mips::*rsp-cop0* n) (logand v (or (second (assoc n (rest (assoc 'isa.mips:rsp-cop0-write *spu-unit-cop0*)))) #xFFFFFFFF)))
   nil)
 
 (defun spu-kit-cop0-in (state)
   "the RSP's COP0 registers as the words that a caller fills in the page STATE"
   (dotimes (n 16 state)
-    (dotimes (k 4) (setf (aref state (+ +rsp-spu-cop0+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (isa.mips:rsp-cop0-read n))))))
+    (dotimes (k 4) (setf (aref state (+ +spu-unit-cop0+ (* 4 n) k)) (ldb (byte 8 (* 8 (- 3 k))) (isa.mips:rsp-cop0-read n))))))
 
 (defun spu-kit-cop0-wrong (state)
   "the numbers of the registers whose words in the page STATE are not what the RSP's own step left"
   (loop for n below 16
-        unless (= (loop with v = 0 for k below 4 do (setq v (logior (ash v 8) (aref state (+ +rsp-spu-cop0+ (* 4 n) k)))) finally (return v))
+        unless (= (loop with v = 0 for k below 4 do (setq v (logior (ash v 8) (aref state (+ +spu-unit-cop0+ (* 4 n) k)))) finally (return v))
                   (isa.mips:rsp-cop0-read n))
           collect n))
 

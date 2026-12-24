@@ -1,4 +1,4 @@
-;;;; rspspum.lisp - the register map of the N64's RSP on the Cell's SPU (rspspu.lisp).
+;;;; rspspum.lisp - the register map of the N64's RSP on the Cell's SPU (spuunit.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded before emit.lisp, in the package that this second host of a kit has (ctil's --package-alias rec=rec-spu where
@@ -25,5 +25,5 @@
                       r58 r59 r60 r61 r62 r63)
                      (:vec-scratch r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25) (:vec-alias r26 r27 r28 r29 r30 r31) (:host :spu)))
 
-(defvar *rsp-spu-names* nil "the instructions to search a plan for, nil for all: a test's")
-(defvar *rsp-spu-prove* t "T: only plans that are proved. A test that runs every block may do without")
+(defvar *spu-unit-names* nil "the instructions to search a plan for, nil for all: a test's")
+(defvar *spu-unit-prove* t "T: only plans that are proved. A test that runs every block may do without")

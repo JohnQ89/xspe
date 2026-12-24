@@ -12,4 +12,4 @@
       (let ((w (insn-match insn)))
         (loop for (nil pos width) in (insn-fields insn)
               do (setq w (logior w (ash (ldb (byte width 0) (if (= 0 (mod (spu-kit-random) 3)) (mod (spu-kit-random) 4) (logior (ash (spu-kit-random) 16) (spu-kit-random)))) pos))))
-        (when (and (eq (word-insn isa w) insn) (progn (rsp-spu-start) (rsp-spu-native w nil))) (return w))))))
+        (when (and (eq (word-insn isa w) insn) (progn (spu-unit-start) (spu-unit-native w nil))) (return w))))))

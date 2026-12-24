@@ -1,4 +1,4 @@
-;;;; spuplans.lisp - the RSP's plans on the SPU, each proved, as a kit with the writer takes them (src/rec/rspspu.lisp).
+;;;; spuplans.lisp - the RSP's plans on the SPU, each proved, as a kit with the writer takes them (src/rec/spuunit.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isel)

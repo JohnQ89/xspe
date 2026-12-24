@@ -78,7 +78,7 @@ if(XSPE_MACHINE STREQUAL "n64")
     include(${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake)
     xspe_lv2_lisp_host(n64_lv2_host ${PROJECT_SOURCE_DIR})
     xspe_lv2_spu_link(n64_lv2_host ${PROJECT_SOURCE_DIR})
-    xspe_eval_test(n64_rspspu ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/rspspu.lisp --package-alias-clear
+    xspe_eval_test(n64_rspspu ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/spuunit.lisp --package-alias-clear
         ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/sys/n64/rspspu.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspspu.lisp)
     if(XSPE_THREADS_HOST)
         # the RSP on its own thread ends where the RSP in step ends (src/sys/n64/rspthr.lisp): evaluated, the

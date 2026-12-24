@@ -64,7 +64,7 @@
 
 ;;; ---- the state --------------------------------------------------------------------------------------------
 
-;; what a block does to the state in the store, for who decides which registers stay (rspspu.lisp's programs): how many
+;; what a block does to the state in the store, for who decides which registers stay (spuunit.lisp's programs): how many
 ;; quadwords it loads and stores, and a bit for each 8 bytes of the state that it reaches
 (declaim (type u32 *rec-spu-loads* *rec-spu-stores*) (type (simple-array u64 (8)) *rec-spu-reached*))
 (define-tls *rec-spu-loads* *rec-spu-stores* *rec-spu-reached*)

@@ -1,7 +1,7 @@
 ;;;; spukit.lisp - blocks of the N64's RSP written for the SPU by the kit's own recompiler, as one entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The writer is src/rec/rspspu.lisp. The blocks are straight ones of random instructions that it takes, chosen when
+;;;; The writer is src/rec/spuunit.lisp. The blocks are straight ones of random instructions that it takes, chosen when
 ;;;; the file is read. The entry writes each block and prints its bytes' number and digest: lowered to C the same code
 ;;;; must come out as in the evaluator (lower_rec_spukit), where spukitrun.lisp runs it against the RSP's own step.
 
@@ -40,7 +40,7 @@
   (declare (type u32 at n behind))
   (dotimes (i 1024)
     (mem-write 32 (+ isa.mips:+rsp-imem+ (* 4 i)) (cond ((< i n) (aref *spu-kit-words* (+ at i))) ((= i n) 13) (t (wrap 32 (* behind (+ i 1)))))))
-  (multiple-value-bind (bytes entry words) (rsp-spu-write 0 +spu-kit-to+ 65536)
+  (multiple-value-bind (bytes entry words) (spu-unit-write 0 +spu-kit-to+ 65536)
     (declare (type u32 bytes entry words))
     (when (or (/= entry +spu-program+) (/= words n)) (host-write-string "no block, or it starts elsewhere, or is of other words") (host-newline))
     bytes))

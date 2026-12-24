@@ -39,8 +39,8 @@
   (defun guest-name () (symbol-name (symbol-value (intern "*SPU-GUEST*" :rec-spu))))
   (defun guest-text (text) "TEXT with the guest's name for each ~A or ~(~A~) in it" (apply #'format nil text (make-list 4 :initial-element (guest-name)))))
 
-(defmacro glue (name &rest args) "the function or macro NAME of the guest's glue" `(,(intern (format nil "~A-SPU-~A" (guest-name) name) :rec-spu) ,@args))
-(defmacro glue-n (name) "its constant NAME" (intern (format nil "+~A-SPU-~A+" (guest-name) name) :rec-spu))
+(defmacro glue (name &rest args) "the function or macro NAME of the unit's writer (spuunit.lisp)" `(,(intern (format nil "SPU-UNIT-~A" name) :rec-spu) ,@args))
+(defmacro glue-n (name) "its constant NAME" (intern (format nil "+SPU-UNIT-~A+" name) :rec-spu))
 (defmacro spu-n (name) "the constant NAME of every guest's on an SPU (genspu.lisp)" (intern (format nil "+~A+" name) :rec-spu))
 (defmacro head (program name) "what PROGRAM's head has at NAME" `(mem-read 32 (+ ,program (glue-n ,name))))
 (defmacro what () "the thread, for LV2's errors" (guest-text "the ~A's SPU"))
