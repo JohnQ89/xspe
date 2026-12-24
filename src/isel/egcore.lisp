@@ -716,6 +716,8 @@
   (let ((has 0))
     (declare (type u32 has))
     (cond ((= (egs pat-kind p) +pat-var+) (when (= (egs pat-x p) slot) (setq has 1)))
+          ;; a form whose head is no symbol keeps no operands: any variable may be one of its own
+          ((= (egs pat-kind p) +pat-never+) (setq has 1))
           ((= (egs pat-kind p) +pat-op+)
            (dotimes (i (egs pat-len p))
              (when (= has 0) (setq has (egk-mentions (egs kids (+ (egs pat-kid p) i)) slot))))))

@@ -99,8 +99,27 @@
                             whole))
           (error "e-graph: tile order, sharing or bindings changed across batches"))))))
 
+;; A unify hook's answer is taken again for a binding that agrees on its pattern's variables, and for no other. K is
+;; bound two ways before the hook is asked, and it binds I for one of them only; the second part heads no node.
+(defun eg-test-answers ()
+  (dolist (part '((gee k i) ((gee) k i)))
+    (dolist (order '(((:reg x) (:reg y)) ((:reg y) (:reg x))))
+      (let* ((g (eg-new)) (a (eg-add g (cons 'logand order))) (b (eg-add g (cons 'logand (reverse order)))))
+        (eg-union g a b)
+        (eg-rebuild g)
+        (let* ((*unify-hook* (lambda (pat term vars b)
+                               (declare (ignore vars))
+                               (if (and (equal pat part) (equal (cdr (assoc 'k b)) '(:reg y))) (acons 'i term b) :none)))
+               (c (eg-add g `(+ (:class ,a) 5)))
+               (m (mapcar (lambda (b) (mapcar (lambda (v) (let ((x (cdr (assoc v b)))) (if (integerp x) (eg-term g x) x))) '(k a i)))
+                          (tmatch g `(+ (logand k a) ,part) c '(k a i)))))
+          (unless (equal m '(((:reg y) (:reg x) (:term 5))))
+            (error "e-graph: a hook's answer on ~S was taken for another binding: ~S" part m)))))))
+
 (%natives t)
 (eg-test-batches)
+(eg-test-answers)
 (%natives nil)
 (eg-test-batches)
+(eg-test-answers)
 (%natives t)
