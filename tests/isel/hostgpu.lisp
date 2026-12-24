@@ -192,3 +192,60 @@
                  (format nil ":unsafe SM53 fmul-r missing :unsafe-rm->rne marker: ~S" mark))
       (format t "unsafe sm53 fmul-r on :spv-float-any: covered without rnd=0 guard, marker ~(~S~)~%"
               mark))))
+
+;; ---- (d) the word identities (GPU-WORD-IDENTITIES) and the limbs of a wide register -----------------
+;; Each alternative is held to its expression by SAT over every value of its operands; where one must not
+;; apply (a count of 0 or 32, a value past a word) there is none.
+(let ((*uwidth-leaf* (lambda (x) (case x ((a b) 32) ((p q) 64) (t nil)))) (n 0))
+  (labels ((alts (x kind) (gpu-word-identities x kind))
+           (same (x kind)
+             ;; all of X's alternatives equal it as a word, and it has one
+             (let ((as (alts x kind)))
+               (hg-assert as (format nil "~S has no alternative" x))
+               (dolist (y as)
+                 (let ((r (prove-same `(wrap 32 ,x) `(wrap 32 ,y) :fields '((a . 32) (b . 32) (p . 64) (q . 64)))))
+                   (hg-assert (eq (car r) :proved) (format nil "~S is not ~S: ~S" y x r))
+                   (incf n)))))
+           (none (x kind) (hg-assert (null (alts x kind)) (format nil "~S has ~S" x (alts x kind)))))
+    ;; a right shift by a constant as the host's count, which it takes modulo 32
+    (loop for k from 1 below 32 do (same `(ash a ,(- k)) :u32))
+    (dolist (k '(0 -32 -33 4)) (none `(ash a ,k) :u32) (none `(wrap 32 (ash a ,k)) :u32))
+    (none '(ash p -8) :u32)
+    ;; a sign extension as two shifts
+    (loop for w from 1 below 32 do (same `(sext ,w a) :u32) (same `(wrap 32 (sext ,w p)) :u32))
+    (none '(sext 32 a) :u32)
+    ;; a sum's operands as words
+    (dolist (op '(+ -)) (same `(wrap 32 (,op p q)) :u32) (same `(wrap 32 (,op (lognot p) b)) :u32))
+    (none '(wrap 32 (+ a b)) :u32)
+    (none '(+ p q) :u32)
+    ;; a signed ordering of narrow values as the unsigned one with the top bit flipped
+    (dolist (op '(< > <= >=))
+      (dolist (y `((sext 8 b) (sext 31 q) 0 -1 ,(- (ash 1 31)) ,(1- (ash 1 31))))
+        (same `(b2i (,op (sext 16 a) ,y)) :bool)
+        (same `(b2i (,op ,y (sext 31 p))) :bool))
+      (dolist (y `(b (sext 32 b) ,(ash 1 31) ,(- -1 (ash 1 31))))
+        (none `(b2i (,op (sext 16 a) ,y)) :bool)))
+    (none '(b2i (= (sext 16 a) (sext 16 b))) :bool)
+    (format t "word identities: ~D forms proved~%" n)))
+
+;; a comparison tile takes no value past a word, and an unsigned ordering none below 0
+(let ((*uwidth-leaf* (lambda (x) (case x ((a b) 32) ((p q) 64) (t nil)))))
+  (flet ((takes-p (body x) (not (eq (gpu-word-bind-target (list :body body) 'v :u32 x) :reject))))
+    (hg-assert (not (takes-p '(b2i (= v w)) 'p)) "an equality of words took a 64-bit value")
+    (hg-assert (takes-p '(b2i (= v w)) 'a) "an equality of words refused a word")
+    (hg-assert (not (takes-p '(b2i (> v w)) '(sext 16 a))) "an unsigned ordering took a value below 0")
+    (hg-assert (takes-p '(b2i (> (sext 32 v) (sext 32 w))) '(sext 16 a)) "a signed ordering refused a signed value")))
+
+;; a register's limb is a leaf at whole words alone
+(hg-assert (gpu-scalar-rf-limb-p '(wrap 32 (ash (:rf vr va) -96))) "limb 3 is no leaf")
+(hg-assert (not (gpu-scalar-rf-limb-p '(wrap 32 (ash (:rf vr va) -40)))) "bits 40 to 71 are a leaf")
+(hg-assert (not (gpu-scalar-rf-limb-p '(wrap 16 (:rf vr va)))) "16 bits are a leaf")
+
+;; the limbs of a register, written in their order: limb K may read K and up
+(flet ((guards (&rest parts) (multiple-value-list (guest-wide-rf-guards 'vd 'vr parts 32)))
+       (limb (r k) (if (= k 0) `(wrap 32 (:rf vr ,r)) `(wrap 32 (ash (:rf vr ,r) ,(* -32 k))))))
+  (hg-assert (equal (guards (limb 'va 0) (limb 'va 1)) '(nil t)) "limbs in their order need a guard")
+  (hg-assert (equal (guards (limb 'va 1) (limb 'va 1)) '(nil t)) "a higher limb read first needs a guard")
+  (hg-assert (equal (guards (limb 'va 1) (limb 'va 0)) '(((/= vd va)) t)) "a limb read after it is written has no guard")
+  (hg-assert (null (second (guards (limb 'vd 1) (limb 'vd 0)))) "the destination's own written limb is read"))
+(format t "wide registers: limbs, comparisons and their order checked~%")

@@ -41,4 +41,6 @@ dxil-float-any/fdiv-rtz: proved, :assume :unsafe-rm->rne, host float results no 
 dxil-float-any/ffma-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
 unsafe rounding relaxations: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
 unsafe sm53 fmul-r on :spv-float-any: covered without rnd=0 guard, marker :unsafe-rm->rne
+word identities: 145 forms proved
+wide registers: limbs, comparisons and their order checked
 [exit 0]
