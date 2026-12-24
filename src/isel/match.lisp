@@ -1218,7 +1218,9 @@
      ((sext 32 imm), (wrap 5 imm)) as any constant that fits it.
      It may look at which variables are bound, but at the values only of
      PATTERN's own: the e-graph's store asks once and takes the answer for
-     every binding that agrees on those (EGK-TOLD, egcore.lisp)")
+     every binding that agrees on those (EGK-TOLD, egcore.lisp). And it
+     leaves the store as it is: the match starts again after its answer and
+     counts on making the same bindings in the same places")
 
   (defvar *unify-expr* nil
     "the whole expression being matched by a tile (TILE-MATCH, %EG-COVER), or nil;

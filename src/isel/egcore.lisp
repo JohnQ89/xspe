@@ -160,6 +160,7 @@
   (hooks) (hook-slot +eg-hooks+) (hook-value +eg-hooks+)
   (hook-x +eg-hooks+) (hook-class +eg-hooks+) (hook-binding +eg-hooks+)
   (group-first) (group-len) (group-at) (group-class) (group-hook)
+  (group-binds) (group-lists)           ; where the bindings and lists of pattern GROUP-AT begin
   (hits) (hit-pattern +eg-stack+) (hit-list +eg-stack+)
   (found) (found-class +eg-classes+)    ; the classes a search goes over
   ;; a round's merges: class TODO-CLASS with the program TODO-FROM..TODO-TO run on its values
@@ -815,7 +816,9 @@
   (let ((status +eg-done+))
     (declare (type u32 status))
     (loop while (and (= status +eg-done+) (< (egs group-at) (egs group-len)) (= (egs failed) 0))
-          do (setf (egs ask-x) +eg-unbound+)
+          ;; again after a hook's answer, the pattern makes the same bindings up to that question, HOOK-BINDING's
+          ;; too: in the same places, so that what it takes of the arena is one pass
+          do (setf (egs ask-x) +eg-unbound+ (egs bind-next) (egs group-binds) (egs list-next) (egs group-lists))
              (let ((l (egk-match (+ (egs group-first) (egs group-at)) (egs group-class) 0)))
                (declare (type u32 l))
                (if (/= (egs ask-x) +eg-unbound+)
@@ -827,7 +830,8 @@
                            (progn (setf (egs hit-pattern (egs hits)) (egs group-at)
                                         (egs hit-list (egs hits)) l
                                         (egs hits) (+ (egs hits) 1)))))
-                     (setf (egs hooks) 0 (egs group-at) (+ (egs group-at) 1))))))
+                     (setf (egs hooks) 0 (egs group-at) (+ (egs group-at) 1)
+                           (egs group-binds) (egs bind-next) (egs group-lists) (egs list-next))))))
     (when (= status +eg-done+) (setf (egs job) +job-none+))
     status))
 
@@ -1146,7 +1150,7 @@
   (declare (type u32 first len c hook))
   (setf (egs job) +job-match+ (egs group-first) first (egs group-len) len (egs group-at) 0
         (egs group-class) c (egs group-hook) hook (egs hooks) 0 (egs hits) 0
-        (egs bind-next) 1 (egs list-next) 1)
+        (egs bind-next) 1 (egs list-next) 1 (egs group-binds) 1 (egs group-lists) 1)
   (egc-run))
 
 (egc-entry egc-hits "hits" () (egs hits))
