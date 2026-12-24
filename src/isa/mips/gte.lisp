@@ -55,15 +55,14 @@
 ;;;; one of the reference implementations the differential test compares
 ;;;; against (tests/isa/mips/gtediff.c: xps1emu's gte.c, derived from psxe).
 ;;;;
-;;;; These are functions, not macros: the commands are long (RTPT is three
-;;;; perspective transforms, NCDT three lightings), and isel does not cover a
-;;;; call (docs/isa.md "Effects"), which is acceptable for the GTE: a
-;;;; recompiler calls them, as it calls the interpreter's step.
+;;;; Every step of a command is a DEFSEMANTICS body (docs/isa.md), so that symexec and isel read the commands
+;;;; as they read the other instructions. The pair search refuses the 22 commands for now (their bodies are
+;;;; larger than its bound, or no covering is found): a recompiler calls the interpreter's step for them.
 
 (in-package :isa.mips)
 
-(defmacro gte-d (n) `(aref (mips-cop2d cpu) ,n))
-(defmacro gte-c (n) `(aref (mips-cop2c cpu) ,n))
+(defmacro gte-d (n) `(reg cop2d ,n))
+(defmacro gte-c (n) `(reg cop2c ,n))
 
 ;; coprocessor 2 usable: SR.CU2 [PSXSPX] "cop0r12"
 (defmacro r3k-cop2-usable () `(= (bit-at (reg cop0 12) 30) 1))
@@ -74,42 +73,41 @@
     `(let ((,v ,f)) (logior ,v (if (= (logand ,v #x7F87E000) 0) 0 #x80000000)))))
 
 ;; set FLAG bit B
-(defmacro gte-setflag (b) `(setf (gte-c 31) (logior (gte-c 31) (ash 1 ,b))))
+(defmacro gte-setflag (b) `(set-reg cop2c 31 (logior (gte-c 31) (ash 1 ,b))))
 
 ;;; ---- registers -----------------------------------------------------------------------
 
-(defun gte-orgb (cpu)
+(defsemantics r3000a gte-orgb ()
   "ORGB: IR1-3 divided by 80h, saturated to 0..1Fh, as 5:5:5 bits"
-  (declare (type mips cpu))
   (logior (saturate 0 #x1F (ash (sext 32 (gte-d 9)) -7))
           (ash (saturate 0 #x1F (ash (sext 32 (gte-d 10)) -7)) 5)
           (ash (saturate 0 #x1F (ash (sext 32 (gte-d 11)) -7)) 10)))
 
-(defun gte-read (cpu r)
+(defsemantics r3000a gte-read ((r (unsigned-byte 6)))
   "the value mfc2/cfc2/swc2 read from GTE register R (0-63)"
-  (declare (type mips cpu) (type (unsigned-byte 6) r))
   (cond ((= r 15) (gte-d 14))
         ((or (= r 28) (= r 29)) (gte-orgb cpu))
         ((< r 32) (gte-d r))
         (t (gte-c (- r 32)))))
 
-(defun gte-write (cpu r v)
+(defsemantics r3000a gte-write ((r (unsigned-byte 6)) (v (unsigned-byte 32)))
   "mtc2/ctc2/lwc2: write V to GTE register R (0-63)"
-  (declare (type mips cpu) (type (unsigned-byte 6) r) (type (unsigned-byte 32) v))
   (case r
-    ((1 3 5 8 9 10 11) (setf (gte-d r) (wrap 32 (sext 16 v))))
-    ((36 44 52 58 59 61 62) (setf (gte-c (- r 32)) (wrap 32 (sext 16 v))))
-    ((7 16 17 18 19) (setf (gte-d r) (wrap 16 v)))
-    (15 (setf (gte-d 12) (gte-d 13) (gte-d 13) (gte-d 14) (gte-d 14) v))
-    (28 (setf (gte-d 28) (wrap 15 v)
-              (gte-d 9) (* (bit-field v 0 5) #x80)
-              (gte-d 10) (* (bit-field v 5 5) #x80)
-              (gte-d 11) (* (bit-field v 10 5) #x80)))
+    ((1 3 5 8 9 10 11) (set-reg cop2d r (wrap 32 (sext 16 v))))
+    ((36 44 52 58 59 61 62) (set-reg cop2c (- r 32) (wrap 32 (sext 16 v))))
+    ((7 16 17 18 19) (set-reg cop2d r (wrap 16 v)))
+    (15 (set-reg cop2d 12 (gte-d 13))
+        (set-reg cop2d 13 (gte-d 14))
+        (set-reg cop2d 14 v))
+    (28 (set-reg cop2d 28 (wrap 15 v))
+        (set-reg cop2d 9 (* (bit-field v 0 5) #x80))
+        (set-reg cop2d 10 (* (bit-field v 5 5) #x80))
+        (set-reg cop2d 11 (* (bit-field v 10 5) #x80)))
     ((29 31) nil)
-    (30 (setf (gte-d 30) v
-              (gte-d 31) (if (= (bit-at v 31) 1) (clz 32 (lognot v)) (clz 32 v))))
-    (63 (setf (gte-c 31) (gte-flag-word (logand v #x7FFFF000))))
-    (t (if (< r 32) (setf (gte-d r) v) (setf (gte-c (- r 32)) v)))))
+    (30 (set-reg cop2d 30 v)
+        (set-reg cop2d 31 (if (= (bit-at v 31) 1) (clz 32 (lognot v)) (clz 32 v))))
+    (63 (set-reg cop2c 31 (gte-flag-word (logand v #x7FFFF000))))
+    (t (if (< r 32) (set-reg cop2d r v) (set-reg cop2c (- r 32) v)))))
 
 ;;; ---- the moves ([PSXSPX] "CPU Coprocessor Opcodes", "GTE Operation") ------------------
 
@@ -153,119 +151,109 @@
 
 ;;; ---- the arithmetic ("GTE Saturation") ----------------------------------------------------
 
-(defun gte-mac-check (cpu i v)
+(defsemantics r3000a gte-mac-check ((i (unsigned-byte 2)) (v (signed-byte 64)))
   "flag a MACi (I 1-3) sum V beyond 44 bits (FLAG 30-28 positive, 27-25
    negative); -> V sign-extended from 44 bits, as the accumulator keeps it"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 64) v))
   (cond ((> v #x7FFFFFFFFFF) (gte-setflag (- 31 i)))
         ((< v #x-80000000000) (gte-setflag (- 28 i))))
   (sext 44 v))
 
-(defun gte-set-mac (cpu i v sf)
+(defsemantics r3000a gte-set-mac ((i (unsigned-byte 2)) (v (signed-byte 64)) (sf (unsigned-byte 1)))
   "MACi <- the sum V SAR (sf*12), its low 32 bits, V checked against 44 bits"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 64) v) (type (unsigned-byte 1) sf))
   (gte-mac-check cpu i v)
-  (setf (gte-d (+ 24 i)) (wrap 32 (ash v (- (* 12 sf))))))
+  (set-reg cop2d (+ 24 i) (wrap 32 (ash v (- (* 12 sf))))))
 
-(defun gte-mac (cpu i)
+(defsemantics r3000a gte-mac ((i (unsigned-byte 2)))
   "MACi, signed"
-  (declare (type mips cpu) (type (unsigned-byte 2) i))
   (sext 32 (gte-d (+ 24 i))))
 
-(defun gte-ir (cpu i)
+(defsemantics r3000a gte-ir ((i (unsigned-byte 2)))
   "IRi (I 0-3), signed"
-  (declare (type mips cpu) (type (unsigned-byte 2) i))
   (sext 16 (gte-d (+ 8 i))))
 
-(defun gte-sat-ir (cpu i v lm)
+(defsemantics r3000a gte-sat-ir ((i (unsigned-byte 2)) (v (signed-byte 64)) (lm (unsigned-byte 1)))
   "V saturated as IRi (I 1-3) is: -8000h or, with LM, 0 .. 7FFFh (FLAG 24-22)"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 64) v) (type (unsigned-byte 1) lm))
   (let ((lo (if (= lm 1) 0 #x-8000)))
     (cond ((< v lo) (gte-setflag (- 25 i)) lo)
           ((> v #x7FFF) (gte-setflag (- 25 i)) #x7FFF)
           (t v))))
 
-(defun gte-set-ir (cpu i v lm)
+(defsemantics r3000a gte-set-ir ((i (unsigned-byte 2)) (v (signed-byte 64)) (lm (unsigned-byte 1)))
   "IRi <- V saturated"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 64) v) (type (unsigned-byte 1) lm))
-  (setf (gte-d (+ 8 i)) (wrap 32 (gte-sat-ir cpu i v lm))))
+  (set-reg cop2d (+ 8 i) (wrap 32 (gte-sat-ir cpu i v lm))))
 
-(defun gte-ir-from-mac (cpu lm)
+(defsemantics r3000a gte-ir-from-mac ((lm (unsigned-byte 1)))
   "[IR1,IR2,IR3] = [MAC1,MAC2,MAC3], saturated"
-  (declare (type mips cpu) (type (unsigned-byte 1) lm))
   (gte-set-ir cpu 1 (gte-mac cpu 1) lm)
   (gte-set-ir cpu 2 (gte-mac cpu 2) lm)
   (gte-set-ir cpu 3 (gte-mac cpu 3) lm))
 
-(defun gte-mac0 (cpu v)
+(defsemantics r3000a gte-mac0 ((v (signed-byte 64)))
   "flag a MAC0 value V beyond 32 bits (FLAG 16 positive, 15 negative); -> V"
-  (declare (type mips cpu) (type (signed-byte 64) v))
   (cond ((> v #x7FFFFFFF) (gte-setflag 16))
         ((< v #x-80000000) (gte-setflag 15)))
   v)
 
-(defun gte-color (cpu i v)
+(defsemantics r3000a gte-color ((i (unsigned-byte 2)) (v (signed-byte 64)))
   "a colour component: V saturated to 0..FFh (FLAG 21-19)"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 64) v))
   (cond ((< v 0) (gte-setflag (- 22 i)) 0)
         ((> v #xFF) (gte-setflag (- 22 i)) #xFF)
         (t v)))
 
-(defun gte-push-color (cpu)
+(defsemantics r3000a gte-push-color ()
   "\"Color FIFO = [MAC1/16,MAC2/16,MAC3/16,CODE]\": RGB0 <- RGB1 <- RGB2 <- the new one"
-  (declare (type mips cpu))
   (let ((r (gte-color cpu 1 (ash (gte-mac cpu 1) -4)))
         (g (gte-color cpu 2 (ash (gte-mac cpu 2) -4)))
         (b (gte-color cpu 3 (ash (gte-mac cpu 3) -4))))
-    (setf (gte-d 20) (gte-d 21)
-          (gte-d 21) (gte-d 22)
-          (gte-d 22) (logior r (ash g 8) (ash b 16) (logand (gte-d 6) #xFF000000)))))
+    (set-reg cop2d 20 (gte-d 21))
+    (set-reg cop2d 21 (gte-d 22))
+    (set-reg cop2d 22 (logior r (ash g 8) (ash b 16) (logand (gte-d 6) #xFF000000)))))
 
 ;;; ---- operands ("GTE Registers") -----------------------------------------------------------
 
-(defun gte-mat (cpu mx k)
+(defsemantics r3000a gte-half ((w (unsigned-byte 5)) (k (unsigned-byte 4)))
+  "signed halfword K of the control registers from W on, the low half of a word first"
+  (let ((v (gte-c (+ w (ash k -1)))))
+    (if (= (logand k 1) 0) (sext 16 v) (sext 16 (ash v -16)))))
+
+(defsemantics r3000a gte-mat ((mx (unsigned-byte 2)) (k (unsigned-byte 4)))
   "element K (row * 3 + column) of matrix MX: 0 RT, 1 LLM, 2 LCM, 3 the
    garbage matrix of MVMVA's mx=3 (\"-R*10h, +R*10h, IR0, RT13, RT13, RT13,
    RT22, RT22, RT22\", R the red of RGBC)"
-  (declare (type mips cpu) (type (unsigned-byte 2) mx) (type (unsigned-byte 4) k))
   (if (= mx 3)
       (case k
         (0 (- (ash (bit-field (gte-d 6) 0 8) 4)))
         (1 (ash (bit-field (gte-d 6) 0 8) 4))
         (2 (gte-ir cpu 0))
-        ((3 4 5) (gte-mat cpu 0 2))
-        (t (gte-mat cpu 0 4)))
-      (let ((w (gte-c (+ (* 8 mx) (ash k -1)))))
-        (if (= (logand k 1) 0) (sext 16 w) (sext 16 (ash w -16))))))
+        ((3 4 5) (gte-half cpu 0 2))
+        (t (gte-half cpu 0 4)))
+      (gte-half cpu (* 8 mx) k)))
 
-(defun gte-vec (cpu v j)
+(defsemantics r3000a gte-vec ((v (unsigned-byte 2)) (j (unsigned-byte 2)))
   "component J (0 X, 1 Y, 2 Z) of vector V: 0-2 V0-V2, 3 [IR1,IR2,IR3]"
-  (declare (type mips cpu) (type (unsigned-byte 2) v j))
   (cond ((= v 3) (gte-ir cpu (+ j 1)))
         ((= j 0) (sext 16 (gte-d (* 2 v))))
         ((= j 1) (sext 16 (ash (gte-d (* 2 v)) -16)))
         (t (sext 16 (gte-d (+ (* 2 v) 1))))))
 
-(defun gte-tr (cpu cv i)
+(defsemantics r3000a gte-tr ((cv (unsigned-byte 2)) (i (unsigned-byte 2)))
   "component I (1-3) of translation vector CV: 0 TR, 1 BK, 2 FC, 3 none (0)"
-  (declare (type mips cpu) (type (unsigned-byte 2) cv i))
   (if (= cv 3) 0 (sext 32 (gte-c (+ 4 (* 8 cv) i)))))
 
-(defun gte-rgbc (cpu i)
+(defsemantics r3000a gte-rgbc ((i (unsigned-byte 2)))
   "component I (1 R, 2 G, 3 B) of RGBC"
-  (declare (type mips cpu) (type (unsigned-byte 2) i))
   (bit-field (gte-d 6) (* 8 (- i 1)) 8))
 
-(defun gte-dot3 (cpu i tr m1 m2 m3 x y z)
+(defsemantics r3000a gte-dot3 ((i (unsigned-byte 2)) (tr (signed-byte 32))
+                                 (m1 (signed-byte 17)) (m2 (signed-byte 17)) (m3 (signed-byte 17))
+                                 (x (signed-byte 16)) (y (signed-byte 16)) (z (signed-byte 16)))
   "TR*1000h + M1*X + M2*Y + M3*Z, each partial sum checked as MACi's (\"MVMVA\")"
-  (declare (type mips cpu) (type (unsigned-byte 2) i) (type (signed-byte 32) tr)
-           (type (signed-byte 17) m1 m2 m3) (type (signed-byte 16) x y z))
   (+ (gte-mac-check cpu i (+ (gte-mac-check cpu i (+ (ash tr 12) (* m1 x))) (* m2 y))) (* m3 z)))
 
-(defun gte-mvm (cpu mx cv x y z sf lm)
+(defsemantics r3000a gte-mvm ((mx (unsigned-byte 2)) (cv (unsigned-byte 2))
+                                (x (signed-byte 16)) (y (signed-byte 16)) (z (signed-byte 16))
+                                (sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (Tx*1000h + Mx*[X,Y,Z]) SAR (sf*12)"
-  (declare (type mips cpu) (type (unsigned-byte 2) mx cv) (type (signed-byte 16) x y z)
-           (type (unsigned-byte 1) sf lm))
   (gte-set-mac cpu 1 (gte-dot3 cpu 1 (gte-tr cpu cv 1) (gte-mat cpu mx 0) (gte-mat cpu mx 1) (gte-mat cpu mx 2) x y z) sf)
   (gte-set-mac cpu 2 (gte-dot3 cpu 2 (gte-tr cpu cv 2) (gte-mat cpu mx 3) (gte-mat cpu mx 4) (gte-mat cpu mx 5) x y z) sf)
   (gte-set-mac cpu 3 (gte-dot3 cpu 3 (gte-tr cpu cv 3) (gte-mat cpu mx 6) (gte-mat cpu mx 7) (gte-mat cpu mx 8) x y z) sf)
@@ -280,13 +268,12 @@
       (setf (aref a i) (max 0 (- (floor (+ (floor #x40000 (+ i #x100)) 1) 2) #x101))))))
 (declaim (type (simple-array (unsigned-byte 8) (257)) *gte-unr*))
 
-(defun gte-divide (cpu h sz3)
+(defsemantics r3000a gte-divide ((h (unsigned-byte 16)) (sz3 (unsigned-byte 16)))
   "H / SZ3 as RTPS/RTPT compute it (17 bits, 16 of fraction), FLAG 17 on overflow:
    if (H < SZ3*2) then z = count_leading_zeroes(SZ3); n = (H SHL z); d =
    (SZ3 SHL z); u = unr_table[(d-7FC0h) SHR 7] + 101h; d = ((2000080h - (d
    * u)) SHR 8); d = ((0000080h + (d * u)) SHR 8); n = min(1FFFFh, (((n*d)
    + 8000h) SHR 16)) else n = 1FFFFh, FLAG.Bit17=1"
-  (declare (type mips cpu) (type (unsigned-byte 16) h sz3))
   (if (< h (* sz3 2))
       (let* ((z (clz 16 sz3))
              (n (ash h z))
@@ -300,14 +287,14 @@
 
 ;;; ---- coordinate commands ("GTE Coordinate Calculation Commands") ---------------------------
 
-(defun gte-rtp (cpu v sf lm dq)
+(defsemantics r3000a gte-rtp ((v (unsigned-byte 2)) (sf (unsigned-byte 1)) (lm (unsigned-byte 1))
+                                (dq (unsigned-byte 1)))
   "RTPS on vector V (and the depth cue with DQ):
    IR1 = MAC1 = (TRX*1000h + RT11*VX0 + RT12*VY0 + RT13*VZ0) SAR (sf*12) ...
    SZ3 = MAC3 SAR ((1-sf)*12); MAC0=(((H*20000h/SZ3)+1)/2)*IR1+OFX, SX2=MAC0/10000h ...
    MAC0=(((H*20000h/SZ3)+1)/2)*DQA+DQB, IR0=MAC0/1000h. IR3's flag is
    checked as with lm=0 on MAC3 SAR 12 (\"The IR3 saturation flag (FLAG.22)
    is always checked as if lm=0\"), its value from MAC3 with lm."
-  (declare (type mips cpu) (type (unsigned-byte 2) v) (type (unsigned-byte 1) sf lm dq))
   (let ((x (gte-vec cpu v 0)) (y (gte-vec cpu v 1)) (z (gte-vec cpu v 2)))
     (gte-set-mac cpu 1 (gte-dot3 cpu 1 (gte-tr cpu 0 1) (gte-mat cpu 0 0) (gte-mat cpu 0 1) (gte-mat cpu 0 2) x y z) sf)
     (gte-set-mac cpu 2 (gte-dot3 cpu 2 (gte-tr cpu 0 2) (gte-mat cpu 0 3) (gte-mat cpu 0 4) (gte-mat cpu 0 5) x y z) sf)
@@ -317,21 +304,21 @@
       (gte-set-ir cpu 1 (gte-mac cpu 1) lm)
       (gte-set-ir cpu 2 (gte-mac cpu 2) lm)
       (when (or (< z12 #x-8000) (> z12 #x7FFF)) (gte-setflag 22))
-      (setf (gte-d 11) (wrap 32 (saturate (if (= lm 1) 0 #x-8000) #x7FFF (gte-mac cpu 3))))
+      (set-reg cop2d 11 (wrap 32 (saturate (if (= lm 1) 0 #x-8000) #x7FFF (gte-mac cpu 3))))
       ;; the SZ FIFO: SZ3 saturated to 0..FFFFh (FLAG 18)
-      (setf (gte-d 16) (gte-d 17)
-            (gte-d 17) (gte-d 18)
-            (gte-d 18) (gte-d 19)
-            (gte-d 19) (cond ((< z12 0) (gte-setflag 18) 0)
+      (set-reg cop2d 16 (gte-d 17))
+      (set-reg cop2d 17 (gte-d 18))
+      (set-reg cop2d 18 (gte-d 19))
+      (set-reg cop2d 19 (cond ((< z12 0) (gte-setflag 18) 0)
                              ((> z12 #xFFFF) (gte-setflag 18) #xFFFF)
                              (t z12))))
     (let* ((q (gte-divide cpu (wrap 16 (gte-c 26)) (gte-d 19)))
            (sx (ash (gte-mac0 cpu (+ (* q (gte-ir cpu 1)) (sext 32 (gte-c 24)))) -16))
            (sy (ash (gte-mac0 cpu (+ (* q (gte-ir cpu 2)) (sext 32 (gte-c 25)))) -16)))
       ;; the SXY FIFO: SX2, SY2 saturated to -400h..3FFh (FLAG 14, 13)
-      (setf (gte-d 12) (gte-d 13)
-            (gte-d 13) (gte-d 14)
-            (gte-d 14) (logior (wrap 16 (cond ((< sx #x-400) (gte-setflag 14) #x-400)
+      (set-reg cop2d 12 (gte-d 13))
+      (set-reg cop2d 13 (gte-d 14))
+      (set-reg cop2d 14 (logior (wrap 16 (cond ((< sx #x-400) (gte-setflag 14) #x-400)
                                               ((> sx #x3FF) (gte-setflag 14) #x3FF)
                                               (t sx)))
                                (ash (wrap 16 (cond ((< sy #x-400) (gte-setflag 13) #x-400)
@@ -342,38 +329,36 @@
         (let* ((m0 (gte-mac0 cpu (+ (* q (sext 16 (gte-c 27))) (sext 32 (gte-c 28)))))
                (i0 (ash m0 -12)))
           ;; IR0 saturated to 0..1000h (FLAG 12)
-          (setf (gte-d 24) (wrap 32 m0)
-                (gte-d 8) (cond ((< i0 0) (gte-setflag 12) 0)
+          (set-reg cop2d 24 (wrap 32 m0))
+          (set-reg cop2d 8 (cond ((< i0 0) (gte-setflag 12) 0)
                                 ((> i0 #x1000) (gte-setflag 12) #x1000)
                                 (t i0))))))))
 
-(defun gte-nclip (cpu)
+(defsemantics r3000a gte-nclip ()
   "MAC0 = SX0*SY1 + SX1*SY2 + SX2*SY0 - SX0*SY2 - SX1*SY0 - SX2*SY1"
-  (declare (type mips cpu))
   (let ((x0 (sext 16 (gte-d 12))) (y0 (sext 16 (ash (gte-d 12) -16)))
         (x1 (sext 16 (gte-d 13))) (y1 (sext 16 (ash (gte-d 13) -16)))
         (x2 (sext 16 (gte-d 14))) (y2 (sext 16 (ash (gte-d 14) -16))))
-    (setf (gte-d 24) (wrap 32 (gte-mac0 cpu (- (+ (* x0 y1) (* x1 y2) (* x2 y0))
+    (set-reg cop2d 24 (wrap 32 (gte-mac0 cpu (- (+ (* x0 y1) (* x1 y2) (* x2 y0))
                                                 (+ (* x0 y2) (* x1 y0) (* x2 y1))))))))
 
-(defun gte-avsz (cpu zsf sum)
+(defsemantics r3000a gte-avsz ((zsf (signed-byte 16)) (sum (unsigned-byte 18)))
   "MAC0 = ZSFn*(SZ...); OTZ = MAC0/1000h (saturated to 0..FFFFh, FLAG 18)"
-  (declare (type mips cpu) (type (signed-byte 16) zsf) (type (unsigned-byte 18) sum))
   (let* ((m0 (gte-mac0 cpu (* zsf sum))) (o (sext 32 (ash m0 -12))))
-    (setf (gte-d 24) (wrap 32 m0)
-          (gte-d 7) (cond ((< o 0) (gte-setflag 18) 0)
+    (set-reg cop2d 24 (wrap 32 m0))
+    (set-reg cop2d 7 (cond ((< o 0) (gte-setflag 18) 0)
                           ((> o #xFFFF) (gte-setflag 18) #xFFFF)
                           (t o)))))
 
 ;;; ---- general purpose commands ("GTE General Purpose Calculation Commands") ---------------
 
-(defun gte-mvmva (cpu sf mx v cv lm)
+(defsemantics r3000a gte-mvmva ((sf (unsigned-byte 1)) (mx (unsigned-byte 2)) (v (unsigned-byte 2))
+                                  (cv (unsigned-byte 2)) (lm (unsigned-byte 1)))
   "MAC1 = (Tx1*1000h + Mx11*Vx1 + Mx12*Vx2 + Mx13*Vx3) SAR (sf*12) ...
    [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]; with cv=2 (FC, \"not added correctly
    by the hardware\") MAC1=(Mx12*Vx2+Mx13*Vx3) SAR (sf*12) ..., the flags
    \"as if the full operation would have been executed\": those of
    Tx1*1000h + Mx11*Vx1 and of its IR saturation (as lm=0)"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm) (type (unsigned-byte 2) mx v cv))
   (let ((x (gte-vec cpu v 0)) (y (gte-vec cpu v 1)) (z (gte-vec cpu v 2)))
     (if (= cv 2)
         (progn
@@ -392,18 +377,16 @@
           (gte-ir-from-mac cpu lm))
         (gte-mvm cpu mx cv x y z sf lm))))
 
-(defun gte-sqr (cpu sf lm)
+(defsemantics r3000a gte-sqr ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR1*IR1,IR2*IR2,IR3*IR3] SHR (sf*12); [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (gte-set-mac cpu 1 (* (gte-ir cpu 1) (gte-ir cpu 1)) sf)
   (gte-set-mac cpu 2 (* (gte-ir cpu 2) (gte-ir cpu 2)) sf)
   (gte-set-mac cpu 3 (* (gte-ir cpu 3) (gte-ir cpu 3)) sf)
   (gte-ir-from-mac cpu lm))
 
-(defun gte-op (cpu sf lm)
+(defsemantics r3000a gte-op ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR3*D2-IR2*D3, IR1*D3-IR3*D1, IR2*D1-IR1*D2] SAR (sf*12),
    D1-D3 = RT11, RT22, RT33; [IR1,IR2,IR3] = [MAC1,MAC2,MAC3]"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (let ((d1 (gte-mat cpu 0 0)) (d2 (gte-mat cpu 0 4)) (d3 (gte-mat cpu 0 8))
         (i1 (gte-ir cpu 1)) (i2 (gte-ir cpu 2)) (i3 (gte-ir cpu 3)))
     (gte-set-mac cpu 1 (- (* i3 d2) (* i2 d3)) sf)
@@ -411,18 +394,16 @@
     (gte-set-mac cpu 3 (- (* i2 d1) (* i1 d2)) sf)
     (gte-ir-from-mac cpu lm)))
 
-(defun gte-gpf (cpu sf lm)
+(defsemantics r3000a gte-gpf ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = ([IR1,IR2,IR3] * IR0) SAR (sf*12); Color FIFO, IR"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (gte-set-mac cpu 1 (* (gte-ir cpu 1) (gte-ir cpu 0)) sf)
   (gte-set-mac cpu 2 (* (gte-ir cpu 2) (gte-ir cpu 0)) sf)
   (gte-set-mac cpu 3 (* (gte-ir cpu 3) (gte-ir cpu 0)) sf)
   (gte-ir-from-mac cpu lm)
   (gte-push-color cpu))
 
-(defun gte-gpl (cpu sf lm)
+(defsemantics r3000a gte-gpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3] SHL (sf*12)) SAR (sf*12)"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (gte-set-mac cpu 1 (+ (ash (gte-mac cpu 1) (* 12 sf)) (* (gte-ir cpu 1) (gte-ir cpu 0))) sf)
   (gte-set-mac cpu 2 (+ (ash (gte-mac cpu 2) (* 12 sf)) (* (gte-ir cpu 2) (gte-ir cpu 0))) sf)
   (gte-set-mac cpu 3 (+ (ash (gte-mac cpu 3) (* 12 sf)) (* (gte-ir cpu 3) (gte-ir cpu 0))) sf)
@@ -431,12 +412,12 @@
 
 ;;; ---- colour commands ("GTE Color Calculation Commands") ----------------------------------
 
-(defun gte-interp (cpu m1 m2 m3 sf lm)
+(defsemantics r3000a gte-interp ((m1 (signed-byte 48)) (m2 (signed-byte 48)) (m3 (signed-byte 48))
+                                   (sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "\"[MAC1,MAC2,MAC3] = MAC+(FC-MAC)*IR0\" then SAR (sf*12), M1-M3 the MAC
    values before the shift: [IR1,IR2,IR3] = (([RFC,GFC,BFC] SHL 12) -
    [MAC1,MAC2,MAC3]) SAR (sf*12), saturated as if lm=0; [MAC1,MAC2,MAC3] =
    (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3]) SAR (sf*12); IR from MAC"
-  (declare (type mips cpu) (type (signed-byte 48) m1 m2 m3) (type (unsigned-byte 1) sf lm))
   (gte-set-mac cpu 1 (- (ash (gte-tr cpu 2 1) 12) m1) sf)
   (gte-set-mac cpu 2 (- (ash (gte-tr cpu 2 2) 12) m2) sf)
   (gte-set-mac cpu 3 (- (ash (gte-tr cpu 2 3) 12) m3) sf)
@@ -446,33 +427,31 @@
   (gte-set-mac cpu 3 (+ (* (gte-ir cpu 3) (gte-ir cpu 0)) m3) sf)
   (gte-ir-from-mac cpu lm))
 
-(defun gte-dpc (cpu r g b sf lm)
+(defsemantics r3000a gte-dpc ((r (unsigned-byte 8)) (g (unsigned-byte 8)) (b (unsigned-byte 8))
+                                (sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "DPCS/DPCT on the colour R G B: [MAC1,MAC2,MAC3] = [R,G,B] SHL 16, interpolated, Color FIFO"
-  (declare (type mips cpu) (type (unsigned-byte 8) r g b) (type (unsigned-byte 1) sf lm))
   (gte-interp cpu (ash r 16) (ash g 16) (ash b 16) sf lm)
   (gte-push-color cpu))
 
-(defun gte-intpl (cpu sf lm)
+(defsemantics r3000a gte-intpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [IR1,IR2,IR3] SHL 12, interpolated, Color FIFO"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (gte-interp cpu (ash (gte-ir cpu 1) 12) (ash (gte-ir cpu 2) 12) (ash (gte-ir cpu 3) 12) sf lm)
   (gte-push-color cpu))
 
-(defun gte-dcpl (cpu sf lm)
+(defsemantics r3000a gte-dcpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4, interpolated, Color FIFO"
-  (declare (type mips cpu) (type (unsigned-byte 1) sf lm))
   (gte-interp cpu (ash (* (gte-rgbc cpu 1) (gte-ir cpu 1)) 4) (ash (* (gte-rgbc cpu 2) (gte-ir cpu 2)) 4)
               (ash (* (gte-rgbc cpu 3) (gte-ir cpu 3)) 4) sf lm)
   (gte-push-color cpu))
 
-(defun gte-nc (cpu v sf lm kind)
+(defsemantics r3000a gte-nc ((v (unsigned-byte 2)) (sf (unsigned-byte 1)) (lm (unsigned-byte 1))
+                               (kind (unsigned-byte 2)))
   "the normal colour commands on vector V (0-2), from the light step, or
    CC/CDP from the colour step (V = 3): [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] =
    (LLM*V0) SAR (sf*12); [IR1,IR2,IR3] = [MAC1,MAC2,MAC3] = (BK*1000h +
    LCM*IR) SAR (sf*12); then KIND 0 (NCS): Color FIFO; 1 (NCCS, CC):
    [MAC1,MAC2,MAC3] = [R*IR1,G*IR2,B*IR3] SHL 4, SAR (sf*12), Color FIFO, IR;
    2 (NCDS, CDP): the same interpolated with FC"
-  (declare (type mips cpu) (type (unsigned-byte 2) v kind) (type (unsigned-byte 1) sf lm))
   (unless (= v 3)
     (gte-mvm cpu 1 3 (gte-vec cpu v 0) (gte-vec cpu v 1) (gte-vec cpu v 2) sf lm))
   (gte-mvm cpu 2 1 (gte-ir cpu 1) (gte-ir cpu 2) (gte-ir cpu 3) sf lm)
@@ -519,9 +498,9 @@
 ;; a command: SR.CU2, FLAG cleared before, its bit 31 after
 (defmacro gte-command (&body body)
   `(if (r3k-cop2-usable)
-       (progn (setf (gte-c 31) 0)
+       (progn (set-reg cop2c 31 0)
               ,@body
-              (setf (gte-c 31) (gte-flag-word (gte-c 31))))
+              (set-reg cop2c 31 (gte-flag-word (gte-c 31))))
        (raise-cpu 2)))
 
 (defmips rtps (:only :r3000a) (:asm "rtps" sf lm) (:doc "GTE: Perspective Transformation single")

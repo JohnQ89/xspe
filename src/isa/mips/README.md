@@ -133,7 +133,7 @@ What is described, from [MIPSIV], [R3000] and [PSXSPX] (docs/refs.md):
   saturation, FLAG, and the UNR division. The command encodings are
   hand-written `defmipsenc` lines (`:in (:r3000a)`) beside them; the generic
   `c2` decodes only command numbers the GTE lacks. The commands are
-  functions, not covered by isel.
+  `defsemantics` bodies; the pair search refuses them for now.
 
 Tests (`tests/isa/mips`): `mips_enc1` (the new words against llvm-mc,
 decoded back), `mips_sem1` (sample values, both models), `mips_delay` and
