@@ -841,7 +841,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # with room for the solver's tables (src/core/satfraig.lisp, 93 MB), which are in it whether a run asks it or not
         set(cc_ctil_aot_defs "CTIL_PRELUDE=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp\""
             "CTIL_CLSYMS=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp\""
-            "CTIL_MAX_CONS=25165824")
+            "CTIL_MAX_CONS=25165824" CTIL_HAVE_ID)
+        # the identity of ctil's sources, the build's ctil's own: what a kit.c says of its translator has it in it
+        get_target_property(cc_ctil_bin ctil_objs BINARY_DIR)
+        list(APPEND cc_ctil_incs ${cc_ctil_bin})
         if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
             list(APPEND cc_ctil_aot_defs NDEBUG)
         endif()
@@ -857,7 +860,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_custom_command(OUTPUT ${cc_ctil_aot}
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> "-DDEFS=${cc_ctil_aot_defs}"
                 "-DINCS=${cc_ctil_incs}" "-DSRCS=${cc_ctil_aot_srcs}" -DOUT=${cc_ctil_aot} -P ${cc_t}/ctilaot.cmake
-            DEPENDS xcc cbcaot ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
+            DEPENDS xcc cbcaot ctil ${cc_ctil_bin}/ctilid.h ${cc_ctil_aot_srcs} ${cc_ctil_aot_lib} ${cc_t}/ctilaot.cmake
             COMMENT "xcc: ctil's C by xcc -o, with xcc's library and no system cc"
             VERBATIM)
         list(APPEND cc_images ${cc_ctil_aot})
