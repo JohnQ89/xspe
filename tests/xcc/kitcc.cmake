@@ -84,4 +84,10 @@ if(TARGET xcc)
             -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
             -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             ${PROJECT_SOURCE_DIR}/tools/btil/src/pool.c)
+    # builtin.c alone, not linked: its clock is Windows' own but under xcc, whose libc has clock_gettime
+    add_test(NAME tools_cc_win32_builtin_xcc
+        COMMAND $<TARGET_FILE:xcc> -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_builtin.o
+            -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
+            -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+            ${PROJECT_SOURCE_DIR}/tools/btil/src/builtin.c)
 endif()
