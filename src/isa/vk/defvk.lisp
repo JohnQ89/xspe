@@ -563,20 +563,22 @@
     "(states . list): VK-DYNAMIC-LIST's list and the *VK-DYNAMIC-STATES* it was made from")
 
   (defun vk-dynamic-list ()
-    "((VK_DYNAMIC_STATE_ name . command) ...) in registry order: bit i is element i. Made again only when
-     *VK-DYNAMIC-STATES* is another list (VK-DYNAMIC-STATE makes a new one): the pipeline macros ask for it
-     once per field"
+    "((VK_DYNAMIC_STATE_ name . command) ...) in registry order, of the states whose command has its semantics
+     (DEFVK: sem.lisp has them all, before the first asks): bit i is element i. The registry has more than 64, a
+     pipeline's set is 64 bits. Made again only when *VK-DYNAMIC-STATES* is another list (VK-DYNAMIC-STATE makes a
+     new one): the pipeline macros ask for it once per field"
     (unless (eq (car *vk-dynamic-list*) *vk-dynamic-states*)
       (let ((out nil))
         (dolist (d *vk-dynamic-states*)
           (dolist (c (getf (cdr d) :commands))
-            (when (second c) (pushnew (cons (second c) (first c)) out :key #'car :test #'string=))))
+            (when (and (second c) (vkc-insn (vk-find-command (first c))))
+              (pushnew (cons (second c) (first c)) out :key #'car :test #'string=))))
         (setq *vk-dynamic-list* (cons *vk-dynamic-states* (nreverse out)))))
     (cdr *vk-dynamic-list*))
 
   (defun vk-dynamic-bit (state)
     (or (position (string state) (vk-dynamic-list) :key #'car :test #'string-equal)
-        (error "~A is not a dynamic state of the selection" state))))
+        (error "~A is not a dynamic state of the model: no DEFVK of a command that sets it" state))))
 
 (defmacro vk-dynamic-bit-of (state)
   "the bit number of the VkDynamicState named STATE"

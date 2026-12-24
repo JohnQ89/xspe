@@ -205,23 +205,25 @@
   "what making an operation with command NAME costs: the command, and the commands that make its inputs"
   (+ (vk-cost name) (reduce #'+ (mapcar #'vk-cost (vk-command-inputs name)) :initial-value 0)))
 
-(defun vk-command-requires (name)
-  "the extensions command NAME, or one of its inputs, needs: those of its registry entry
-   (\"VK_KHR_push_descriptor\"), none for a core command"
-  (remove-duplicates
-   (loop for c in (cons name (vk-command-inputs name))
-         append (remove-if-not (lambda (e) (and (> (length e) 3) (string= "VK_" e :end2 3)
-                                                (not (search "_VERSION_" e))))
-                               (vk-split-list (or (vkc-in (vk-find-command c)) ""))))
-   :test #'string=))
+(defun vk-command-extension (name)
+  "the extension command NAME needs, or NIL for a command of a core version up to the build's
+   (*VK-LIMITS-API*). A command of a later core version is there by the first extension of the registry
+   that has it, under any of its names: vkCmdPushDescriptorSet of 1.4 by \"VK_KHR_push_descriptor\" on 1.3"
+  (let* ((c (vk-find-command name)) (in (vkc-in c)) (at (search "_VERSION_" in)))
+    (cond ((null at) in)
+          ((<= (vk-api-number (substitute #\. #\_ (subseq in (+ at 9)))) (vk-api-number *vk-limits-api*)) nil)
+          (t (let ((p (find-if (lambda (p)
+                                 (and (eq (getf (second p) :kind) :extension)
+                                      (some (lambda (n) (eq (vk-find-command n nil) c)) (getf (second p) :provides))))
+                               *vk-providers* :from-end t))) ; the newest is first
+               (if p (first p)
+                   (error "~A is of ~A, the build targets Vulkan ~A, and no extension has it" name in *vk-limits-api*)))))))
 
-(defun vk-split-list (text)
-  "\"a,b+c\" -> (\"a\" \"b\" \"c\")"
-  (let ((out nil) (start 0))
-    (dotimes (i (1+ (length text)) (nreverse (remove "" out :test #'string=)))
-      (when (or (= i (length text)) (member (char text i) '(#\, #\+ #\( #\))))
-        (push (subseq text start i) out)
-        (setq start (1+ i))))))
+(defun vk-command-requires (name)
+  "the extensions command NAME, or one of its inputs, needs (\"VK_KHR_push_descriptor\"), none for a core
+   command of the build's version"
+  (remove-duplicates (remove nil (mapcar #'vk-command-extension (cons name (vk-command-inputs name))))
+                     :test #'string=))
 
 (defun vk-op-plans (name &rest values)
   "every command that makes operation NAME with the parameter VALUES given (:param value ...),

@@ -33,6 +33,8 @@ write-back (format address): a format primitive, matched per format for :color :
 (clear :aspects 1) -> (:OP CLEAR :COMMAND "vkCmdClearAttachments" :COST 4 :FIXES NIL :REQUIRES NIL)
 (clear-masked :mask 7) -> (:OP CLEAR-MASKED :COMMAND NIL :HOST :PRESENTER)
 (flip) -> (:OP FLIP :COMMAND NIL :HOST :PRESENTER)
+(descriptor) -> (:OP DESCRIPTOR :COMMAND "vkCmdPushDescriptorSet" :COST 4 :FIXES NIL :REQUIRES ("VK_KHR_push_descriptor"))
+(descriptor :without ("vk_khr_push_descriptor")) -> (:OP DESCRIPTOR :COMMAND "vkCmdBindDescriptorSets" :COST 10 :FIXES NIL :REQUIRES NIL)
 quad-list -> triangle-list, indexed 1: (0 1 2 0 2 3 4 5 6 4 6 7)
 quad-strip -> triangle-strip, indexed 0: (0 1 2 3 4 5 6 7 8)
 polygon -> triangle-fan, indexed 0: (0 1 2 3 4 5 6 7 8)

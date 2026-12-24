@@ -30,7 +30,10 @@
                  (list 'draw-indirect :kind (gfx-code draw-kind indexed-indirect))
                  (list 'clear :aspects 1)
                  (list 'clear-masked :mask 7)
-                 (list 'flip)))
+                 (list 'flip)
+                 (list 'descriptor)
+                 ;; a core command of 1.4 is an extension's on 1.3: a device without it takes the other plan
+                 (list 'descriptor :without '("VK_KHR_push_descriptor"))))
   (format t "~(~S~) -> ~S~%" q (apply #'vk-op-plan q)))
 ;; the topologies a host lacks, rewritten (DEFGFXREWRITE): the list a draw of 9 vertices is drawn over
 (dolist (r *gfx-rewrites*)
