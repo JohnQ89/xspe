@@ -409,7 +409,8 @@ void CTIL_N(host_n64_rdp_record)(uint32_t kind, uint32_t a, uint32_t b);
  *            offset, modulo 2^32, where the build's search found that none
  *            meets the host's own; <build>/gen/hostmap.h has the base and the
  *            lines. The base is a constant: an access adds nothing for it.
- *            Outside the lines an access faults or reaches the host's own
+ *            An access outside the lines reaches the host's own where the
+ *            host has something, else a page of zeros, which is said
  *   window   CTIL_MEM_WINDOW bytes (default 1 GiB) reserved at CTIL_N(mem);
  *            an access past them stops the program (host_mem_outside)
  *   regions  CTIL_MEM_REGIONS, a mask of the 16 regions of 256 MiB: each one

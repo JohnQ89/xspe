@@ -305,8 +305,10 @@ The start stops, naming the line, where something else holds a line's place,
 and when the image is larger than its room. The price of the space is the
 mapper's: one area of 256 MiB, where x86-64 has five, and a staging area of
 240 MiB, where x86-64 has 512; a larger executable is refused by name.
-A stray guest access outside the lines faults, or reaches the kit's own
-image or a library, as before.
+A guest access in no line, such as one through a null pointer, finds a page
+of zeros where the host has nothing, as in a 64-bit host's window, and the
+kit names the guest's offset (`unix.c`, `mem_stray`); where the kit's own
+image or a library is, it reaches that, which nothing sees.
 
 `XSPE_HOST_MAP=same` or `add:<hex>` forces a map for a test. The lle mode
 declares no space for its machine's real memory yet, so on i386 it keeps the

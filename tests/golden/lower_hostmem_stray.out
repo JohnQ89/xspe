@@ -1,0 +1,5 @@
+null 0000000000000000
+null, again 0000000000000000
+kept 0000000089ABCDEF
+kit: guest memory offset 00000020 is in no line of ps3 on linux-i386: a page of zeros is there now
+kit: guest memory offset 90000010 is in no line of ps3 on linux-i386: a page of zeros is there now

@@ -5156,6 +5156,7 @@ static void fmem_shared_held(unsigned char *held, size_t host_page);
 #ifdef CTIL_MEM_LINED
 static const struct CTIL_N(mem_line) mem_lines[] = { CTIL_MEM_LINES };
 #define MEM_NLINES (sizeof mem_lines / sizeof mem_lines[0])
+static int guard_install(void);
 #endif
 
 /* whether the SIZE bytes at offset EA are memory in this layout, all of them: a region of the mask, a declared line
@@ -5261,7 +5262,7 @@ static int mem_map(int fixed)
 		}
 	}
 	CTIL_N(mem) = CTIL_MEM_PTR(0);
-	return 0;
+	return fixed ? 0 : guard_install(); /* for mem_stray */
 #elif defined(CTIL_MEM_REGIONS)
 	unsigned r;
 	for (r = 0; r < 16; r++) {
@@ -7560,6 +7561,28 @@ uint32_t CTIL_N(mem_fault)(uint32_t ea);
 uint32_t CTIL_N(wmem_fault)(uint64_t ea);
 #endif
 
+#ifdef CTIL_MEM_LINED
+/* An access in none of the declared lines, where the host has nothing: a 64-bit host's window has zeros there and keeps
+ * what is written (mem_map), so the page is made here, and said by the guest's address. Where the host has a page of its
+ * own, the access reaches that one, or faults for good. -> 1 to make the access again */
+static int mem_stray(uintptr_t fault)
+{
+	enum { SAY = 16 };
+	static uint32_t strays;
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+	uint32_t n;
+	if (mmap((void *)(fault & ~(page - 1)), page, PROT_READ | PROT_WRITE,
+		 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_EXCL_IF_ANY, -1, 0) == MAP_FAILED)
+		return errno == EEXIST; /* another thread's access was first */
+	n = __atomic_add_fetch(&strays, 1, __ATOMIC_RELAXED);
+	if (n <= SAY)
+		fprintf(stderr, CTIL_NAME ": guest memory offset %08x is in no line of " CTIL_MEM_SPACE
+			": a page of zeros is there now%s\n", (uint32_t)fault - CTIL_MEM_BASE,
+			n == SAY ? " (the next such pages are not said)" : "");
+	return 1;
+}
+#endif
+
 static struct sigaction guard_old_segv, guard_old_bus;
 static int guard_on; /* the handlers are there: set once, under the machine lock */
 
@@ -7592,6 +7615,10 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		if (woff < wmem_size && CTIL_N(wmem_fault))
 			handled = CTIL_N(wmem_fault)(woff) != 0;
 	}
+#ifdef CTIL_MEM_LINED
+	if (!handled && sig == SIGSEGV && si->si_code == SEGV_MAPERR)
+		handled = mem_stray(fault);
+#endif
 	if (handled) {
 		if (code_inside && CTIL_N(host_code_resets)() != resets)
 			CTIL_N(trap)("the recompiled code was dropped while its block waited in the middle of an access",

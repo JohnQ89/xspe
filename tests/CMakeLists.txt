@@ -1894,8 +1894,8 @@ if(XSPE_HAVE_M32)
     endforeach()
     # the window's top: the program stops with the offset
     set_tests_properties(lower_hostmem_past PROPERTIES PASS_REGULAR_EXPRESSION "aborted.: kit: guest memory offset")
-    # the lines that a machine declares, where the plan puts them: the same program on the PS3's mapper areas; and with a page
-    # of the host's in the way, which the start names (hostmem-taken.c)
+    # the lines that a machine declares, where the plan puts them: the same program on the PS3's mapper areas; with a page
+    # of the host's in the way, which the start names (hostmem-taken.c); and accesses in no line (hostmem-stray.lisp)
     set(hostmem_map ${CMAKE_CURRENT_BINARY_DIR}/hostmap)
     set(hostmem_space ${xspe_tests}/core/hostmap-build.lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
     file(MAKE_DIRECTORY ${hostmem_map})
@@ -1905,15 +1905,17 @@ if(XSPE_HAVE_M32)
     set_tests_properties(lower_hostmem_map PROPERTIES FIXTURES_SETUP hostmem_map)
     set(cc ${CMAKE_C_COMPILER} -m32 -msse2 -mfpmath=sse -DCTIL_MEM_LINED -I${hostmem_map} -fno-pie -no-pie @${hostmem_map}/hostmap.rsp)
     string(REPLACE ";" "\\;" cc "-DCC=${cc}")
-    foreach(c lines taken)
-        set(more)
-        if(c STREQUAL "taken")
-            set(more ";${xspe_tests}/core/hostmem-taken.c")
+    foreach(c lines stray taken)
+        set(program ${xspe_tests}/core/hostmem-lines.lisp ${xspe_tests}/core/hostmem.lisp)
+        if(c STREQUAL "stray")
+            set(program ${xspe_tests}/core/hostmem-stray.lisp)
+        elseif(c STREQUAL "taken")
+            list(APPEND program ${xspe_tests}/core/hostmem-taken.c)
         endif()
         add_test(NAME lower_hostmem_${c}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_hostmem_${c}.rsp -DPREFIX=${XSPE_PREFIX} ${cc}
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
-                "-DINPUT=${XSPE_CORE};${hostmem_space};${xspe_tests}/core/hostmem-lines.lisp;${xspe_tests}/core/hostmem.lisp${more}"
+                "-DINPUT=${XSPE_CORE};${hostmem_space};${program}"
                 -DNAME=hostmem_${c} -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_hostmem_${c}.out ${xspe_golden_args}
                 ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
         set_tests_properties(lower_hostmem_${c} PROPERTIES FIXTURES_REQUIRED hostmem_map)
