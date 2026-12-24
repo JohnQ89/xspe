@@ -89,7 +89,7 @@ jobs:
           - {target: android-arm, runner: ubuntu-24.04, cache_group: android}
           - {target: android-x86, runner: ubuntu-24.04, cache_group: android}
           # iOS
-          - {target: ios-arm64, runner: macos-15, cache_group: apple}
+          - {target: ios-arm64, runner: macos-15-intel, cache_group: apple}
     steps:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -226,14 +226,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # Each package makes a kit on a machine as a user has it: no C compiler is on the PATH, so xcc is the package's.
+  # Each package makes a kit as on a user's machine: on Linux with no C compiler on the PATH, by the package's xcc.
   try:
     name: ${{ matrix.target }} makes a kit
     needs: dist
     if: always()
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -253,17 +252,27 @@ jobs:
           name: xspe-${{ matrix.target }}
           path: package
 
-      - name: A kit by the package alone
+      # Linux: no compiler but the xcc of the package; Windows: the gcc of MinGW-w64
+      - name: A kit by the menu of the package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           tar -xf (Get-ChildItem package/xspe-*).FullName -C package
           Get-ChildItem package | Format-Table Length, Name
+          # PowerShell waits for a program of Windows's GUI subsystem, as xspe.exe is, only when its output goes on
           $env:PATH = $IsWindows ? "$env:SystemRoot\System32;$env:SystemRoot" : ''
-          & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit
+          if ($IsWindows) {
+            # xcc has no windows.h (issue #4410): alone it is refused, by a message that says what to install
+            $said = & ./package/xspe.exe --build a2600 --src src --out kit | Out-String
+            $said
+            if ($LASTEXITCODE -eq 0 -or $said -notmatch 'issue #4410') { throw 'the refusal of a kit by xcc is not there' }
+            $env:PATH = "C:\mingw64\bin;$env:PATH"
+          }
+          & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $kit = (Get-ChildItem kit/kit.a2600.*${{ matrix.exe }} | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-          & $kit --help
+          if (-not $kit) { throw 'no kit.a2600 in the folder kit' }
+          & $kit --help | Out-Host
           exit $LASTEXITCODE
 
   publish:
@@ -320,8 +329,8 @@ jobs:
   # A night without a complete nightly is a comment on the pinned issue of what is red on main.
   report:
     name: Report the night
-    needs: [dist, dist-loongarch64, publish]
-    if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.publish.result != 'success')
+    needs: [dist, dist-loongarch64, try, publish]
+    if: always() && github.event_name == 'schedule' && (needs.dist.result != 'success' || needs.try.result != 'success' || needs.publish.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -339,4 +348,4 @@ jobs:
           red=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.name) (\(.conclusion))"' |
             sort | paste -sd, | sed 's/,/, /g')
-          gh issue comment 4338 --body "dist: the nightly of $(date -u +%F) is not complete (publish: $PUBLISH). Without an archive: $red. $RUN_URL"
+          gh issue comment 4338 --body "dist: the nightly of $(date -u +%F) is not complete (publish: $PUBLISH). Not done: $red. $RUN_URL"

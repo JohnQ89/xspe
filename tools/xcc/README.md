@@ -816,11 +816,15 @@ then L1.
 The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
 `clang` is, with xcc alone. What is there:
 
-- The GUI's build (`tools/gui/build.c`) takes `$CC`, else `cc` on the
-  `PATH`, else the xcc beside the program, else one on the `PATH`, and knows
+- The GUI's build (`tools/gui/build.c`) takes the compiler of
+  `-D CMAKE_C_COMPILER=...`, else `cc`, `gcc` or `clang` on the `PATH`, else
+  the xcc beside the program, else one on the `PATH` (`tools/gui/prog.h`).
+  With xcc it links with `-static`, xcc's own C library. A kit by xcc on
+  Windows is refused: xcc has no `windows.h` (#4410). The build knows
   xcc by its `--version` as `XCC` (`cmake/xccid.cmake`'s id).
-- `dist.sh` puts, for `linux-x86_64`, `cbcaot`, its runtime `cbcaot_exe`
-  and the library (`libc/`) beside xcc. cbcaot is built for x86-64-v3: its
+- `dist.sh` puts `cbcaot`, its runtime `cbcaot_exe` and the library (`libc/`)
+  beside xcc for x86-64 and arm64 on Linux, Windows and macOS (its head names
+  the files of each). cbcaot is built for x86-64-v3: its
   x86 pair needs the VEX forms. An xcc with no `XCC_LIBC_DIR` and no
   `XCC_CBCAOT` built in, and none given (`--libc-dir`, `--cbcaot`), takes `libc/` (else
   `src/tools/xcc/libc/`) and `cbcaot` beside itself (its own folder from

@@ -547,7 +547,7 @@ fi
 
 # ---- xcc's link: cbcaot, its runtime and xcc's C library (Linux x86-64 and Linux arm64) ----
 # xcc links a program by cbcaot --exec (tools/xcc/README.md, "The link"), so that xspe makes a kit where no system C
-# compiler is: the GUI's build takes the xcc beside it when cc is not on the PATH, and xcc takes cbcaot, cbcaot_exe
+# compiler is: the GUI's build takes the xcc beside it when no other is on the PATH, and xcc takes cbcaot, cbcaot_exe
 # and libc beside itself (on linux-arm64: cbcaot_a64, cbcaot_exe_a64, libcbcaot_lib_a64.so and libc, N2b).
 # On x86-64 cbcaot is built for the x86-64-v3 level (XSPE_CPU_MODEL): its x86 pair needs the VEX forms.
 if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
@@ -1000,6 +1000,31 @@ esac
 # ---- LICENSE, README, the archive ----
 
 cp "$tree/COPYING" "$stage/LICENSE"
+# with cbcaot beside it xcc makes a program of this system, and so a kit; on Windows it has no windows.h (issue #4410)
+xcc_files=
+if [ -n "$(find "$stage" -maxdepth 1 -name 'cbcaot*')" ]; then
+	xcc_files="
+  cbcaot*, libc/  what xcc links a program with (tools/cbcaot, tools/xcc/libc)"
+fi
+case $target in
+windows-*)
+	kitcc="xspe makes a kit with a C compiler that has the
+headers of Windows: put the folder of MinGW-w64's gcc.exe or clang.exe on the
+PATH. The xcc of this archive cannot make a kit on Windows yet."
+	xcc_note="xcc cannot make a kit on Windows yet: it has no windows.h." ;;
+*)
+	if [ -n "$xcc_files" ]; then
+		kitcc="xspe makes a kit with a C compiler: cc, gcc or
+clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
+Vulkan, FFmpeg or other library of the system."
+		xcc_note="xspe makes a kit with xcc where no other C compiler is on the PATH. For that
+keep xcc, cbcaot*, libcbcaot* and libc/ in one folder."
+	else
+		kitcc="xspe makes a kit with a C compiler: cc, gcc or
+clang on the PATH. The xcc of this archive has no linker for $target."
+		xcc_note="xcc cannot replace the C compiler that makes a kit on $target."
+	fi ;;
+esac
 case $os in
 linux | macos)
 	if [ "$bundle_src" = 1 ]; then
@@ -1008,8 +1033,7 @@ linux | macos)
     ./xspe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
-console). xspe makes a kit with a C compiler: cc on the PATH, or the one that
-CC names. xcc cannot make a kit yet (\"xcc\", below)."
+console). $kitcc"
 	else
 		start="Start it from this folder:
 
@@ -1018,8 +1042,7 @@ CC names. xcc cannot make a kit yet (\"xcc\", below)."
 On first launch, xspe downloads its source tree from GitHub into src/ using
 libgit2. Use Settings -> Update xspe sources (or ./xspe --sync ensure --src src)
 to pull updates from origin/main, or pass --src DIR for an existing checkout.
-xspe makes a kit with a C compiler: cc on the PATH, or the one that CC names.
-xcc cannot make a kit yet (\"xcc\", below)."
+$kitcc"
 	fi
 	if [ "$os" = macos ]; then
 		start="$start
@@ -1037,8 +1060,7 @@ windows)
     xspe.exe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
-console). xspe makes a kit with a C compiler: cc on the PATH, or the one that
-CC names. xcc cannot make a kit yet (\"xcc\", below)."
+console). $kitcc"
 	else
 		start="Start it from this folder:
 
@@ -1047,8 +1069,7 @@ CC names. xcc cannot make a kit yet (\"xcc\", below)."
 On first launch, xspe downloads its source tree from GitHub into src/ using
 libgit2. Use Settings -> Update xspe sources (or xspe.exe --sync ensure --src src)
 to pull updates from origin/main, or pass --src DIR for an existing checkout.
-xspe makes a kit with a C compiler: cc on the PATH, or the one that CC names.
-xcc cannot make a kit yet (\"xcc\", below)."
+$kitcc"
 	fi
 	;;
 dos)
@@ -1106,12 +1127,12 @@ if [ "$os" = dos ]; then
   LICENSE   the licence: GPL-3.0-or-later"
 elif [ "$bundle_src" = 1 ]; then
 	contents="  $item     the window of xspe (xmb, tools/gui)
-  $xcc_name      a C compiler (tools/xcc)
+  $xcc_name      a C compiler (tools/xcc)$xcc_files
   src/     the source code of this build
   LICENSE  the licence: GPL-3.0-or-later"
 else
 	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)
-  $xcc_name      a C compiler (tools/xcc)
+  $xcc_name      a C compiler (tools/xcc)$xcc_files
   LICENSE  the licence: GPL-3.0-or-later"
 fi
 
@@ -1148,8 +1169,9 @@ for this computer. Its programs run on the kit of the machine "cbc":
     ./$xcc_name --exe hello.cbc hello.c src/tools/xcc/libc/*.c
 
 The C library of xcc is in src/tools/xcc/libc. xcc with no arguments, and
-src/tools/xcc/README.md, tell more. xcc cannot yet replace the C compiler that
-makes a kit.
+src/tools/xcc/README.md, tell more.
+
+$xcc_note
 
 The source
 ----------

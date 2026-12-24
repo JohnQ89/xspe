@@ -580,6 +580,11 @@ static Node *target_node(Graph *g, Target *t)
 		list_split(g->cflags_type, &a);
 		for (size_t k = 0; k < t->lopts.n; k++)
 			strs_push(&a, t->lopts.v[k]);
+		/* a kit by xcc has xcc's own C library: with -lm alone xcc takes the system's shared one where its
+		   libm.so is (tools/xcc/README.md, "The link"), whose variable arguments it cannot all pass */
+		const char *id = cmk_get(g->m, "CMAKE_C_COMPILER_ID");
+		if (id && !strcmp(id, "XCC"))
+			strs_push(&a, "-static");
 		for (size_t k = 0; k < n->objs.n; k++)
 			strs_push(&a, n->objs.v[k]);
 		strs_push(&a, "-o");
@@ -1040,7 +1045,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	Cmk *m = cmk_new(say, NULL);
 	struct utsname u;
 	uname(&u);
-	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc (falling back to xcc) */
+	/* the compiler a -D CMAKE_C_COMPILER=... names (CMake's own way), else cc, gcc or clang, else xcc */
 	const char *ccdef = NULL;
 	for (const char **d = o->defs; d && *d; d++)
 		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
@@ -1049,16 +1054,23 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	if (ccdef && !strcmp(ccdef, "xcc")) {
 		cc = find_xcc(o->self);
 	} else {
-		cc = which(ccdef && *ccdef ? ccdef : "cc");
+		static const char *const names[] = {"cc", "gcc", "clang"};
+		if (ccdef && *ccdef)
+			cc = which(ccdef);
+		for (size_t i = 0; !cc && !(ccdef && *ccdef) && i < sizeof names / sizeof *names; i++)
+			cc = which(names[i]);
 		if (!cc && !(ccdef && *ccdef)) {
 			cc = find_xcc(o->self);
 			if (cc)
-				printf("-- cc is not on the PATH: the C compiler is xcc, %s\n", cc);
+				printf("-- no cc, gcc or clang on the PATH: the C compiler is xcc, %s\n", cc);
 		}
 	}
 	if (!cc) {
-		printf("error: no C compiler: %s is not on the PATH, nor xcc beside this program or on it (or give "
-		       "-D CMAKE_C_COMPILER=...)\n", ccdef && *ccdef ? ccdef : "cc");
+		if (ccdef && *ccdef)
+			printf("error: no C compiler: -D CMAKE_C_COMPILER=%s was not found\n", ccdef);
+		else
+			printf("error: no C compiler: none of cc, gcc and clang is on the PATH, nor xcc beside this program "
+			       "or on it (or give -D CMAKE_C_COMPILER=...)\n");
 		cmk_free(m);
 		return NULL;
 	}
