@@ -72,13 +72,13 @@ def git(*args, cwd):
     return r.stdout if r.returncode == 0 else None
 
 
-def machine_files(root: Path, machine: str, work: Path):
+def machine_files(root: Path, machine: str, gpu: str, work: Path):
     spec = importlib.util.spec_from_file_location('check_machines', root / 'tools/ci/check-machines.py')
     cm = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cm)
     script = work / 'resolve.cmake'
     script.write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
-    _, files, why = cm.resolve(root, 'cmake', work, script, machine, 'sw', 120)
+    _, files, why = cm.resolve(root, 'cmake', work, script, machine, gpu, 120)
     if why:
         sys.exit(f'step-sweep: {why}')
     return [f for f in files if Path(f).name not in ('main.lisp', 'show.lisp')]
@@ -497,6 +497,7 @@ def main() -> int:
     ap.add_argument('--made', action='append', default=[], metavar='FN', help="a function of the file that is made up: a ROM's read that a machine defines")
     ap.add_argument('--void', action='append', default=[], metavar='FN', help='a function whose result nobody reads')
     ap.add_argument('--object', action='append', default=[], metavar='NAME=FORM', help='the struct or array that a parameter or variable is')
+    ap.add_argument('--gpu', default='sw', help="the machine's files for this GPU, as check-machines.py names it")
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
     ap.add_argument('--timeout', type=int, default=600)
     ap.add_argument('--lisp', type=Path, nargs='+', help="these files, in the order they load, in place of MACHINE's")
@@ -514,7 +515,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix='step-sweep-') as tmp:
         work = args.keep.resolve() if args.keep else Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
-        files = [Path(f).resolve() for f in [*(args.lisp or machine_files(root, args.machine, work)), *args.also]]
+        files = [Path(f).resolve() for f in [*(args.lisp or machine_files(root, args.machine, args.gpu, work)), *args.also]]
         here = (root / file).resolve()
         if args.file and not args.lisp and here not in files:  # a chip that no machine has: after the machine's files
             files += [p for p in (here.parent / 'package.lisp', here) if p.is_file()]

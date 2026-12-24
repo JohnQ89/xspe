@@ -53,7 +53,7 @@ ctr --file src/sys/ctr/audio/csnd.lisp
     --shake *ch-counter*=0,800,7ff,10000 --shake *ch-holding*=0,1 --shake *ch-current*=0,7fff,-7fff --shake *ch-previous*=0,7fff,-7fff
     --shake *ch-vol-l*=0,8000,1 --shake *ch-vol-r*=0,8000,7fff --shake *ch-high*=0,1 --shake *ch-adpcm*=0,8000,7fff,588000
 ctr --file src/sys/ctr/audio/out.lisp
-    --real sound --rows 1500
+    --rows 1500 --steps out-frame --steps audio-frame --steps audio-csnd-frame
 dkong
 galaxian
 # the four channels' state set from outside: a counter from a trigger would take too long to run out
@@ -66,11 +66,11 @@ gb --file src/dev/audio/psg/psg.lisp
     --shake *wv-volume*=0,1,2,3 --shake *wv-dim*=0,1 --shake *wv-playing*=0,1 --shake *wv-ram* --shake *nz-width*=0,1 --shake *nz-shift*=0,1,d,e
     --shake *nz-lfsr*=0,1,2,3,7fff --shake *psg-banks*=0,1 --shake *fs-step*=0,1,2,3,4,5,6,7
 gba --file src/sys/gba/apu.lisp
-    --real sound --rows 1500
+    --rows 1500 --steps sound-out --steps sound-seq-event --steps sound-mix-event
 mc10
 # 24 operators; the master clock is a few samples ahead at most, or AUDIO-CATCH-UP does not end
 md --file src/sys/md/ym.lisp
-    --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --made audio-catch-up --not ym-eg-step-inc --not ym-step-eg
+    --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --among fms=0,1,2,3,4,5,6,7 --made audio-catch-up --not ym-eg-step-inc --not ym-step-eg
     --shake *ym-eg-state*=0,1,2,3 --shake *ym-eg* --shake *ym-eg*[0-17]=0,200,3e8,3ff --shake *ym-tl* --shake *ym-tl*[0-17]=0 --shake *ym-ar*
     --shake *ym-d1r* --shake *ym-d2r* --shake *ym-d1l* --shake *ym-rr* --shake *ym-rs*=0,1,2,3 --shake *ym-ssg* --shake *ym-ssg-inv*=0,1
     --shake *ym-alg*=0,1,2,3,4,5,6,7 --shake *ym-fb*=0,1,5,7 --shake *ym-pan*=0,1,2,3 --shake *ym-ams*=0,1,2,3 --shake *ym-am*=0,1
@@ -135,7 +135,7 @@ ps2 --file src/dev/audio/spu2/spu2.lisp
     --shake s.ram[408-408]=0,100,300,700 --shake s.ram[1a00-1bff]=0,0,1 --shake s.ram[1c00-1dff]=0,0,1 --shake s.ram[1e00-1fff]=0,0,1
     --shake s.left=0,1,2,80,100 --shake s.pending=0,1,200 --among b.noise-timer=0,3,7,100,20000 --clocks 3
 ps2 --file src/sys/ps2/spu2io.lisp
-    --real sound --rows 1500
+    --rows 1500 --steps iop-spu2-out
 # the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
 q35 --file src/dev/audio/sb16/dsp.lisp
     --object b=(make-sb) --object dma=(make-isadma) --steps dsp-catch-up --clocks 40 --among auto=0,1 --among out=0,1 --among signed=0,1
@@ -181,6 +181,6 @@ ti99 --file src/dev/audio/tms5220/tms5220.lisp
 toaplan1
 vectrex
 vita --file src/sys/vita/hle/audio.lisp
-    --real sound --rows 1500
+    --rows 1500 --gpu vk --steps audio-frame --steps mix-flush
 williams
 zxspec --file src/sys/zxspec/ula.lisp
