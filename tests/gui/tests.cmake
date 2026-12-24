@@ -23,6 +23,9 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
     add_test(NAME gui_builder_commands
         COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DCOMMANDS=ON -DSRC=${PROJECT_SOURCE_DIR}
             -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+    add_test(NAME gui_builder_nextcc
+        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DNEXT_CC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-nextcc -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
     # it fetches, checks and unpacks a published plan set as CMake does, and says the same (cmake/planset.cmake)
     add_test(NAME gui_builder_planset
         COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}

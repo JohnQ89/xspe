@@ -4,9 +4,11 @@
 # that the tree's files begin to use and the builder does not know stops it, and then no menu can make an emulator.
 # With TREE, a folder with a CMakeLists.txt, CMake and the builder configure it with one C compiler and write the same
 # answers.txt. With COMMANDS, no CMake file on the way to a kit has a command that the builder does not know, in the
-# branches of other machines too; those that it never comes to are below, each with its reason.
+# branches of other machines too; those that it never comes to are below, each with its reason. With NEXT_CC, a cc that makes
+# no program is passed over for the next one on the PATH, and one asked for by name is not.
 # cmake -DBUILDER=<xmbtools> [-DSCRIPT=<file>] [-DMACHINE=<name> -DSRC=<tree> -DOUT=<dir>]
-#   [-DTREE=<folder> -DCC=<C compiler> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>] -P builder.cmake
+#   [-DTREE=<folder> -DCC=<C compiler> -DGENERATOR=<CMake's> -DSRC=<tree> -DOUT=<dir>] [-DCOMMANDS=ON -DSRC=<tree>]
+#   [-DNEXT_CC=<C compiler> -DSRC=<tree> -DOUT=<dir>] -P builder.cmake
 cmake_minimum_required(VERSION 3.28)
 if(SCRIPT)
     execute_process(COMMAND ${CMAKE_COMMAND} -P ${SCRIPT} RESULT_VARIABLE want_rc OUTPUT_VARIABLE want ERROR_VARIABLE want)
@@ -70,6 +72,25 @@ if(TREE)
             message(FATAL_ERROR "the builder takes file(STRINGS ... ${words}): ${rc}\n${text}")
         endif()
     endforeach()
+endif()
+if(NEXT_CC)
+    file(REMOVE_RECURSE ${OUT})
+    file(MAKE_DIRECTORY ${OUT}/bad ${OUT}/good)
+    file(WRITE ${OUT}/bad/cc "#!/bin/sh\necho \"cannot execute 'cc1'\" >&2\nexit 3\n")
+    file(WRITE ${OUT}/good/cc "#!/bin/sh\nexec '${NEXT_CC}' \"$@\"\n")
+    file(CHMOD ${OUT}/bad/cc ${OUT}/good/cc PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    set(ENV{PATH} "${OUT}/bad:${OUT}/good:$ENV{PATH}")
+    set(run ${BUILDER} --build subleq --configure-only --src ${SRC} --out ${OUT}/kit)
+    execute_process(COMMAND ${run} RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    string(FIND "${text}" "passed over: ${OUT}/bad/cc cannot make a program" passed)
+    string(FIND "${text}" "the C compiler: ${OUT}/good/cc (" taken)
+    if(NOT rc EQUAL 0 OR passed EQUAL -1 OR taken EQUAL -1)
+        message(FATAL_ERROR "a cc that makes no program, and then one that does: ${rc}\n${text}")
+    endif()
+    execute_process(COMMAND ${run} -D CMAKE_C_COMPILER=${OUT}/bad/cc RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    if(rc EQUAL 0 OR NOT text MATCHES "error: the C compiler cannot make a program of [^\n]*exit status 3")
+        message(FATAL_ERROR "a cc by name that makes no program: ${rc}\n${text}")
+    endif()
 endif()
 if(COMMANDS)
     set(never

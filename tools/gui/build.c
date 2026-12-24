@@ -910,27 +910,6 @@ static int run_graph(Graph *g, Node *root, int jobs)
 
 /* ---- the compiler ---- */
 
-static char cc_layer[PATH_MAX]; /* the first compiler of MSYS2's or Cygwin's POSIX layer that was passed over */
-
-/* PATH is a C compiler that can make a kit: on Windows not one of the POSIX layer, whose programs are not Windows' */
-static int cc_runs(const char *path)
-{
-	if (!prog_runs(path))
-		return 0;
-	char *argv[] = {(char *)path, "-dumpmachine", NULL}, *out = NULL;
-	int layer = GUI_PATH_DOS && run_capture(argv, NULL, &out, NULL, 1) == 0 && out && prog_posix_layer(out);
-	free(out);
-	if (layer && !cc_layer[0])
-		snprintf(cc_layer, sizeof cc_layer, "%s", path);
-	return !layer;
-}
-
-static char *which_cc(const char *name, const char *list)
-{
-	char out[PATH_MAX];
-	return prog_find(name, list, GUI_PATH_DOS, cc_runs, out, sizeof out) ? xstrdup(out) : NULL;
-}
-
 /* the folder of the compiler CC first on the PATH: on Windows its own programs, and those it makes, find their DLLs there */
 static void cc_folder_first(const char *cc)
 {
@@ -1018,8 +997,9 @@ static int cc_ptr; /* the bytes of a pointer in what the compiler makes, CMake's
    checks its compiler: one that cannot (xcc with no cbcaot or library beside it, a sandbox that refuses its
    programs) is said here with its exit status, before a check or a file of the kit. The program is not run (cc_ptr is read
    out of its file, as CMake does it). Once a process: the GPUs of
-   kit_options configure again with the same compiler. 0 when it works */
-static int cc_works(const char *cc, const char *out)
+   kit_options configure again with the same compiler. With NEXT the search goes on past one that cannot, which is then no
+   error. 0 when it works */
+static int cc_works(const char *cc, const char *out, int next)
 {
 	static char done[PATH_MAX];
 	static int rc;
@@ -1048,7 +1028,10 @@ static int cc_works(const char *cc, const char *out)
 	fclose(f);
 	char *argv[] = {(char *)cc, "-o", exe, src, NULL};
 	rc = run_capture(argv, NULL, NULL, NULL, 0);
-	if (rc) {
+	if (rc && next) {
+		printf("-- passed over: %s cannot make a program of CMakeFiles/cctest.c: exit status %d (its messages are above)\n",
+		       cc, rc);
+	} else if (rc) {
 		snprintf(conf_err, sizeof conf_err, "the C compiler cannot make a program of CMakeFiles/cctest.c: exit "
 			 "status %d", rc);
 		printf("error: %s (%s, its messages are above)\n", conf_err, cc);
@@ -1073,6 +1056,46 @@ static int cc_works(const char *cc, const char *out)
 	return rc;
 }
 
+/* what the search for a C compiler passed over: the first of MSYS2's or Cygwin's POSIX layer, whose programs are not
+   Windows', and how many that make no program */
+static struct {
+	const char *out; /* cc_works' folder; none: the compiler is given by name, and not tried here */
+	int first;	 /* its folder comes first on the PATH before it runs */
+	char layer[PATH_MAX];
+	int broken;
+} cc_search;
+
+static int cc_takes(const char *path)
+{
+	if (!prog_runs(path))
+		return 0;
+	if (cc_search.first)
+		cc_folder_first(path);
+	char *argv[] = {(char *)path, "-dumpmachine", NULL}, *machine = NULL;
+	int layer = GUI_PATH_DOS && run_capture(argv, NULL, &machine, NULL, 1) == 0 && machine && prog_posix_layer(machine);
+	free(machine);
+	if (layer) {
+		if (!cc_search.layer[0])
+			snprintf(cc_search.layer, sizeof cc_search.layer, "%s", path);
+		printf("-- passed over: %s makes programs of MSYS2 or Cygwin, not of Windows\n", path);
+		return 0;
+	}
+	if (cc_search.out && cc_works(path, cc_search.out, 1)) {
+		cc_search.broken++;
+		return 0;
+	}
+	return 1;
+}
+
+static char *find_cc(const char *const *names, size_t n, const char *list)
+{
+	char out[PATH_MAX];
+	for (size_t i = 0; i < n; i++)
+		if (prog_find(names[i], list, GUI_PATH_DOS, cc_takes, out, sizeof out))
+			return xstrdup(out);
+	return NULL;
+}
+
 static char *find_xcc(const char *self)
 {
 	char out[PATH_MAX];
@@ -1091,43 +1114,40 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
 			ccdef = *d + 17;
 	char *cc = NULL;
-	cc_layer[0] = 0;
+	memset(&cc_search, 0, sizeof cc_search);
 	if (ccdef && !strcmp(ccdef, "xcc")) {
 		cc = find_xcc(o->self);
+	} else if (ccdef && *ccdef) {
+		cc_search.first = strpbrk(ccdef, "/\\") != NULL;
+		cc = find_cc(&ccdef, 1, getenv("PATH"));
 	} else {
 		static const char *const names[] = {"cc", "gcc", "clang"};
 		const size_t n = sizeof names / sizeof *names;
 		char bins[PATH_MAX];
-		if (ccdef && *ccdef) {
-			cc = which_cc(ccdef, getenv("PATH"));
-			if (cc && strpbrk(ccdef, "/\\"))
-				cc_folder_first(cc);
-		} else {
-			for (size_t i = 0; !cc && i < n; i++)
-				cc = which_cc(names[i], getenv("PATH"));
-			if (!cc && cc_layer[0] && prog_msys_bins(cc_layer, bins, sizeof bins)) {
-				for (size_t i = 0; !cc && i < n; i++)
-					cc = which_cc(names[i], bins);
-				if (cc) {
-					printf("-- %s makes programs of MSYS2, not of Windows: the C compiler is %s\n", cc_layer, cc);
-					cc_folder_first(cc);
-				}
-			}
-			if (!cc && !cc_layer[0]) {
-				cc = find_xcc(o->self);
-				if (cc)
-					printf("-- no cc, gcc or clang on the PATH: the C compiler is xcc, %s\n", cc);
-			}
+		cc_search.out = o->out;
+		cc = find_cc(names, n, getenv("PATH"));
+		if (!cc && cc_search.layer[0] && prog_msys_bins(cc_search.layer, bins, sizeof bins)) {
+			cc_search.first = 1;
+			cc = find_cc(names, n, bins);
+		}
+		if (!cc && !cc_search.layer[0]) {
+			cc = find_xcc(o->self);
+			if (cc)
+				printf("-- no cc, gcc or clang %s: the C compiler is xcc, %s\n",
+				       cc_search.broken ? "that works is on the PATH" : "is on the PATH", cc);
 		}
 	}
 	if (!cc) {
-		if (cc_layer[0])
+		if (cc_search.layer[0])
 			printf("error: %s makes programs of MSYS2 or Cygwin, not of Windows, and so no kit. Install a C compiler for "
 			       "Windows, MSYS2's of UCRT64 (pacman -S mingw-w64-ucrt-x86_64-gcc) or llvm-mingw, and put the folder of "
 			       "its gcc.exe or clang.exe on the PATH\n",
-			       cc_layer);
+			       cc_search.layer);
 		else if (ccdef && *ccdef)
 			printf("error: no C compiler: -D CMAKE_C_COMPILER=%s was not found\n", ccdef);
+		else if (cc_search.broken)
+			printf("error: no C compiler: of cc, gcc and clang, those on the PATH make no program (each is named above with "
+			       "its messages), and no xcc is beside this program or on it (or give -D CMAKE_C_COMPILER=...)\n");
 		else
 			printf("error: no C compiler: none of cc, gcc and clang is on the PATH, nor xcc beside this program "
 			       "or on it (or give -D CMAKE_C_COMPILER=...)\n");
@@ -1137,7 +1157,7 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	char id[64], ver[64];
 	compiler_id(cc, id, sizeof id, ver, sizeof ver);
 	printf("-- the C compiler: %s (%s %s)\n", cc, id, ver);
-	if (cc_works(cc, o->out)) {
+	if (cc_works(cc, o->out, 0)) {
 		cmk_free(m);
 		free(cc);
 		return NULL;
