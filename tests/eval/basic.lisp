@@ -134,3 +134,13 @@
 (format t "loop-finish finally ~A~%" (loop with n = 0 for i from 0 do (when (= i 3) (loop-finish)) (incf n) finally (return (list n i))))
 (format t "loop-finish nested ~A~%"
         (loop for i below 3 collect (loop for j from 0 do (when (> j i) (loop-finish)) collect j)))
+;; SETF of the composed list accessors
+(format t "setf cxr ~S~%"
+        (let ((x (list (list 1 2) 3 4 5)))
+          (setf (caar x) :a (cadr x) :b (caddr x) :c (cadddr x) :d)
+          (setf (cdar x) (list :e))
+          (let ((y (list 1 2 3 4)))
+            (setf (cddr y) (list :f))
+            (setf (cdddr x) (list :g))
+            (list x y))))
+(format t "ldiff ~S ~S ~S~%" (let ((x (list 1 2 3))) (ldiff x (cddr x))) (ldiff (list 1 2) 3) (ldiff (list 1) nil))

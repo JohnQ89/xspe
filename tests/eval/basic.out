@@ -100,4 +100,6 @@ copy-list dotted (1 2 . 3)
 loop-finish (1 2 3)
 loop-finish finally (3 3)
 loop-finish nested ((0) (0 1) (0 1 2))
+setf cxr (((:A :E) :B :C :G) (1 2 :F))
+ldiff (1 2) (1 2) (1)
 [exit 0]

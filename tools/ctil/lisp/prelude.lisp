@@ -312,10 +312,25 @@
             `(let ((,(car stores) (the ,type ,(car stores)))) ,setter)
             `(the ,type ,getter))))
 
+;; the conses of LIST before the tail OBJECT, copied; all of them when OBJECT is no tail [CLHS ldiff]
+(%defun ldiff (list object)
+  (let ((out nil))
+    (loop
+      (when (eql list object) (return (nreverse out)))
+      (when (atom list) (return (nconc (nreverse out) list)))
+      (push (pop list) out))))
+
 (%defun (setf car) (v x) (rplaca x v) v)
 (%defun (setf cdr) (v x) (rplacd x v) v)
 (%defun (setf first) (v x) (rplaca x v) v)
 (%defun (setf rest) (v x) (rplacd x v) v)
+(%defun (setf caar) (v x) (rplaca (car x) v) v)
+(%defun (setf cadr) (v x) (rplaca (cdr x) v) v)
+(%defun (setf cdar) (v x) (rplacd (car x) v) v)
+(%defun (setf cddr) (v x) (rplacd (cdr x) v) v)
+(%defun (setf caddr) (v x) (rplaca (cdr (cdr x)) v) v)
+(%defun (setf cdddr) (v x) (rplacd (cdr (cdr x)) v) v)
+(%defun (setf cadddr) (v x) (rplaca (cdr (cdr (cdr x))) v) v)
 (%defun (setf second) (v x) (rplaca (cdr x) v) v)
 (%defun (setf third) (v x) (rplaca (cdr (cdr x)) v) v)
 (%defun (setf fourth) (v x) (rplaca (nthcdr 3 x) v) v)
