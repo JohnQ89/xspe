@@ -17,7 +17,7 @@
  *    values; struct and array values are pointers to that storage.
  */
 #ifndef _WIN32
-#define _DEFAULT_SOURCE /* mkstemp and fdopen under -std=c99 */
+#define _DEFAULT_SOURCE /* mkdtemp under -std=c99 */
 #endif
 #include "lower.h"
 #include "engine.h"
@@ -12176,23 +12176,23 @@ static void pfx_add(FILE *dst, unsigned char *outbuf, size_t *outn, const void *
 }
 
 /* a temporary file that goes with its last close: in TMPDIR where that is set, for tmpfile() takes /tmp alone, which
- * a quota or a small tmpfs may not let hold a kit's C */
+ * a quota or a small tmpfs may not let hold a kit's C. A folder of its own holds it for a moment: mkdtemp takes no
+ * name that is there already, and xcc's library, by which ctil is built too, has it and no mkstemp */
 static FILE *ctil_tmpfile(void)
 {
 #ifndef _WIN32
 	const char *dir = getenv("TMPDIR");
 	if (dir && *dir) {
-		char path[4096];
-		int n = snprintf(path, sizeof path, "%s/ctil-XXXXXX", dir);
-		if (n > 0 && (size_t)n < sizeof path) {
-			int fd = mkstemp(path);
+		char folder[4096], path[4096 + 2];
+		int n = snprintf(folder, sizeof folder, "%s/ctil-XXXXXX", dir);
+		if (n > 0 && (size_t)n < sizeof folder) {
 			FILE *f;
-			if (fd < 0)
+			if (!mkdtemp(folder))
 				return NULL;
+			snprintf(path, sizeof path, "%s/c", folder);
+			f = fopen(path, "w+b");
 			unlink(path);
-			f = fdopen(fd, "w+b");
-			if (!f)
-				close(fd);
+			rmdir(folder);
 			return f;
 		}
 	}

@@ -442,7 +442,7 @@ if(NOT WIN32)
     list(TRANSFORM XSPE_CORE REPLACE "(.+)" "'\\1'" OUTPUT_VARIABLE xspe_core_quoted)
     list(JOIN xspe_core_quoted " " xspe_core_args)
     add_test(NAME ctil_emit_full COMMAND sh -c
-        "trap '' XFSZ; ulimit -f 4; exec '$<TARGET_FILE:ctil>' --emit '${CMAKE_CURRENT_BINARY_DIR}/emit_full.c' ${xspe_core_args} '${PROJECT_SOURCE_DIR}/tools/ctil/tests/emitfull.lisp'")
+        "trap '' XFSZ; ulimit -f 4; TMPDIR='${CMAKE_CURRENT_BINARY_DIR}' exec '$<TARGET_FILE:ctil>' --emit '${CMAKE_CURRENT_BINARY_DIR}/emit_full.c' ${xspe_core_args} '${PROJECT_SOURCE_DIR}/tools/ctil/tests/emitfull.lisp'")
     set_tests_properties(ctil_emit_full PROPERTIES PASS_REGULAR_EXPRESSION "ctil: [^\n]*cannot write")
 endif()
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
