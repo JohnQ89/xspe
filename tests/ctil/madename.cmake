@@ -3,10 +3,11 @@
 # a search and after a collection, and a kit's C would be new to the compiler's cache with nothing changed.
 # cmake -DCTIL=<ctil> "-DINPUT=files..." -DOUT=<dir> -P madename.cmake
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 foreach(made 0 12345)
-    execute_process(COMMAND ${CTIL} --set made=${made} --emit ${OUT}/${made}.c ${INPUT} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    execute_process(COMMAND ${CTIL} --set made=${made} --emit ${OUT}/${made}.c ${ctil_cache_args} ${INPUT} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil_madename: ctil ended with ${rc}:\n${out}${err}")
     endif()

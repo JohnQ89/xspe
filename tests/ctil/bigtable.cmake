@@ -3,9 +3,10 @@
 # (tests/ctil/bigtable.lisp): a packed table is printed from its bytes.
 # cmake -DCTIL=<ctil> -DINPUT=<file> -DOUT=<dir> -P bigtable.cmake
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/bigtable.c ${INPUT} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+execute_process(COMMAND ${CTIL} --emit ${OUT}/bigtable.c ${ctil_cache_args} ${INPUT} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil_bigtable: ctil ended with ${rc}:\n${out}${err}")
 endif()
