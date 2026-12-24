@@ -22,8 +22,7 @@
 (declaim (type u8 *apk-mounted*)
          (type u32 *apk-entry-count* *apk-name-used* *apk-pool-cursor*)
          (type (simple-array (unsigned-byte 8) (32768)) *apk-names*)
-         (type (simple-array (unsigned-byte 32) (512)) *apk-name-off* *apk-name-hash*
-                                                       *apk-data-ea* *apk-data-size* *apk-crc*)
+         (type (simple-array (unsigned-byte 32) (512)) *apk-name-off* *apk-crc*)
          (type (simple-array (unsigned-byte 16) (512)) *apk-name-len* *apk-method*))
 
 (defparameter *apk-mounted* 0)
@@ -34,9 +33,7 @@
 (defparameter *apk-names* (make-array 32768 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *apk-name-off* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *apk-name-len* (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *apk-name-hash* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *apk-data-ea* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *apk-data-size* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-tables (512 32) *apk-name-hash* *apk-data-ea* *apk-data-size*)
 (defparameter *apk-method* (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *apk-crc* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 

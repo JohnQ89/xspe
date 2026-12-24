@@ -66,10 +66,8 @@
                *mod-bias* *mod-entry* *mod-strtab* *mod-strsz* *mod-symtab* *mod-syment*
                *mod-hash* *mod-rela* *mod-relasz* *mod-relaent* *mod-jmprel* *mod-pltrelsz*
                *mod-init* *mod-init-array* *mod-init-arraysz* *mod-seg-end*)
-         (type (simple-array (unsigned-byte 32) (32)) *mod-name-hash* *mod-needed-count*)
          (type (simple-array (unsigned-byte 64) (512)) *mod-needed*)
          (type (simple-array (unsigned-byte 32) (2048)) *exp-hash*)
-         (type (simple-array (unsigned-byte 64) (2048)) *exp-name-va* *exp-addr*)
          (type (simple-array (unsigned-byte 8) (2048)) *exp-weak*)
          (type (simple-array (unsigned-byte 64) (128)) *init-fns*))
 
@@ -87,29 +85,17 @@
 (defparameter *exp-count* 0)
 (defparameter *init-fn-count* 0)
 
-(defparameter *mod-bias* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-entry* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-strtab* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-strsz* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-symtab* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (32 64) *mod-bias* *mod-entry* *mod-strtab* *mod-strsz* *mod-symtab*)
 (defparameter *mod-syment* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 24))
-(defparameter *mod-hash* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-rela* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-relasz* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (32 64) *mod-hash* *mod-rela* *mod-relasz*)
 (defparameter *mod-relaent* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 24))
-(defparameter *mod-jmprel* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-pltrelsz* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-init* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-init-array* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-init-arraysz* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-seg-end* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mod-name-hash* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mod-needed-count* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(define-tables (32 64) *mod-jmprel* *mod-pltrelsz* *mod-init* *mod-init-array* *mod-init-arraysz*
+  *mod-seg-end*)
+(define-tables (32 32) *mod-name-hash* *mod-needed-count*)
 (defparameter *mod-needed* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defparameter *exp-hash* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *exp-name-va* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *exp-addr* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (2048 64) *exp-name-va* *exp-addr*)
 (defparameter *exp-weak* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *init-fns* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 

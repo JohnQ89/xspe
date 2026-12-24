@@ -16,35 +16,14 @@
 (defconstant +jni-hook-count+     32) ; hook IDs 64..95
 
 ;; JNI hook IDs (64..86; disjoint from bionic hooks 1..31)
-(defconstant +jni-destroy-vm+         64)
-(defconstant +jni-attach-thread+      65)
-(defconstant +jni-detach-thread+      66)
-(defconstant +jni-get-env+            67)
-(defconstant +jni-get-version+        68)
-(defconstant +jni-find-class+         69)
-(defconstant +jni-exception-occurred+ 70)
-(defconstant +jni-exception-clear+    71)
-(defconstant +jni-delete-local-ref+   72)
-(defconstant +jni-get-method-id+      73)
-(defconstant +jni-call-int-method+    74)
-(defconstant +jni-get-static-mid+     75)
-(defconstant +jni-call-static-int+    76)
-(defconstant +jni-new-string-utf+     77)
-(defconstant +jni-get-string-len+     78)
-(defconstant +jni-get-string-chars+   79)
-(defconstant +jni-rel-string-chars+   80)
-(defconstant +jni-get-array-len+      81)
-(defconstant +jni-new-int-array+      82)
-(defconstant +jni-get-int-region+     83)
-(defconstant +jni-set-int-region+     84)
-(defconstant +jni-exception-check+    85)
-(defconstant +jni-unknown+            86)
+(define-ids 64 +jni-destroy-vm+ +jni-attach-thread+ +jni-detach-thread+ +jni-get-env+ +jni-get-version+
+  +jni-find-class+ +jni-exception-occurred+ +jni-exception-clear+ +jni-delete-local-ref+ +jni-get-method-id+
+  +jni-call-int-method+ +jni-get-static-mid+ +jni-call-static-int+ +jni-new-string-utf+ +jni-get-string-len+
+  +jni-get-string-chars+ +jni-rel-string-chars+ +jni-get-array-len+ +jni-new-int-array+ +jni-get-int-region+
+  +jni-set-int-region+ +jni-exception-check+ +jni-unknown+)
 
 ;; Reference kinds in *jni-ref-kind* (0 = free; 1-based guest handle = idx + 1)
-(defconstant +jni-ref-free+      0)
-(defconstant +jni-ref-class+     1)
-(defconstant +jni-ref-string+    2)
-(defconstant +jni-ref-intarray+  3)
+(define-ids 0 +jni-ref-free+ +jni-ref-class+ +jni-ref-string+ +jni-ref-intarray+)
 (defconstant +jni-max-refs+      256)
 
 (declaim (type u8 *jni-exception*)

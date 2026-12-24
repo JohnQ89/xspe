@@ -24,6 +24,21 @@
 
 (in-package :os.android)
 
+;;; ---- The shapes the layer's tables are written in --------------------------------------
+
+(defmacro define-tables ((size bits &optional (initial 0)) &rest names)
+  "Each of NAMES a table of SIZE (unsigned-byte BITS), each element INITIAL."
+  `(progn
+     (declaim (type (simple-array (unsigned-byte ,bits) (,size)) ,@names))
+     ,@(mapcar (lambda (n)
+                 `(defparameter ,n (make-array ,size :element-type '(unsigned-byte ,bits) :initial-element ,initial)))
+               names)))
+
+(defmacro define-ids (first &rest names)
+  "Each of NAMES a constant: FIRST, FIRST + 1, ..."
+  (let ((id (- first 1)))
+    `(progn ,@(mapcar (lambda (n) (setq id (+ id 1)) `(defconstant ,n ,id)) names))))
+
 (declaim (type u8 *android-stop* *frame-done*)
          (type u32 *exit-code*)
          (type u64 *frames*))
@@ -94,17 +109,14 @@
 (defconstant +max-mallocs+ 256)
 
 (declaim (type u64 *brk-cur* *mmap-cursor* *malloc-cursor* *malloc-used*)
-         (type (simple-array (unsigned-byte 64) (256)) *mmap-addr* *mmap-len* *malloc-addr* *malloc-sz*)
          (type (simple-array (unsigned-byte 8) (256)) *mmap-used* *malloc-live*))
 (defparameter *brk-cur* +brk-base+)
 (defparameter *mmap-cursor* +mmap-base+)
 (defparameter *malloc-cursor* +malloc-base+)
 (defparameter *malloc-used* 0)
-(defparameter *mmap-addr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mmap-len* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (256 64) *mmap-addr* *mmap-len*)
 (defparameter *mmap-used* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *malloc-addr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *malloc-sz* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (256 64) *malloc-addr* *malloc-sz*)
 (defparameter *malloc-live* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun android-read8 (va)

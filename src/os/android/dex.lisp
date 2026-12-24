@@ -58,19 +58,13 @@
 (defparameter *dex-str-len* 0)
 (defparameter *dex-proto-wide* 0)
 
-(defmacro define-dex-tables (size bits &rest names)
-  `(progn
-     (declaim (type (simple-array (unsigned-byte ,bits) (,size)) ,@names))
-     ,@(mapcar (lambda (n) `(defparameter ,n (make-array ,size :element-type '(unsigned-byte ,bits) :initial-element 0)))
-               names)))
-
 ;; a class by its index, a method by its jmethodID less one; -name-ea and -name-len: its name in the DEX file, 0 for
 ;; one of src/os/android/java
-(define-dex-tables 65536 32
+(define-tables (65536 32)
   *dex-cls-hash* *dex-cls-super* *dex-cls-flags* *dex-cls-name-ea* *dex-cls-name-len*
   *dex-mth-cls* *dex-mth-name-hash* *dex-mth-sig-hash* *dex-mth-name-ea* *dex-mth-name-len*
   *dex-mth-flags* *dex-mth-code-ea* *dex-mth-code-units*)
-(define-dex-tables 65536 16 *dex-mth-regs* *dex-mth-ins*)
+(define-tables (65536 16) *dex-mth-regs* *dex-mth-ins*)
 (defparameter *dex-vreg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defmacro define-dex-class-index ()

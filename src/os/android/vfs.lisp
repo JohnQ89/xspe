@@ -40,9 +40,7 @@
 
 (declaim (type u32 *vfs-root-len* *elf-dir-len*)
          (type (simple-array (unsigned-byte 8) (512)) *vfs-root* *elf-dir*)
-         (type (simple-array (unsigned-byte 8) (64)) *fd-used* *fd-kind*)
-         (type (simple-array (unsigned-byte 32) (64)) *fd-host* *fd-flags*)
-         (type (simple-array (unsigned-byte 64) (64)) *fd-pos* *fd-size*))
+         (type (simple-array (unsigned-byte 8) (64)) *fd-used* *fd-kind*))
 
 (defparameter *vfs-root* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *vfs-root-len* 0)
@@ -51,10 +49,8 @@
 
 (defparameter *fd-used* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fd-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)) ; 0=host file, 1=APK entry
-(defparameter *fd-host* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *fd-flags* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *fd-pos* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *fd-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-tables (64 32) *fd-host* *fd-flags*)
+(define-tables (64 64) *fd-pos* *fd-size*)
 
 (defun vfs-reset ()
   "Close any open guest VFS file descriptors and clear the fd table (preserves *vfs-root*)."

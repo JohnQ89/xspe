@@ -7,6 +7,9 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
 
 ## Scope
 
+- **Shapes of the tables:** `define-tables` (typed arrays of one size and element type) and
+  `define-ids` (IDs that the layer chooses, in sequence) in `mem.lisp`; `define-name-lookup` (a hook
+  ID by the guest's symbol name) in `svc.lisp`. Values that a specification gives stay written out.
 - **Package:** `:os.android` (`(:use :cl :core :lib)` — no guest CPU ISA or host GPU/CPU backend
   dependency).
 - **Memory & bionic TLS (`mem.lisp`):** 39-bit wide guest virtual address space
