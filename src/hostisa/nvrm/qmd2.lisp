@@ -131,16 +131,19 @@ Blackwell: 384) -> its bytes."
                 (nvrm-qmd3-set-cbuf-body ,get32 ,set32 ,arg-off ,slot ,cb-gpu-va ,cb-bytes)))))
 
 (defmacro nvrm-qmd-set-release-class-body (get32 set32 arg-off class-id slot sem-gpu-va payload)
-  "Configure RELEASE slot SLOT of the QMD of CLASS-ID's version at ARG-OFF; of v5.00 only slot 0 is described."
+  "Configure RELEASE slot SLOT of the QMD of CLASS-ID's version at ARG-OFF -> 1, or 0 and nothing written: of v5.00
+only slot 0 is described (qmd5.lisp)."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 5)
        (if (= ,slot 0)
-           (nvrm-qmd5-set-release-body ,get32 ,set32 ,arg-off ,sem-gpu-va ,payload)
-           (error "nvrm: of QMD 05_00 only release slot 0 is described (qmd5.lisp)"))
-       (if (= (nvrm-qmd-major-for-class ,class-id) 2)
-           (nvrm-qmd2-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
-           (if (= (nvrm-qmd-major-for-class ,class-id) 1)
-               (nvrm-qmd1-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
-               (nvrm-qmd3-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)))))
+           (progn (nvrm-qmd5-set-release-body ,get32 ,set32 ,arg-off ,sem-gpu-va ,payload) 1)
+           0)
+       (progn
+         (if (= (nvrm-qmd-major-for-class ,class-id) 2)
+             (nvrm-qmd2-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
+             (if (= (nvrm-qmd-major-for-class ,class-id) 1)
+                 (nvrm-qmd1-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)
+                 (nvrm-qmd3-set-release-body ,get32 ,set32 ,arg-off ,slot ,sem-gpu-va ,payload)))
+         1)))
 
 (defmacro nvrm-qmd-set-shared-class-body (get32 set32 arg-off class-id shared-bytes barrier-count)
   "Configure shared memory and BARRIER_COUNT of the QMD of CLASS-ID's version at ARG-OFF."
@@ -171,7 +174,7 @@ Blackwell: 384) -> its bytes."
     (nvrm-qmd-set-cbuf-class-body w-get w-set byte-off class-id slot cb-gpu-va cb-bytes)))
 
 (defun nvrm-qmd-set-release (words byte-off class-id slot sem-gpu-va payload)
-  "Configure RELEASE slot SLOT of the QMD of CLASS-ID's version in WORDS at BYTE-OFF."
+  "Configure RELEASE slot SLOT of the QMD of CLASS-ID's version in WORDS at BYTE-OFF -> 1, or 0: no such slot there."
   (declare (type (simple-array u32 (*)) words) (type u32 byte-off class-id slot payload) (type u64 sem-gpu-va))
   (macrolet ((w-get (o) `(aref words (ash ,o -2)))
              (w-set (o v) `(setf (aref words (ash ,o -2)) ,v)))

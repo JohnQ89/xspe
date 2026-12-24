@@ -959,7 +959,8 @@ memory physically on the subdevice); updates vram-kib -> RM status."
                                 arg-off class-id slot cb-gpu-va cb-bytes))
 
 (defun nvrm-arg-qmd-set-release (arg-off class-id slot sem-gpu-va payload)
-  "Configure RELEASE slot SLOT (0 or 1) of CLASS-ID's QMD, a 4-word FE_SYSMEMBAR release, at ARG-OFF."
+  "Configure RELEASE slot SLOT (0 or 1) of CLASS-ID's QMD, a 4-word FE_SYSMEMBAR release, at ARG-OFF -> 1, or 0:
+no such slot in that version."
   (declare (type u32 arg-off class-id slot payload) (type u64 sem-gpu-va))
   (nvrm-qmd-set-release-class-body host-nvrm-arg-get32 host-nvrm-arg-set32
                                    arg-off class-id slot sem-gpu-va payload))

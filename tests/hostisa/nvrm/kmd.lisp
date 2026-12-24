@@ -161,6 +161,12 @@
     (nvrm-qmd-init w 0 cls #x100000 1 1 1 8 1 1 gprs)
     (nvrm-words-get-bits w 0 1128 1136)))
 (check-eq "blackwell-registers" (qmd-registers #xCEC0 5) (nvrm-qmd3-round-gpr-count 5))
+;; a release slot that a version does not describe is refused, with nothing written
+(let ((q (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0)))
+  (check-eq "blackwell-release-1" (nvrm-qmd-set-release q 0 #xCEC0 1 #x100001000 #xC0DE0002) 0)
+  (check-eq "blackwell-release-1-words" (count 0 q) 96)
+  (check-eq "blackwell-release-0" (nvrm-qmd-set-release q 0 #xCEC0 0 #x100001000 #xC0DE0001) 1)
+  (check-eq "ada-release-1" (nvrm-qmd-set-release q 0 #xC9C0 1 #x100001000 #xC0DE0002) 1))
 
 ;; The host's 3D class tables: a method, a field and a value of each, by NVIDIA's names, against the numbers of the
 ;; class headers ([OPENGPUDOC] clb197.h, clc797.h), and one that only Ampere has. The compute classes of the same
