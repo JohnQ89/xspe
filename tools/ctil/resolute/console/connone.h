@@ -35,6 +35,18 @@ void CTIL_N(host_ps1_gpu_record)(uint32_t port, uint32_t w)
 uint32_t CTIL_N(host_code_epoch_kern)(void) { return 0; }
 #endif
 
+/* there is no auxiliary vector, so no feature of the host is known, and the core's kernels of the host's crypto
+ * instructions (src/core/crypto) are not made: the portable code runs. A kernel that is asked for all the same is
+ * refused: the region is full, and nothing ran */
+uint32_t CTIL_N(host_auxv_ok)(void) { return 0; }
+uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
+uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len) { (void)buf, (void)len; return 0xFFFFFFFFu; }
+uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	(void)entry, (void)ea, (void)blocks, (void)rk, (void)iv;
+	return 0;
+}
+
 /* a fresh, empty directory for a setting: a console has no temporary directory that is emptied, so the run asks for
  * --fs-root */
 int32_t CTIL_N(host_setting_fresh_dir)(const char *name)
