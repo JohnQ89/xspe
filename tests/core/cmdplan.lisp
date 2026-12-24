@@ -46,7 +46,7 @@
                     :cache-reads (:v-cache :t-cache :p-cache) :cache-dirties (:wb-color) :inside :batch :cost 4 :role-rank 70)
   (DEV_COPY_OUT     :queue :dma :reads (:dma) :mem-reads (:c-mem) :mem-writes (:host-mem) :forbids (:batch) :cost 3 :role-rank 60)
   (DEV_PATCH_PROG   :queue :dma :reads (:dma) :mem-writes (:p-mem) :forbids (:batch) :cost 3 :role-rank 60)
-  (DEV_SET_FENCE    :queue :sync :mem-writes (:fence-mem) :forbids (:batch) :cost 10 :role-rank 90)
+  (DEV_SET_FENCE    :queue :sync :mem-writes (:fence-mem) :forbids (:batch) :post-op t :cost 10 :role-rank 90)
   (DEV_FLIP         :queue :disp :mem-reads (:c-mem) :forbids (:batch) :clobbers (:obj :dma :target :blend :prog :p-cursor) :cost 40 :role-rank 95))
 
 ;; 1. Transitive initial-state synthesis + missing required state reporting

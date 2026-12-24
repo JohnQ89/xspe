@@ -343,4 +343,144 @@
     (format t "case 7 (wait-in-batch, incremental, post-flip re-init): stage2 synth=0, stage5 synth=~D ok~%"
             (length (getf (fifth reps) :synthesized)))))
 
+;;; ---- 8. Review regressions: live acquire->draw->release, unwaited flip, NV0039 domains, WAR, cross-stage depth
+
+;; 8a. Live rsx-run: wait for label A = 5, draw, BACK_END_WRITE_SEMAPHORE_RELEASE to label B -> idle & B written!
+(let ((stages (list
+               '((NV406E_SET_CONTEXT_DMA_SEMAPHORE #x66606660)
+                 (NV406E_SEMAPHORE_OFFSET #x80)
+                 (NV406E_SEMAPHORE_ACQUIRE 5))
+               (append (make-draw-goal)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+               '((NV4097_SET_SEMAPHORE_OFFSET #x90)
+                 (NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE #x77)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    ;; Must NOT synthesize any extra NV406E_SEMAPHORE_ACQUIRE!
+    (check "acquire->draw->release has exactly 1 NV406E_SEMAPHORE_ACQUIRE"
+           (= (length (all-pos-of 'NV406E_SEMAPHORE_ACQUIRE all)) 1))
+    (check "acquire->draw->release verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+    (let* ((r (new-rsx))
+           (words (rsx-assemble #x1000 all))
+           (lbase (rsx-label-base r)))
+      ;; Seed label A (#x80) = 5 and label B (#x90) = 0 in label memory
+      (mem-write 32 (+ lbase #x80) 5)
+      (mem-write 32 (+ lbase #x90) 0)
+      (load-commands #x1000 words)
+      (set-put (+ #x1000 (* 4 (length words))))
+      (rsx-run r 500)
+      (check "live RSX-RUN acquire->draw->release finishes idle (not blocked)" (= (rsx-status r) +rsx-idle+))
+      (check "live RSX-RUN wrote release label B (#x77 with RSX bytes 0<->2 swapped)" (= (mem-read 32 (+ lbase #x90)) #x00770000)))))
+
+;; 8b. Draw after flip with NO wait-flip: no auto barrier drains :display (never synthesizes SEMAPHORE_ACQUIRE 0!)
+;;     and RSX-VERIFY-ORDER rejects the unwaited post-flip draw!
+(multiple-value-bind (bar cost)
+    (cmdplan-cache-cover :rsx :need-drains '(:display))
+  (declare (ignore cost))
+  (check "no auto barrier covers :display drain (NV406E_SEMAPHORE_ACQUIRE has :barrier-p nil)" (null bar)))
+(multiple-value-bind (pre-flip ctx0 reps0)
+    (rsx-plan-stages
+     (list (append (make-draw-goal)
+                   '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+           '((GCM_FLIP_COMMAND 0)))
+     :complete-context t)
+  (declare (ignore reps0))
+  (multiple-value-bind (post-draw ctx1 rep1)
+      (rsx-plan-order (append (make-draw-goal :surface #x1080000)
+                              '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                      :context ctx0 :complete-context t :insert-barriers nil)
+    (declare (ignore ctx1 rep1))
+    (let ((ver (rsx-verify-order (append pre-flip post-draw))))
+      (check "RSX-VERIFY-ORDER rejects draw after unwaited flip (undrained :DISPLAY)"
+             (and (eq (car ver) :error)
+                  (some (lambda (e) (and (eq (third e) :cross-queue-war) (member :display (fourth e)))) (second ver)))))))
+
+;; 8c. NV0039 main->local texture upload automatically triggers INVALIDATE_L2 before draw; unknown DMA has no domains
+(let ((stages (list
+               '((NV0039_SET_OBJECT #x31337303)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0001)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0000)
+                 (NV0039_OFFSET_IN #x10000) (NV0039_OFFSET_OUT #x1300000)
+                 (NV0039_PITCH_IN 64) (NV0039_PITCH_OUT 64)
+                 (NV0039_LINE_LENGTH_IN 64) (NV0039_LINE_COUNT 8)
+                 (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0))
+               (append (make-draw-goal)
+                       '(((NV4097_SET_TEXTURE_OFFSET 0) #x1300000)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1301000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-not (pos-of 'NV0039_BUFFER_NOTIFY all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all))
+          (p-be (pos-of 'NV4097_SET_BEGIN_END all)))
+      (check "NV0039 main->local upload synthesizes INVALIDATE_L2 between copy and draw"
+             (and p-not p-l2 p-be (< p-not p-l2 p-be))))))
+(multiple-value-bind (mr mw) (rsx-nv0039-domains nil nil)
+  (check "unknown NV0039 DMA handles yield nil domains (refused by rsx-plan-order)" (and (null mr) (null mw))))
+
+;; 8d. Single-stage WAR preservation: copy then clear keeps copy before clear; mid-stage SET_CULL_FACE stays between draws
+(let* ((stage-cc '((NV0039_SET_OBJECT #x31337303)
+                   (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                   (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                   (NV0039_OFFSET_IN #x1000000) (NV0039_OFFSET_OUT #x20000)
+                   (NV0039_PITCH_IN 512) (NV0039_PITCH_OUT 512)
+                   (NV0039_LINE_LENGTH_IN 512) (NV0039_LINE_COUNT 64)
+                   (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)
+                   (NV4097_SET_COLOR_CLEAR_VALUE #xFF202040)
+                   (NV4097_CLEAR_SURFACE #xF0))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list (make-draw-goal) stage-cc) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-copy (pos-of 'NV0039_BUFFER_NOTIFY all))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all)))
+      (check "copy then clear in one stage keeps NV0039_BUFFER_NOTIFY before CLEAR_SURFACE"
+             (and p-copy p-clr (< p-copy p-clr))))))
+
+(let ((stages-cull (list
+                    (append (make-draw-goal)
+                            '((NV4097_SET_CULL_FACE #x405)
+                              ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)))
+                    '((NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                      (NV4097_SET_CULL_FACE #x404)
+                      (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (ordered ctx reps)
+      (rsx-plan-stages stages-cull :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS ordered))
+          (culls (all-pos-of 'NV4097_SET_CULL_FACE ordered)))
+      (check "SET_CULL_FACE between two draws stays strictly between draw 1 and draw 2"
+             (and (= (length draws) 2) (= (length culls) 2)
+                  (< (first draws) (second culls) (second draws)))))))
+
+;; 8e. Cross-stage depth state: depth enabled in stage 1 persists into stage 3 draw (dirties :rop-depth -> flush before depth read)
+(let ((stages (list
+               (append (make-draw-goal)
+                       '((NV4097_SET_DEPTH_TEST_ENABLE 1) (NV4097_SET_DEPTH_MASK 1) (NV4097_SET_DEPTH_FUNC #x201)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+               ;; Stage 2: unrelated clear/nop or vertex update (depth stays enabled!)
+               '((NV4097_SET_COLOR_MASK #x01010101))
+               ;; Stage 3: draw without repeating SET_DEPTH_TEST_ENABLE -> must still dirty :rop-depth!
+               '((NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0))
+               ;; Stage 4: explicit tagged depth readback -> must flush :rop-depth (ZCULL_SYNC or WAIT_FOR_IDLE)!
+               (list (list 'NV0039_SET_OBJECT #x31337303)
+                     (list 'NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                     (list 'NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                     (list 'NV0039_OFFSET_IN #x1200000)
+                     (cmd-tagged '(NV0039_BUFFER_NOTIFY 0) :mem-reads '(:depth-mem) :mem-writes '(:host-mem))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    (let* ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+           (p-copy (pos-of 'NV0039_BUFFER_NOTIFY all))
+           (after-d2 (subseq all (second draws) p-copy)))
+      (check "cross-stage depth persists into stage 3 and triggers :rop-depth flush before depth copy"
+             (or (pos-of 'NV4097_ZCULL_SYNC after-d2) (pos-of 'NV4097_WAIT_FOR_IDLE after-d2))))))
+(format t "case 8 (review regressions: live acquire/release, unwaited flip, NV0039 domains, WAR, cross-stage depth): ok~%")
+
 (format t "rsx_effects: ok~%")

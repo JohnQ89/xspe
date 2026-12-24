@@ -75,6 +75,7 @@
     initial-items      ; explicit list of items to synthesize (overrides initial; for arrayed commands)
     barrier-args       ; argument list when synthesizing this command as a cache barrier/invalidator
     (barrier-p nil)    ; t when this command may be synthesized automatically as a cache flush/invalidation
+    (post-op nil)      ; t when this :forbids command is a post-scope fence/release (ordered after scope close)
     (role-rank 50))    ; tie-break rank ONLY between DAG-independent commands
 
   (defstruct (cmd-isa-spec (:conc-name cis-))
@@ -91,14 +92,16 @@
     (dirty nil)        ; list of :write cache keywords holding unflushed writes
     (stale nil)        ; list of :read cache keywords whose backing memory changed
     (in-flight nil)    ; alist ((mem-domain . queue) ...) of active reads not yet drained
-    (scopes nil))      ; stack (list) of currently open scope keywords
+    (scopes nil)       ; stack (list) of currently open scope keywords
+    (props nil))       ; optional ISA-specific persistent mode plist threaded across stages
 
   (defun copy-cmd-context (ctx)
     (make-cmd-context :known (copy-list (cmd-ctx-known ctx))
                       :dirty (copy-list (cmd-ctx-dirty ctx))
                       :stale (copy-list (cmd-ctx-stale ctx))
                       :in-flight (mapcar (lambda (p) (cons (car p) (cdr p))) (cmd-ctx-in-flight ctx))
-                      :scopes (copy-list (cmd-ctx-scopes ctx))))
+                      :scopes (copy-list (cmd-ctx-scopes ctx))
+                      :props (copy-list (cmd-ctx-props ctx))))
 
   (defvar *cmdplan-isas* nil "((name . cmd-isa-spec) ...)")
 
@@ -136,7 +139,7 @@
                                                  drains opens closes inside forbids clobbers (cost 1)
                                                  (initial nil initial-p) (initial-items nil initial-items-p)
                                                  (barrier-args nil barrier-args-p) (barrier-p nil barrier-p-set)
-                                                 (role-rank 50))
+                                                 (post-op nil) (role-rank 50))
     (let* ((isa (cmd-isa isa-name))
            (key (cmd-key-name cmd-name))
            (forb (if (listp forbids) forbids (list forbids)))
@@ -154,6 +157,7 @@
                   :initial initial :initial-items initial-items
                   :barrier-args (if barrier-args-p barrier-args '(0))
                   :barrier-p bp
+                  :post-op post-op
                   :role-rank role-rank)))
       (setf (gethash key (cis-effect-map isa)) spec
             (cis-effects isa)
@@ -225,10 +229,10 @@
               :cache-flushes (ces-cache-flushes e) :cache-invalidates (ces-cache-invalidates e)
               :drains (ces-drains e)
               :opens (ces-opens e) :closes (ces-closes e) :inside (ces-inside e) :forbids (ces-forbids e)
-              :clobbers (ces-clobbers e) :cost (ces-cost e) :role-rank (ces-role-rank e))
+              :clobbers (ces-clobbers e) :cost (ces-cost e) :post-op (ces-post-op e) :role-rank (ces-role-rank e))
         (list :name nil :queue :default :reads nil :writes nil :mem-reads nil :mem-writes nil
               :cache-reads nil :cache-dirties nil :cache-flushes nil :cache-invalidates nil :drains nil
-              :opens nil :closes nil :inside nil :forbids nil :clobbers nil :cost 1 :role-rank 50)))
+              :opens nil :closes nil :inside nil :forbids nil :clobbers nil :cost 1 :post-op nil :role-rank 50)))
 
   (defun cmd-merge-plist (base over)
     (let ((out (copy-list base)))
@@ -379,7 +383,10 @@
   (defun cmd-apply-effect (isa ctx eff)
     "Advance CTX by applying resolved effect EFF (assumes hazards already satisfied)."
     (let ((q (getf eff :queue)))
-      ;; Drains & flushes & invalidations first (effect takes place before subsequent ops)
+      ;; Memory reads recorded before drains so a self-draining wait/acquire leaves no stale read in flight
+      (dolist (mr (getf eff :mem-reads))
+        (pushnew (cons mr q) (cmd-ctx-in-flight ctx) :test #'equal))
+      ;; Drains & flushes & invalidations (effect takes place before subsequent ops)
       (dolist (dq (getf eff :drains))
         (setf (cmd-ctx-in-flight ctx) (remove dq (cmd-ctx-in-flight ctx) :key #'cdr :test #'equal)))
       (dolist (fc (getf eff :cache-flushes))
@@ -396,9 +403,6 @@
         (pushnew w (cmd-ctx-known ctx) :test #'equal))
       (when (getf eff :clobbers)
         (setf (cmd-ctx-known ctx) (set-difference (cmd-ctx-known ctx) (getf eff :clobbers) :test #'equal)))
-      ;; Memory reads -> record in-flight read on queue Q
-      (dolist (mr (getf eff :mem-reads))
-        (pushnew (cons mr q) (cmd-ctx-in-flight ctx) :test #'equal))
       ;; Memory writes -> mark every :read cache covering that memory domain stale
       (dolist (mw (getf eff :mem-writes))
         (dolist (rc (cmd-caches-for-mem isa mw :read))
@@ -440,7 +444,7 @@
               (pushnew rc ni :test #'equal)))))
       (values (nreverse nf) (nreverse ni) (nreverse nd))))
 
-  (defun cmd-build-dag (items effs)
+  (defun cmd-build-dag (items effs &optional ctx)
     "Build adjacency list ADJ (vector of index lists) and INDEG (vector of ints) over ITEMS/EFFS."
     (let* ((n (length items))
            (adj (make-array n :initial-element nil))
@@ -478,9 +482,16 @@
                (cond
                  ((null all-w) nil)
                  ((= (length all-w) 1)
-                  ;; Single writer of ST: unconditionally precedes every pure reader of ST
-                  (let ((w (first all-w)))
-                    (dolist (r pure-r) (add-edge w r))))
+                  ;; Single writer of ST: if ST is already known in CTX and readers appear BOTH before and
+                  ;; after W (e.g. draw1 -> SET_CULL_FACE -> draw2), keep W strictly between them; otherwise
+                  ;; W is the stage's setup for ST and precedes every reader (reordering scrambled setup).
+                  (let* ((w (first all-w))
+                         (has-before (some (lambda (r) (< r w)) pure-r))
+                         (has-after (some (lambda (r) (> r w)) pure-r)))
+                    (if (and ctx has-before has-after (member st (cmd-ctx-known ctx) :test #'equal))
+                        (dolist (r pure-r)
+                          (if (< r w) (add-edge r w) (add-edge w r)))
+                        (dolist (r pure-r) (add-edge w r)))))
                  ((and (null rw) (> (length pure-w) 1) (null pure-r))
                   ;; Multiple pure writers, no readers: preserve WAW order
                   (loop for (a b) on pure-w while b do (add-edge a b)))
@@ -528,10 +539,9 @@
                (dolist (w ws)
                  (dolist (r rs)
                    (when (/= w r)
-                     ;; Preserve explicit input order if both are memory ops of same domain (e.g. draw -> copy)
-                     (if (< w r) (add-edge w r)
-                         (unless (and (getf (aref effs r) :inside) (not (getf (aref effs w) :inside)))
-                           (add-edge w r))))))))
+                     ;; Preserve explicit input order for memory hazards (both RAW w < r and WAR r < w,
+                     ;; e.g. copy surface then clear it in one stage never flips clear before copy).
+                     (if (< w r) (add-edge w r) (add-edge r w)))))))
            mems))
 
         ;; 3. Scope constraints (:opens, :closes, :inside, :forbids)
@@ -598,11 +608,10 @@
                            ;; Pure cache invalidator (no drain/flush) -> before OP
                            ((and (getf (aref effs f) :cache-invalidates) (not (getf (aref effs f) :drains)))
                             (add-edge f op))
-                           ;; Drain, flush, or post-scope fence (e.g. SET_REFERENCE, WAIT_FOR_IDLE) -> after CL
+                           ;; Drain, flush, or declared :post-op fence/release -> after CL
                            ((or (getf (aref effs f) :drains)
                                 (getf (aref effs f) :cache-flushes)
-                                (member :label-mem (getf (aref effs f) :mem-writes))
-                                (member :fence-mem (getf (aref effs f) :mem-writes)))
+                                (getf (aref effs f) :post-op))
                             (add-edge cl f))
                            ;; Otherwise any independent setup op precedes OP
                            (t (add-edge f op))))))))))
@@ -652,7 +661,7 @@
              (ivec (coerce all-items 'vector))
              (evec (make-array n)))
         (dotimes (i n) (setf (aref evec i) (cmd-resolve-item isa (aref ivec i))))
-        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec)
+        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec ctx)
           (let* ((order (cmd-topo-sort n adj indeg evec))
                  (out nil)             ; emitted plain items in reverse? Keep forward list via vector/list
                  (open-pos nil)        ; alist ((scope . index-in-out) ...)
