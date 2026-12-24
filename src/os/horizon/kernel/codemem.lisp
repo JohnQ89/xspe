@@ -20,9 +20,11 @@
 ;;;; A view here is a copy, as ScarletNX makes it without its alias pool
 ;;;; and as vmem.lisp's MapMemory does: the bytes of the source at the map,
 ;;;; written back where the console's same pages would show them at the
-;;;; unmap. The interpreter keeps no code of its own to drop when a view
-;;;; changes. The process handle is the calling process's: its pseudo-handle
-;;;; or a handle that GetInfo 0xF0000001 gave (info.lisp).
+;;;; unmap. A view that may hold code and goes is told of (OS-CODE-GONE,
+;;;; thread.lisp): the recompiler finds its blocks by address alone, and a
+;;;; JIT maps its next code where the last was. The process handle is the
+;;;; calling process's: its pseudo-handle or a handle that GetInfo
+;;;; 0xF0000001 gave (info.lisp).
 ;;;;
 ;;;; The views of the process's memory (Switchbrew "SVC"; the checks and
 ;;;; their order ScarletNX's):
@@ -424,7 +426,7 @@
     (if (/= r rc-ok) r (cm-map-code dst-address src-address size))))
 
 ;; the unmap of UnmapProcessCodeMemory, after its first checks, and of ldr:ro: DST's bytes go back to SRC, DST is
-;; free, SRC is RW with no attribute, and the table keeps what is left of each entry -> the result
+;; free and its code gone, SRC is RW with no attribute, and the table keeps what is left of each entry -> the result
 (defun cm-unmap-code (dst src size)
   (declare (type (unsigned-byte 64) dst src size))
   (cond ((or (not (vm-range-ok src size ms-normal 0 perm-none ma-all ma-locked))
@@ -440,6 +442,7 @@
         (t
          (let ((v (vm-unview dst size src)))
            (declare (type (unsigned-byte 32) v))
+           (when (= v rc-ok) (os-code-gone dst size))
            (cond ((/= v rc-ok) v)
                  ((= (vm-change src size (logior vm-set-perm vm-set-attr) 0 perm-rw ma-locked 0) 0)
                   rc-out-of-resource)
@@ -462,7 +465,7 @@
 
 (defun codemem-unref (m)
   "one reference to code memory M goes: with the last, its owner and slave go (the owner's bytes back to its
-   range), and its range is RW with no attribute again (kcodemem_destroy)"
+   range), the slave's code gone, and its range is RW with no attribute again (kcodemem_destroy)"
   (declare (type (unsigned-byte 32) m))
   (when (and (< m codemem-max) (> (aref *cm-refs* m) 0))
     (setf (aref *cm-refs* m) (- (aref *cm-refs* m) 1))
@@ -470,7 +473,9 @@
       (let ((a (aref *cm-addr* m)) (n (aref *cm-size* m)))
         (declare (type (unsigned-byte 64) a n))
         (unless (= (aref *cm-owner* m) 0) (vm-unview (aref *cm-owner* m) n a))
-        (unless (= (aref *cm-slave* m) 0) (vm-unview (aref *cm-slave* m) n 0))
+        (unless (= (aref *cm-slave* m) 0)
+          (vm-unview (aref *cm-slave* m) n 0)
+          (os-code-gone (aref *cm-slave* m) n))
         (setf (aref *cm-owner* m) 0 (aref *cm-slave* m) 0)
         (vm-change a n (logior vm-set-perm vm-set-attr) 0 perm-rw ma-locked 0))))
   nil)
@@ -536,5 +541,8 @@
                  (let ((v (vm-unview address size (if (= operation 2) (aref *cm-addr* m) 0))))
                    (declare (type (unsigned-byte 32) v))
                    (when (= v rc-ok)
-                     (if (= slave 1) (setf (aref *cm-slave* m) 0) (setf (aref *cm-owner* m) 0)))
+                     (if (= slave 1)
+                         (progn (setf (aref *cm-slave* m) 0)
+                                (os-code-gone address size))
+                         (setf (aref *cm-owner* m) 0)))
                    v)))))))

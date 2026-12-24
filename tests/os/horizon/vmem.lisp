@@ -314,6 +314,11 @@
 ;; svc_map_process_code_memory, svc_set_process_mem_perm, svc_unmap_process_code_memory): the view AliasCode (8) with
 ;; no permission, the source Locked with none; RW makes AliasCode AliasCodeData (9), which the call no longer takes;
 ;; an unmap of a part of the view keeps the rest
+;; Each view of code that goes is told to OS-CODE-GONE, which the recompiler defines again to drop its blocks: here
+;; to GONE, the calls since it was last asked, address and size. A refused unmap tells nothing
+(defparameter *gone* nil)
+(defun os-code-gone (a size) (setq *gone* (append *gone* (list a size))) nil)
+(defun gone () (prog1 *gone* (setq *gone* nil)))
 (ww32 +h+ #x11111111) (ww32 (+ +h+ #x2000) #x22222222)
 (check "MapProcessCodeMemory into the kernel's region"
        (call #'svc-map-process-code-memory +t-self+ #x1380000000 +h+ #x4000) #xD401)
@@ -342,18 +347,21 @@
 (check "  RX on it again" (call #'svc-set-process-memory-permission +t-self+ +t-view+ #x1000 5) #xD401)
 (check "UnmapProcessCodeMemory of the view's second page"
        (call #'svc-unmap-process-code-memory +t-self+ (+ +t-view+ #x1000) (+ +h+ #x1000) #x1000) 0)
+(check "  its code told gone" (gone) (list (+ +t-view+ #x1000) #x1000))
 (check "  its place free" (subseq (query (+ +t-view+ #x1000)) 3) (list 0 0 0))
 (check "  its source: Normal RW" (query (+ +h+ #x1000)) (list 0 (+ +h+ #x1000) #x1000 5 0 3))
 (check "UnmapProcessCodeMemory of the third page with the fourth's source"
        (call #'svc-unmap-process-code-memory +t-self+ (+ +t-view+ #x2000) (+ +h+ #x3000) #x1000) #xDC01)
 (check "UnmapProcessCodeMemory of the freed page"
        (call #'svc-unmap-process-code-memory +t-self+ (+ +t-view+ #x1000) (+ +h+ #x1000) #x1000) #xD401)
+(check "  no code told gone by the two refused" (gone) nil)
 (ww32 (+ +t-view+ #x2000) #x33333333)
 (check "UnmapProcessCodeMemory of the last two pages"
        (call #'svc-unmap-process-code-memory +t-self+ (+ +t-view+ #x2000) (+ +h+ #x2000) #x2000) 0)
 (check "  the word written through the view, in the source" (wr32 (+ +h+ #x2000)) #x33333333)
 (check "UnmapProcessCodeMemory of the first page"
        (call #'svc-unmap-process-code-memory +t-self+ +t-view+ +h+ #x1000) 0)
+(check "  the code of both told gone" (gone) (list (+ +t-view+ #x2000) #x2000 +t-view+ #x1000))
 (check "  the heap one block again" (query +h+) (list 0 +h+ #x200000 5 0 3))
 (check "  the table of code views empty" (loop for i below cv-max always (= (aref *cv-size* i) 0)) t)
 ;; CreateCodeMemory and ControlCodeMemory (svc_mem.c, svc_codemem_new_impl and svc_codemem_control): the source
@@ -383,11 +391,19 @@
     (check "MapSlave RX" (ctl 1 +t-slave+ #x2000 5) 0)
     (check "  the slave: CodeOut RX" (query +t-slave+) (list 0 +t-slave+ #x2000 #x15 0 5))
     (check "  its first word, the owner's" (wr32 +t-slave+) #x55555555)
+    (check "UnmapSlave at another address" (ctl 3 (+ +t-slave+ #x10000) #x2000 0) #xD401)
+    (check "  no code told gone" (gone) nil)
+    (check "UnmapSlave" (ctl 3 +t-slave+ #x2000 0) 0)
+    (check "  its code told gone" (gone) (list +t-slave+ #x2000))
+    (check "  the slave's place free" (subseq (query +t-slave+) 3) (list 0 0 0))
+    (check "MapSlave RX again" (ctl 1 +t-slave+ #x2000 5) 0)
     (check "UnmapOwner at another address" (ctl 2 (+ +t-owner+ #x10000) #x2000 0) #xD401)
     (check "UnmapOwner" (ctl 2 +t-owner+ #x2000 0) 0)
     (check "  the source's first word, written through the owner" (wr32 +h+) #x55555555)
     (check "  the owner's place free" (subseq (query +t-owner+) 3) (list 0 0 0))
+    (check "  no code told gone, the owner's view runs none" (gone) nil)
     (check "the handle closed" (handle-close h) 0)
+    (check "  the slave's code told gone" (gone) (list +t-slave+ #x2000))
     (check "  the slave's place free" (subseq (query +t-slave+) 3) (list 0 0 0))
     (check "  the heap one block again" (query +h+) (list 0 +h+ #x200000 5 0 3))))
 (check "the heap freed" (heap 0) (list 0 +h+))

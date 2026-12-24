@@ -173,13 +173,16 @@ SetProcessMemoryPermission RW on the view's first page: 0
   then: AliasCodeData RW: 0 1400000000 1000 9 0 3
   RX on it again: D401
 UnmapProcessCodeMemory of the view's second page: 0
+  its code told gone: 1400001000 1000
   its place free: 0 0 0
   its source: Normal RW: 0 1100001000 1000 5 0 3
 UnmapProcessCodeMemory of the third page with the fourth's source: DC01
 UnmapProcessCodeMemory of the freed page: D401
+  no code told gone by the two refused: 
 UnmapProcessCodeMemory of the last two pages: 0
   the word written through the view, in the source: 33333333
 UnmapProcessCodeMemory of the first page: 0
+  the code of both told gone: 1400002000 2000 1400000000 1000
   the heap one block again: 0 1100000000 200000 5 0 3
   the table of code views empty: T
 CreateCodeMemory at an address off a page: CC01
@@ -200,11 +203,19 @@ MapOwner again: FA01
 MapSlave RX: 0
   the slave: CodeOut RX: 0 1400100000 2000 15 0 5
   its first word, the owner's: 55555555
+UnmapSlave at another address: D401
+  no code told gone: 
+UnmapSlave: 0
+  its code told gone: 1400100000 2000
+  the slave's place free: 0 0 0
+MapSlave RX again: 0
 UnmapOwner at another address: D401
 UnmapOwner: 0
   the source's first word, written through the owner: 55555555
   the owner's place free: 0 0 0
+  no code told gone, the owner's view runs none: 
 the handle closed: 0
+  the slave's code told gone: 1400100000 2000
   the slave's place free: 0 0 0
   the heap one block again: 0 1100000000 200000 5 0 3
 the heap freed: 0 1100000000
