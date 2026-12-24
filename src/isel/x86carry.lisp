@@ -533,7 +533,7 @@
 
   (defun x86-mode-carry-chains (mode)
     "derive SAT-proved arithmetic carry chains (ADD+ADC, SUB+SBB, ADC+ADC, SBB+SBB) from
-     DEFX86 register-register forms of MODE (:i386 at 32-bit; :x86 at 32-bit and 64-bit)"
+     DEFX86 register-register forms of MODE (:i386 at 8, 16 and 32 bits; :x86 at 64 bits too)"
     (multiple-value-bind (forms usable-fn okind-fn gpr-w) (x86-mode-form-helpers mode)
       (when forms
         (let* ((cache-key (list mode (length forms) (csh-call "ISA.X86" "X86F-NAME" (first forms))))
