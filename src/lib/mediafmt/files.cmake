@@ -7,4 +7,7 @@ set(XSPE_MEDIAFMT
     ${CMAKE_CURRENT_LIST_DIR}/jpeg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mpa.lisp
     ${CMAKE_CURRENT_LIST_DIR}/aac.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/atrac.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/atrac.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bmp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pnm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/xpm.lisp)

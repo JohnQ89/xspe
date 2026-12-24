@@ -26,6 +26,7 @@ uses it and adds what is its own.
 | `cckd.lisp` | Hercules CKD disk images ([HYPERION], facts only): the raw form (CKD_P370) and the compressed one (CKD_C370: its L1 and L2 tables, each track as it is or one zlib stream, the null tracks of formats 0, 1 and 2 built), checked against their headers and read a track at a time; shadow files, the 64-bit forms, multi-file images and bzip2 tracks refused by name. `src/dev/storage/blk` opens one as a medium of a track a block |
 | `keyfile.lisp` | a keys file of `name = hex` lines (the Switch's prod.keys and title.keys, the 3DS's aes_keys.txt, the Wii's): staged whole, a key found by its name, the first line of a name taken and a later one with another value said |
 | `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
+| `media/files.cmake` | `XSPE_MEDIA_IMG`, not in `XSPE_LIB`: BMP, Netpbm and XPM files decoded to 8-bit RGBA ([docs/media.md](../../docs/media.md), "Still pictures") |
 | `truetype.lisp` | TrueType fonts: a character's glyph (cmap 4 and 12), its width, and its picture at any size with exact coverage, in integers; no hinting, no CFF outlines |
 | `elf.lisp` | ELF64 headers, program headers, `elf-check` (for a machine), PT_LOAD segments, the static symbol table and its names (`elf-symtab`) |
 | `rttisym.lisp` | `define-rtti-symbols`: a program's modules (their loaded ranges, code, where their vtables are looked for by shape) and their vtable symbols (named as the ABI's object model says), each range checked (refused by name when it leaves its module's image or overlaps another), and the RTTI reader (`src/core/rtti.lisp`) fed from them |
@@ -52,7 +53,7 @@ a kernel with a devicetree and by `tools/fdt`.
 Tests: `lib_cipher` and `lower_lib_cipher` (XTS and SHA-256 against known answers, `tests/lib/cipher.lisp`),
 `tests/sys/ps3/loader/*.lisp` (through the PS3 loader; `loader_rtti`: the static symbol table and
 `define-rtti-symbols`), `hle_nid`
-(SHA-1), `hle_pngdec` and `lower_png` (PNG), `jvm_clsread` (Java class files), `lib_loopnet` and
+(SHA-1), `hle_pngdec` and `lower_png` (PNG), `lib_imgfile` and `lower_lib_imgfile` (BMP, Netpbm, XPM), `jvm_clsread` (Java class files), `lib_loopnet` and
 `lower_lib_loopnet` (the loopback network, `tests/lib/loopnet.lisp`), `lib_net`, `lower_lib_net` and `lib_net_off`
 (the network state, `tests/lib/net.lisp`, `tests/lib/netoff.lisp`).
 
