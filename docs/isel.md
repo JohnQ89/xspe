@@ -814,8 +814,10 @@ counterexample" would make each proof empty.
 
 What a change makes dearer or loses, only a search of the kits shows:
 `tools/ci/plan-compare.py NEW OLD` compares the plan files of two runs of
-xspe-ci's `plans.yml`, by instruction and by the conditions of its variants,
-and exits 1 when something is dearer or lost.
+xspe-ci's `plans.yml`, by instruction and by the conditions of its variants.
+It exits 1 when something is dearer or lost, and 3 when it cannot judge a
+difference, which it names: another body at the same price, say, or a file that
+is no list of plans.
 
 A set's plan holds, but it may not be the cheapest: only a search finds what
 a new tile or a new price makes cheaper. So `auto` looks at the tree's own

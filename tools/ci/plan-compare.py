@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""plan-compare.py NEW OLD [--names N]: what the plan searches of a change found, against those before it.
+"""plan-compare.py NEW OLD [--kits GLOB] [--names N]: what the plan searches of a change found, against those before it.
 
 NEW and OLD are folders of plan sets, a set a folder with a planfiles/ in it (what a run of xspe-ci's plans.yml keeps for each
-kit, try-KIT-CPU). A plan file with other bytes may hold the same plans: lists shared otherwise, ' or QUOTE, conditions in
-another order or twice. What still differs is counted by instruction and by the conditions of its variants:
+kit, try-KIT-CPU). Files with other bytes are read, with shared lists, ' and QUOTE written out. What differs in an instruction
+set's plans is counted by instruction, and by the conditions of its variants (in any order, one twice is one):
 
   cheaper, dearer   the same conditions at another price
-  new, gone         conditions that only NEW or only OLD has
-  lost              an instruction without a plan now, or with conditions gone and none new
+  new               conditions, or an instruction, that only NEW has (its conditions are named when it has one variant)
+  lost              an instruction, or conditions with none new beside them, that only OLD has; also a file or a set that NEW lacks
+  refused           an instruction without a plan on both sides, for another reason
+  not judged        everything else that differs, by name: conditions cut otherwise, another body at the same price, an
+                    instruction that is no longer searched, a tile that changed or is gone and still in use, each file that is
+                    no list of an instruction set's plans
 
-Prints a table in Markdown and the first N names of each kind. A file that is no list of an instruction set's plans (tiles, a
-translator's own) is said to differ and is not priced; so is a set that only one side has. Exit 0 when nothing is dearer or
-lost, 1 when something is, 2 when there is nothing to compare or a file cannot be read."""
+Prints a table in Markdown, each name of what is lost, dearer or not judged, and the first N of the others. Exit 0: all was
+judged, and nothing is dearer or lost. 1: something is dearer or lost. 2: a file cannot be read, or there is nothing to compare.
+3: nothing of that, but something is not judged: look at it by hand."""
 import argparse
 import collections
+import fnmatch
 import multiprocessing
 import os
 import re
@@ -22,8 +27,10 @@ import sys
 
 sys.setrecursionlimit(1000000)
 TOKEN = re.compile(r'\s*(?:(;[^\n]*)|(#\d+=)|(#\d+#)|("(?:[^"\\]|\\.)*")|([()\'])|([^\s()"\';]+))')
-QUOTE = 'COMMON-LISP:QUOTE'
-KINDS = ('cheaper', 'dearer', 'new', 'gone', 'lost')
+QUOTE, NIL = 'COMMON-LISP:QUOTE', 'COMMON-LISP:NIL'
+KINDS = ('cheaper', 'dearer', 'new', 'refused', 'lost', 'not judged')
+WHOLE = ('lost', 'dearer', 'not judged')     # each name is printed
+WHY = ('refused', 'not judged')              # REASON<TAB>NAME, printed by reason
 
 
 def read(text, made):
@@ -51,20 +58,22 @@ def read(text, made):
         if label:
             pending[-1] = label[1:-1]
         elif ref:
+            if ref[1:-1] not in labels:
+                raise ValueError('%s stands before what it names' % ref)
             put(labels[ref[1:-1]])
         elif mark == ')':
             if len(stack) == 1:
                 raise ValueError('a list ends that never began')
             t = tuple(stack.pop())
             pending.pop()
-            if len(t) > 2 and t[-2] == '.' and isinstance(t[-1], tuple):
-                t = t[:-2] + t[-1]
-            put(made.setdefault(t, t))
+            if len(t) > 2 and t[-2] == '.' and (isinstance(t[-1], tuple) or t[-1] == NIL):
+                t = t[:-2] + (t[-1] if isinstance(t[-1], tuple) else ())
+            put(made.setdefault(t, t) if t else NIL)
         elif mark:
             stack.append([None] if mark == "'" else [])
             pending.append(None)
         else:
-            put(string or atom)
+            put(string or (NIL if atom.upper() == 'NIL' else atom))
     if len(stack) != 1 or text[at:].strip():
         raise ValueError('the file ends within a list')
     return stack[0]
@@ -74,83 +83,145 @@ def words(x):
     return x if isinstance(x, str) else '(' + ' '.join(map(words, x)) + ')'
 
 
-def plans(forms):
-    """{(name, guest): {conditions: price}} of a file that sets an instruction set's plans, (let ((p '(PLANS . NOTES))) ...);
-    None for another file. The price is the least of the variants with the same conditions"""
-    out = None
-    for f in forms:
-        if not (isinstance(f, tuple) and len(f) > 1 and str(f[0]).lower() == 'let' and isinstance(f[1], tuple) and f[1]
-                and isinstance(f[1][0], tuple) and f[1][0][0] == 'p' and f[1][0][1][0] == QUOTE):
-            continue
-        value = f[1][0][1][1]
-        out = {} if out is None else out
-        for entry in value[0] if isinstance(value, tuple) and value and isinstance(value[0], tuple) else ():
-            name, rest = entry[0], entry[1:]
-            guest = rest[0] if rest and isinstance(rest[0], str) else ''
-            for v in rest[1:] if guest else rest:
-                if not (isinstance(v, tuple) and len(v) > 1 and isinstance(v[0], str) and v[0].isdigit()):
-                    raise ValueError('%s has a variant without a price: %s' % (name, words(v)[:80]))
-                key = frozenset(map(words, v[1])) if isinstance(v[1], tuple) else frozenset()
-                here = out.setdefault((name, guest), {})
-                here[key] = min(int(v[0]), here.get(key, 1 << 62))
-    return out
+def items(x):
+    if x == NIL:
+        return ()
+    if not isinstance(x, tuple):
+        raise ValueError('no list: %s' % x[:80])
+    return x
+
+
+def parts(forms):
+    """(plans, refusals, tiles, the rest) of a file (in-package) (let ((p '(PLANS . REFUSALS))) ...) (setq T (append 'TILES T)),
+    None for another file. PLANS and REFUSALS: {(name, guest): its variants, or its reasons}"""
+    try:
+        (_, let, setq) = forms
+        ((p, (quote, value)),), (append, (quote2, tiles), var) = let[1], setq[2]
+        if (let[0], p, quote, setq[0], append, quote2) != ('let', 'p', QUOTE, 'setq', 'append', QUOTE):
+            return None
+    except (ValueError, TypeError, IndexError):
+        return None
+
+    def key(e):
+        return e[0], e[1] if len(e) > 1 and isinstance(e[1], str) and e[1][0] != '"' else ''
+    plans, refusals = {}, collections.defaultdict(list)
+    value = items(value)
+    for e in items(value[0]) if value else ():
+        for v in e[2 if key(e)[1] else 1:]:
+            if not (isinstance(v, tuple) and len(v) == 4 and isinstance(v[0], str) and v[0].isdigit()):
+                raise ValueError('%s has a variant that is no (price conditions body sample): %s' % (words(e[0]), words(v)[:80]))
+            plans.setdefault(key(e), []).append((int(v[0]), frozenset(items(v[1])), v[2:]))
+        if key(e) not in plans:
+            raise ValueError('%s has no variant' % words(e[0]))
+    for e in value[1:]:
+        refusals[key(items(e))].append(e[1:])
+    return plans, refusals, items(tiles), (forms[0], let[2:], setq[1], var)
+
+
+def nodes(x):
+    """each list and word within X"""
+    seen, todo = set(), [x]
+    while todo:
+        y = todo.pop()
+        if y not in seen:
+            seen.add(y)
+            if isinstance(y, tuple):
+                todo.extend(y)
+    return seen
+
+
+def variants(a, b):
+    """[(kind, text or reason)] between two lists of variants of one instruction, (price, conditions, body and sample)"""
+    said, up, cheaper, fewer, more = [], [], False, 0, False
+    new, old = (collections.defaultdict(list) for _ in 'ab')
+    for side, all_of in ((new, a), (old, b)):
+        for price, conditions, body in all_of:
+            side[conditions].append((price, body))
+    for k in new.keys() & old.keys():
+        p, q = collections.Counter(new[k]) - collections.Counter(old[k]), collections.Counter(old[k]) - collections.Counter(new[k])
+        if {x for x, _ in p} & {x for x, _ in q}:
+            said.append(('not judged', 'another body at the same price'))
+        p, q = sorted(x for x, _ in new[k]), sorted(x for x, _ in old[k])
+        up += [(x - y, y, x) for x, y in zip(p, q) if x > y]
+        cheaper = cheaper or any(x < y for x, y in zip(p, q))
+        fewer, more = fewer + max(0, len(q) - len(p)), more or len(p) > len(q)
+    only_new, only_old = new.keys() - old.keys(), sum(len(old[k]) for k in old.keys() - new.keys())
+    if up:
+        up.sort(reverse=True)
+        said.append(('dearer', ' %d to %d%s' % (up[0][1], up[0][2], ', %d variants' % len(up) if len(up) > 1 else '')))
+    if cheaper:
+        said.append(('cheaper', ''))
+    if only_new and only_old:
+        said.append(('not judged', 'conditions cut otherwise'))
+    elif only_new or more:
+        said.append(('new', ''))
+    if fewer or only_old and not only_new:
+        said.append(('lost', ', %d of %d variants' % (fewer + (0 if only_new else only_old), len(b))))
+    return said or [('not judged', 'the variants in another order')]
 
 
 def differences(new, old):
-    """{kind: [text]} between two PLANS"""
+    """{kind: [text]} between the PARTS of two files"""
     d = collections.defaultdict(list)
-    for i in sorted(set(new) | set(old)):
-        a, b, name = new.get(i, {}), old.get(i, {}), i[0].split(':')[-1].lower() + (' (%s)' % i[1].split(':')[-1].lower() if i[1] else '')
-        both = [k for k in a if k in b]
-        up = sorted(((a[k] - b[k], b[k], a[k]) for k in both if a[k] > b[k]), reverse=True)
-        down = [k for k in both if a[k] < b[k]]
-        only_new, only_old = [k for k in a if k not in b], [k for k in b if k not in a]
-        if up:
-            d['dearer'].append('%s %d to %d%s' % (name, up[0][1], up[0][2], ', %d variants' % len(up) if len(up) > 1 else ''))
-        if down:
-            d['cheaper'].append(name)
-        if only_new:
-            d['new'].append(name)
-        if only_old:
-            d['gone'].append(name)
-            if not only_new:
-                d['lost'].append(name if not a else '%s, %d of %d variants' % (name, len(only_old), len(b)))
-    return d
+    for i in sorted(set(new[0]) | set(old[0]) | set(new[1]) | set(old[1])):
+        name = i[0].split(':')[-1].lower() + (' (%s)' % i[1].split(':')[-1].lower() if i[1] else '')
+        if i in new[0] and i in old[0]:
+            for kind, text in dict.fromkeys(variants(new[0][i], old[0][i])) if new[0][i] != old[0][i] else ():
+                d[kind].append(text + '\t' + name if kind in WHY else name + text)
+        elif i in new[0]:
+            only = new[0][i][0][1] if len(new[0][i]) == 1 else ()
+            d['new'].append(name + (', only for %s' % ' '.join(sorted(map(words, only))).replace('COMMON-LISP:', '') if only else ''))
+        elif i in old[0]:
+            d['lost'].append(name)
+        elif i not in new[1]:
+            d['not judged'].append('refused before, and not searched now\t' + name)
+        elif new[1][i] != old[1].get(i):
+            d['refused'].append('%s\t%s' % (words(new[1][i][0][-1]).strip('"')[:90], name))
+    if new[2] != old[2]:
+        used, tiles = nodes(tuple(v[2] for e in new[0].values() for v in e)), set(new[2])
+        d['not judged'] += ['a tile changed or gone, and in use\t' + words(t[0]) for t in old[2] if t not in tiles and t[0] in used]
+    if new[3] != old[3]:
+        d['not judged'].append('what the file does with its plans\tthe forms around them')
+    return {k: v for k, v in d.items() if v}
 
 
 def compare(job):
     """(set, file, what became of it, its differences)"""
     new, old, name, file = job
     p, q = (os.path.join(x, name, 'planfiles', file) for x in (new, old))
-    if not os.path.isfile(p) or not os.path.isfile(q):
-        return name, file, 'only in %s' % ('OLD' if os.path.isfile(q) else 'NEW'), {}
-    a, b = open(p, encoding='utf-8').read(), open(q, encoding='utf-8').read()
-    if a == b:
-        return name, file, 'same bytes', {}
+    if not os.path.isfile(q):
+        return name, file, 'only in NEW', {}
+    if not os.path.isfile(p):
+        return name, file, 'only in OLD', {'lost': ['the whole file']}
     made = {}
     try:
+        a, b = (open(x, encoding='utf-8').read() for x in (p, q))
+        if a == b:
+            return name, file, 'same bytes', {}
         x, y = read(a, made), read(b, made)
         if x == y:
             return name, file, 'same plans', {}
-        x, y = plans(x), plans(y)
-        if x is None or y is None:
-            return name, file, 'not priced', {}
-        d = differences(x, y)
-    except ValueError as e:
-        return name, file, 'unreadable', {'why': str(e)}    # an exit here would leave the pool waiting
-    return name, file, 'differs' if d else 'same plans', dict(d)
+        x, y = parts(x), parts(y)
+        if y and not x:
+            raise ValueError('NEW has no plans in it, and OLD has')
+        d = differences(x, y) if x and y else {'not judged': ['no list of plans\tthe whole file']}
+    except (ValueError, TypeError, IndexError) as e:    # an exit here would leave the pool waiting
+        return name, file, 'unreadable', {'why': str(e)}
+    return name, file, 'differs' if d else 'same plans', d
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], epilog='Exit 0, 1 or 2: see the top of this file')
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], epilog='Exit 0, 1, 2 or 3: see the top of this file')
     ap.add_argument('new')
     ap.add_argument('old')
-    ap.add_argument('--names', type=int, default=12, help='how many names of each kind (default 12)')
+    ap.add_argument('--kits', default='*', help='only the sets of this name, a pattern: try-*-x86-64-v3')
+    ap.add_argument('--names', type=int, default=12, help='how many names of a kind that is no loss (default 12)')
     a = ap.parse_args()
-    sets = [{s for s in os.listdir(x) if os.path.isdir(os.path.join(x, s, 'planfiles'))} if os.path.isdir(x) else set() for x in (a.new, a.old)]
+    sets = [{s for s in (os.listdir(x) if os.path.isdir(x) else ()) if fnmatch.fnmatchcase(s, a.kits)
+             and os.path.isdir(os.path.join(x, s, 'planfiles'))} for x in (a.new, a.old)]
     both = sorted(sets[0] & sets[1])
     if not both:
-        print('plan-compare.py: %s (%d sets) and %s (%d sets) have no set in common' % (a.new, len(sets[0]), a.old, len(sets[1])), file=sys.stderr)
+        print('plan-compare.py: %s (%d sets) and %s (%d sets) have no set %s in common' % (a.new, len(sets[0]), a.old, len(sets[1]), a.kits), file=sys.stderr)
         return 2
     jobs = [(a.new, a.old, s, f) for s in both
             for f in sorted(set(os.listdir(os.path.join(a.new, s, 'planfiles'))) | set(os.listdir(os.path.join(a.old, s, 'planfiles'))))]
@@ -158,20 +229,20 @@ def main():
         done = pool.map(compare, jobs, 1)
     broken = ['%s in %s: %s' % (f, s, d['why']) for s, f, w, d in done if w == 'unreadable']
     if broken:
-        print('plan-compare.py: %d plan files cannot be read:\n  %s' % (len(broken), '\n  '.join(broken[:a.names])), file=sys.stderr)
+        print('plan-compare.py: %d plan files cannot be read:\n  %s' % (len(broken), '\n  '.join(broken)), file=sys.stderr)
         return 2
     count = collections.Counter(w for _, _, w, _ in done)
     print('%d sets, %d plan files: %s' % (len(both), len(jobs), ', '.join('%d %s' % (n, w) for w, n in count.most_common())))
     for side, only in (('NEW', sets[0] - sets[1]), ('OLD', sets[1] - sets[0])):
         if only:
-            print('\nOnly in %s, not compared: %s' % (side, ' '.join(sorted(only))))
-    for what in ('not priced', 'only in NEW', 'only in OLD'):
+            print('\n%s: %s' % ('Sets that only NEW has' if side == 'NEW' else '**Lost**, sets that only OLD has', ' '.join(sorted(only))))
+    for what in ('only in NEW', 'only in OLD'):
         files = collections.defaultdict(list)
         for s, f, w, _ in done:
             if w == what:
                 files[f].append(s)
         if files:
-            print('\n%s: %s' % (what.capitalize(), ', '.join('`%s` in %d sets' % (f, len(s)) for f, s in sorted(files.items()))))
+            print('\n%s: %s' % (what[0].upper() + what[1:], ', '.join('`%s` in %d sets' % (f, len(s)) for f, s in sorted(files.items()))))
     rows, names = {}, collections.defaultdict(lambda: collections.defaultdict(set))
     for s, f, w, d in done:
         if d:
@@ -188,15 +259,26 @@ def main():
         print('\nCounted: instructions, in each set for itself.')
     for k in reversed(KINDS):
         if names[k]:
-            some = sorted(names[k].items(), key=lambda x: (-len(x[1]), x[0]))
+            some = names[k]
+            if k in WHY:
+                some = collections.defaultdict(set)
+                for f, n in sorted(names[k]):
+                    some[f, n.split('\t')[0]] |= names[k][f, n]
+                some = {(f, '%s: %s' % (why, ', '.join(n.split('\t')[1] for g, n in sorted(names[k]) if (g, n.split('\t')[0]) == (f, why)))): s
+                        for (f, why), s in some.items()}
+            some = sorted(some.items(), key=lambda x: (-len(x[1]), x[0]))
             print('\n**%s**' % k.capitalize())
-            for (f, n), s in some[:a.names]:
+            shown = len(some) if k in WHOLE else a.names
+            for (f, n), s in some[:shown]:
                 print('- `%s`: %s, in %d of %d sets' % (f, n, len(s), len(both)))
-            if len(some) > a.names:
-                print('- and %d more' % (len(some) - a.names))
-    bad = [k for k in ('dearer', 'lost') if names[k]]
-    print('\n' + ('Something is %s.' % ' and '.join(bad) if bad else 'Nothing is dearer or lost.'))
-    return 1 if bad else 0
+            if len(some) > shown:
+                print('- and %d more' % (len(some) - shown))
+    bad = [k for k in ('dearer', 'lost') if names[k] or k == 'lost' and sets[1] - sets[0]]
+    end = ['Something is %s.' % ' and '.join(bad)] if bad else []
+    if names['not judged']:
+        end.append('Not judged, and to be looked at by hand: %d differences, named above.' % len(names['not judged']))
+    print('\n' + ' '.join(end or ['Nothing is dearer or lost, and all that differs was judged.']))
+    return 1 if bad else 3 if end else 0
 
 
 if __name__ == '__main__':
