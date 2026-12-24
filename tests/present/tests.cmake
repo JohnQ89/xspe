@@ -1069,6 +1069,11 @@ xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/i
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp
     ${present_t}/gsgrv.lisp)
+# GameCube/Wii GX TEV stages (src/core/gfx/gxtev.lisp) built as host-neutral grv graphs and run on grvrun against isa.gx reference (no GPU needed)
+if(XSPE_GX)
+    xspe_eval_test(present_gxtev ${XSPE_CORE} ${XSPE_GX} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/gxtev.lisp)
+endif()
 # the work of the compressed texture codecs' decoders, counted from their rows (src/core/gfx/texdeck.lisp) as the graphs
 # run on sample blocks, each texel against core's codec (no GPU needed)
 xspe_eval_test(present_texdecw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

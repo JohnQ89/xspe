@@ -150,11 +150,12 @@
 
 (defun gv-data (p g)
   (declare (type present p) (type isa.gx:flipper g))
-  (let ((at (present-vkgfx-gcn-words p)))
+  (present-upload-room p (+ 256 4096))
+  (let ((at (present-ubo-alloc p 4096)))
     (declare (type u32 at))
     (when (= at #xFFFFFFFF) (return-from gv-data 0))
     (dotimes (k 21) (present-vkgfx-put32 (+ at (* 4 k)) (isa.gx:gx-draw-word g k)))
-    (present-vkgfx-bind-gcn at)
+    (present-vkgfx-bind-programs *vkgfx* 0 0 at)
     1))
 
 (defun gv-draw (g)
