@@ -581,6 +581,11 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
     "-DFILES=${core_devreg_files}|${XSPE_CORE_DEVREG}|${xspe_tests}/core/devregbox.lisp" -DSLIPS=${xspe_tests}/core/devregslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_devregslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/devregslips
     -P ${xspe_tests}/core/devregslips.cmake)
+# what lies where in an address space and the searched map to a host's (src/core/addrspace.lisp): the PS3's on each host,
+# refusals, slips and wrong plans; and each map found put to the SAT solver
+set(core_addrspace_files ${XSPE_CORE} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/sys/ps3/space.lisp)
+xspe_eval_test(core_addrspace ${core_addrspace_files} ${xspe_tests}/core/addrspace.lisp)
+xspe_eval_test(core_addrproof ${core_addrspace_files} ${XSPE_ISEL_CORE} ${xspe_tests}/core/addrproof.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)

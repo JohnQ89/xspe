@@ -1,0 +1,87 @@
+;; the PS3 on every host
+ps3 on wide: :base, price 0
+  program     00010000 +2DEF0000 -> 00010000
+  hle         2DF00000 +01100000 -> 2DF00000
+  user        30000000 +0D500000 -> 30000000
+  rsx-context 40000000 +00500000 -> 40000000
+  areas       50000000 +50000000 -> 50000000
+  staging     A0000000 +20000000 -> A0000000
+  rsx-local   C0000000 +0F900000 -> C0000000
+  stacks      D0000000 +01000000 -> D0000000
+ps3 on xspe-com: :same, price 0
+  program     00010000 +2DEF0000 -> 00010000
+  hle         2DF00000 +01100000 -> 2DF00000
+  user        30000000 +0D500000 -> 30000000
+  rsx-context 40000000 +00500000 -> 40000000
+  areas       50000000 +10000000 -> 50000000
+  staging     60000000 +20000000 -> 60000000
+  rsx-local   C0000000 +0F900000 -> C0000000
+  stacks      D0000000 +01000000 -> D0000000
+ps3 on linux-i386: :add 40010000, price 0
+  program     00010000 +2DEF0000 -> 40020000
+  hle         2DF00000 +01100000 -> 6DF10000
+  user        30000000 +0D500000 -> 70010000
+  rsx-context 40000000 +00500000 -> 80010000
+  staging     41000000 +0F000000 -> 81010000
+  areas       50000000 +10000000 -> 90010000
+  rsx-local   C0000000 +0F900000 -> 00010000
+  stacks      D0000000 +01000000 -> 10010000
+  code        ........ +08000000 -> 11010000
+  image       ........ +04000000 -> 19010000
+ps3 on win98: :sign CFC10000 003F0000, price 754
+  program     00010000 +2DEF0000 -> 00400000
+  hle         2DF00000 +01100000 -> 2E2F0000
+  user        30000000 +0D500000 -> 303F0000
+  rsx-context 40000000 +00500000 -> 403F0000
+  areas       50000000 +10000000 -> 503F0000
+  staging     60000000 +17000000 -> 603F0000
+  rsx-local   C0000000 +0F900000 -> 90000000
+  stacks      D0000000 +01000000 -> A0000000
+  code        ........ +08000000 -> 408F0000
+  image       ........ +04000000 -> 488F0000
+;; a map given by hand is held to the same rules
+ps3 on linux-i386: :xor 40000000 00010000, price 377
+  program     00010000 +2DEF0000 -> 40020000
+  hle         2DF00000 +01100000 -> 6DF10000
+  user        30000000 +0D500000 -> 70010000
+  rsx-context 40000000 +00500000 -> 00010000
+  staging     41000000 +0F000000 -> 01010000
+  areas       50000000 +10000000 -> 10010000
+  rsx-local   C0000000 +0F900000 -> 80010000
+  stacks      D0000000 +01000000 -> 90010000
+  code        ........ +08000000 -> 20010000
+  image       ........ +04000000 -> 28010000
+ps3 on win98: refused: ps3 on win98: program would be cut at 20000000
+ps3 on win98: refused: ps3 on win98: program, which would be at 00010000, meets win98's compat at 00000000
+;; an XOR where no displacement fits
+swap-guest on swap-host: :xor 40000000 00000000, price 377
+  long        00000000 +20000000 -> 40000000
+  short       40000000 +10000000 -> 00000000
+;; mirrors
+mirrors on once: :and 1FFFFFFF 00010000, price 377
+  ram         00000000 +20000000 -> 00010000
+  uncached    A0000000 +20000000 -> 00010000
+  combined    C0000000 +20000000 -> 00010000
+mirrors on twice: :same, price 0
+  ram         00000000 +20000000 -> 00000000
+  uncached    A0000000 +20000000 -> A0000000
+  combined    C0000000 +20000000 -> C0000000
+;; what cannot be had is refused, with the two lines that meet
+full on once: refused: full on once: all, which would be at 00000000, meets once's low at 00000000
+crowded on once: refused: crowded on once: no room for all of ours
+mirrors on once: refused: mirrors on once: uncached, the same memory as ram, would be at 20010000 and it at 00010000, and once maps nothing twice
+;; a slip in a row
+address space slip, line a: it meets b
+address space slip, line a: named twice
+address space slip, line a: only a line of :ours may have no place
+address space slip, line a: it is not whole pages of 4096 bytes
+address space slip, line a: :MINE is not who chose a place
+address space slip, line a: it runs past the end of the space
+address space slip, line b: a mirror of a, which is no line at least as long
+;; a wrong plan is seen
+no fault
+program has no place
+user and stacks meet
+program is not one piece at 40020000
+staging and image meet
+image meets the host's libs
