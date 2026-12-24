@@ -10,7 +10,8 @@
 # gives:
 #   xspe_runcache_quiet(<var>)  <var> without the lines ctil says about its caches on stderr (a run taken from the
 #                               run cache, kept in it or not kept; another build's entry of the search cache searched
-#                               again and found the same, or believed: which entries, depends on who searched first),
+#                               again and found the same, or believed: which entries, depends on who searched first;
+#                               the searches' pack mended, made smaller or not usable),
 #                               and without what recplans.lisp says there of the proofs behind a pair's plans (core's
 #                               SAY-TRUSTS: core_trust tests it, and its counts follow every plan), for a script that
 #                               compares what ctil prints on stderr
@@ -50,6 +51,7 @@ function(xspe_runcache_quiet var)
     string(REGEX REPLACE
         "ctil: [^\n]*: another build's(, believed: its search took [0-9]+ s, and one of more than [0-9]+ s is not done again| plans, searched again: the same)\n"
         "" v "${v}")
+    string(REGEX REPLACE "ctil: the searches' pack in [^\n]*\n" "" v "${v}")
     set(${var} "${v}" PARENT_SCOPE)
 endfunction()
 
