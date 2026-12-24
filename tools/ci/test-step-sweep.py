@@ -11,9 +11,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write #:defsoundchip))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write #:defsoundchip #:defvoices))
 (in-package :core)
 (defmacro defsoundchip (name &rest facts) (list 'quote (cons name facts)))
+(defmacro defvoices (name (counter period) &rest forms)
+  (list 'defun name '() (list 'if (list '> counter 1) (list 'setq counter (list '- counter 1)) (cons 'progn (cons (list 'setq counter period) forms))) nil))
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
 (deftype u32 () '(unsigned-byte 32))
@@ -23,6 +25,7 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:m
 (defun mem-write (n a v) (when (= n 8) (host-mem-write8 a v)))
 (defpackage :lib (:use :cl :core))
 (in-package :lib)
+(defparameter *stage-top* #x60000000)
 (defun host-audio-block (p e c l) (list p e c l))
 (defun host-audio-period (n) n)
 """
@@ -95,6 +98,28 @@ LOUD = """(defpackage :toy (:use :cl :core :board))
   (mem-write 8 0 (buzz-level))
   nil)
 """
+# a sample player with a ROM and a RAM, which a reset clears
+PLAYER = """(defpackage :toy (:use :cl :core :board))
+(in-package :toy)
+(declaim (type (simple-array u8 (65536)) *rom* *ram*) (type u16 *at*))
+(defparameter *rom* (make-array 65536 :element-type 'u8 :initial-element 0))
+(defparameter *ram* (make-array 65536 :element-type 'u8 :initial-element 0))
+(defparameter *at* 0)
+(defun toy-reset () (fill *rom* 0) (fill *ram* 0) (setq *at* 0) nil)
+(defun toy-seek (to) (declare (type u16 to)) (setq *at* to) nil)
+(defun toy-step ()
+  (setq *at* (logand (+ *at* 1) #xFFFF))
+  (setf (aref *ram* (logxor *at* 5)) (logand (+ *at* 9) 255))
+  (mem-write 8 (+ #x100000 *at*) (aref *rom* *at*))
+  nil)
+"""
+# a step that a declaration makes, in the old text too
+VOICES = """(defpackage :toy (:use :cl :core :board))
+(in-package :toy)
+(declaim (type u16 *count*))
+(defparameter *count* 1)
+(defvoices toy-step (*count* 5) (mem-write 8 0 (logand *crystal* 7)))
+"""
 # its volumes declared by a macro of its own
 TABLE = CHIP.replace(' (type (simple-array u8 (4)) *volume*))', ')').replace(
     "(defparameter *volume* (make-array 4 :element-type 'u8 :initial-element 0))",
@@ -136,6 +161,15 @@ CASES = [
     ('a chip whose step is not exported', LOUD, [('(buzz-clocks 1)', '(board::buzz-step)')], [], 0, 'they step a chip, and run as written: buzz-clocks'),
     ('that chip stepped twice', LOUD, [('(buzz-clocks 1)', '(buzz-clocks 2)')], [], 1, 'DIFFERENT'),
     ('a chip that nobody steps', LOUD.replace('(buzz-clocks 1)', '(buzz-reset)'), [], [], 1, 'so the chip is not heard'),
+    ('a declaration that was there before', VOICES, [], [], 0, '1 of 1 conditions seen both ways'),
+    ('a fault in it', VOICES, [('*count* 5', '*count* 6')], [], 1, 'DIFFERENT'),
+    ('a memory', PLAYER, [], ['--every'], 0, 'no difference'),
+    ('a memory read 256 further on', PLAYER, [('(aref *rom* *at*)', '(aref *rom* (logand (+ *at* 256) #xFFFF))')], [], 1, 'DIFFERENT'),
+    ('in another bank', PLAYER, [('(aref *rom* *at*)', '(aref *rom* (logxor *at* #x8000))')], [], 1, 'DIFFERENT'),
+    ('in the right place of another memory', PLAYER, [('(aref *rom* *at*)', '(aref *ram* *at*)')], [], 1, 'DIFFERENT'),
+    ('a write to an array in another bank', PLAYER, [('(logxor *at* 5)', '(logxor *at* #x8005)')], [], 1, 'DIFFERENT'),
+    ('a write to memory 2048 further on', PLAYER, [('#x100000', '#x100800')], [], 1, 'DIFFERENT'),
+    ('in another bank of it', PLAYER, [('#x100000', '#x180000')], [], 1, 'DIFFERENT'),
     ('a struct handed in', HELD, [], ['--every', '--object', 'b=(make-box)'], 0, 'no difference'),
     ('a slot of it', HELD, [('(- (box-gain b) 1)', '(- (box-gain b) 2)')], ['--object', 'b=(make-box)'], 1, 'DIFFERENT'),
     ('an element of an array in it', HELD, [('(setf (aref (box-hold b) 1)', '(setf (aref (box-hold b) 0)')],

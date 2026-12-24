@@ -85,7 +85,7 @@ msx1 --file src/dev/audio/ay8910/ay8910.lisp
 # the registers are the guest's: any value that a write leaves there (the step's index within 88, the volume within
 # 7 bits); lengths small so that a channel reaches its end within the call
 nds --file src/sys/nds/spu.lisp
-    --among i=0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f --clocks 40 --shake *ch-cnt* --shake *ch-reload*=0,ff00,ffc0,fff0,ffff,8000 --shake *ch-loop*=0,4,10,40
+    --among i=0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f --among k=0,1 --clocks 40 --shake *ch-cnt* --shake *ch-reload*=0,ff00,ffc0,fff0,ffff,8000 --shake *ch-loop*=0,4,10,40
     --shake *ch-len*=0,4,10,40 --shake *ch-keyon*=0,1 --shake *ch-pos* --shake *ch-timer*=0,fe00,ffff --shake *ch-adi*=0,1,10,57,58 --shake *ch-adv*
     --shake *ch-noise*=1,2,7fff,6000 --shake *ch-vol*=0,1,7f,80 --shake *ch-shift*=0,1,2,4 --shake *ch-pan*=0,40,80 --shake *soundcnt*
     --shake *cap-cnt*
@@ -191,6 +191,6 @@ vb --file src/sys/vb/vsu.lisp
      --never '(= (aout-start 44100) 1)'
 vectrex
 vita --file src/sys/vita/hle/audio.lisp
-    --rows 1500 --gpu vk --steps audio-frame --steps mix-flush
+    --rows 1500 --gpu vk --steps audio-frame --steps mix-flush --block +mix-stage+
 williams
 zxspec --file src/sys/zxspec/ula.lisp
