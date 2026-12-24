@@ -9,6 +9,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((plans nil))
     (dolist (x '((isa.a32::a32 isa.a32::cmp-i-a1 isa.a32::add-i-a1 isa.a32::b-a1)
+                 ;; no program here has a T32 instruction, but the glue takes a set without one plan for a pair that is not there
+                 (isa.a32::t32 isa.a32::cmp-i-t2)
                  (isa.a32::t16 isa.a32::cmp-i-t1 isa.a32::add-i-t2 isa.a32::b-t1 isa.a32::b-t2 isa.a32::it-t1)))
       (dolist (p (car (auto-pair-plans (format nil "~(~A~) -> x86-64, rec_a32_cond's instructions" (first x))
                                        (first x) (isel-host :x86) :names (rest x) :strategy :best)))

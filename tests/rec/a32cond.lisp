@@ -1,9 +1,10 @@
 ;;;; a32cond.lisp - AArch32 blocks that end in a conditional branch, recompiled, against the interpreter.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A32 and IT put an instruction's condition around its plan (REC-INSN-PLAN, src/rec/a32.lisp), so the plan of
+;;;; A32 and IT put an instruction's condition around its plan (REC-PREDICATE-EMITTERS, src/rec/guest.lisp), so the plan of
 ;;;; a direct branch knows one target and the branch has two. Each program is run block by block with its branch
 ;;;; taken and not taken: the pc, the CPSR, the registers and the count after each run must be the interpreter's.
+;;;; Then the flags a condition reads (CHECK-PREDICATE-FIELDS) and the barriers' host code (CHECK-BARRIERS).
 
 (in-package :rec)
 
@@ -73,6 +74,30 @@
         (host-write-string "wrong live fields ") (host-write-udec c) (host-newline))))
   nil)
 
+(defun block-bytes (word at-once)
+  "the host bytes of the block WORD; B ., in a run whose guest threads run at once (AT-ONCE 1) or take turns (0)"
+  (declare (type u32 word at-once))
+  (setq *guests-at-once* at-once)
+  (rec-reset)
+  (mem-write 32 +org+ word :le)
+  (mem-write 32 (+ +org+ 4) #xEAFFFFFE :le)
+  (init *b* 0 0)
+  (rec-run-one *b* 100)
+  *rec-pos*)                            ; the block written last starts at 0
+
+(defmacro check-barriers ()
+  "DMB and DSB (option SY) order a store before a load behind it: the host's barrier, which x86-64 needs for that pair
+   alone (DMB ST writes none), and only where guest threads run at once"
+  (when (build-has :threads-host)
+    '(progn
+       (dotimes (i 2)
+         (let ((word (if (= i 0) #xF57FF05F #xF57FF04F)))
+           (declare (type u32 word))
+           (unless (> (block-bytes word 1) (block-bytes word 0))
+             (host-write-string "no barrier for ") (host-write-hex word 8) (host-newline))))
+       (unless (= (block-bytes #xF57FF05E 1) (block-bytes #xF57FF05E 0))
+         (host-write-string "a barrier for stores alone") (host-newline)))))
+
 (define-entry main "main" ()
   ;; the instructions: loop: CMP r0, #0; B<c> loop; ADD r1, r1, #1; B .
   (host-write-string "A32 bne") (host-newline)
@@ -97,6 +122,7 @@
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
   (host-newline)
   (check-predicate-fields)
+  (check-barriers)
   0)
 
 #-ctil (main)

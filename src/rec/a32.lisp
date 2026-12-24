@@ -1,27 +1,11 @@
-;;;; a32.lisp - AArch32 host-neutral recompiler glue: emitters, conditions, IT blocks, step entries and run loop.
+;;;; a32.lisp - AArch32's recompiler glue: its declaration, and what its machines add to it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
-;;;; The host-neutral glue of the AArch32 guest (src/isa/a32: A32, T32 and T16
-;;;; on one state), paired with its derived register map (define-auto-regmap);
-;;;; the rest of src/rec is guest-neutral (docs/rec.md).
-;;;;
-;;;; A block is keyed by its address, its instruction set (the CPSR's T bit)
-;;;; and ITSTATE, so the translator knows both when it translates (a block
-;;;; entered in an IT block is another block). Through the block it follows
-;;;; ITSTATE as the step does (it-advance, IT's own write: A32-IT-WRITTEN of
-;;;; src/isel/a32x86.lisp), and writes the CPSR's IT bits only before an
-;;;; interpreted instruction and at the block's end (rec-it-sync).
-;;;;
-;;;; A conditional instruction (A32's cond field, a Thumb branch's own, the
-;;;; condition of an IT block) runs its plan for the condition holding behind
-;;;; a test of the condition, itself a plan (A32-COND-PLANS: CONDITION-HOLDS
-;;;; of state.lisp covered with x86 forms): TEST and JE over the
-;;;; instruction's code. The emitter gets an A32 word with cond AL, a Thumb
-;;;; branch's word as it is (its plan's guards read the field: B<c>.W's cond
-;;;; 111x is another encoding's). An instruction without a plan calls the
-;;;; interpreter's step entry for it (rec_step_<set>_<index>), which tests
-;;;; its condition itself.
+;;;; A32, T32 and T16 on one state (src/isa/arm/a32). Which set a block is of, how its words are read and decoded, the
+;;;; condition an instruction runs under, ITSTATE through an IT block and the flags whose dead writes a block leaves
+;;;; out are the state's own declarations (state.lisp: DEFCONTROL's :sets, DEFPREDICATE), and the register map is
+;;;; derived (define-auto-regmap): DEFINE-REC-SETS-GUEST (guest.lisp) makes the emitters, the interpreter's entries,
+;;;; the translator's hooks and the run of a block of them.
 ;;;;
 ;;;; The machine's run loop (src/sys/vita/cpu.lisp, src/sys/ctr/cpu.lisp)
 ;;;; steps through CPU-STEPS, which this file redefines to run a block
@@ -30,210 +14,20 @@
 ;;;; block that runs it, so the calls and the thread switches see the state
 ;;;; exact between blocks.
 ;;;;
-;;;; The board of the GBA and the DS (src/sys/gbads, the a32-bus switch:
+;;;; BY HAND (#4379): the board of the GBA and the DS (src/sys/gbads, the a32-bus switch:
 ;;;; every access the machine's; the GBA's bus counts each fetch's cycles,
 ;;;; the DS's ARM9 two instructions a cycle) runs its blocks through
 ;;;; CPU-BLOCK (below, "The GBA's and the DS's board"): a block holds only
 ;;;; code the machine's bus says may be held (CODE-BLOCK-P), its code read
 ;;;; through the bus's PEEK, and ends after an interpreted instruction that
 ;;;; does more than load; the fetches of its native instructions are counted
-;;;; in order by the interpreted ones' steps and when it returns.
+;;;; in order by the interpreted ones' steps and when it returns. Wanted: the
+;;;; board's own declaration of its block's time (#1283).
 
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (use-package :isa.a32 :rec)
-  (setq *rec-statics* '((isel::itstate *rec-itstate*))
-        *rec-note-slots* '(isel::cpsr)))
-
-;; Static translation state besides fields and pc: instruction set (*rec-thumb*) and ITSTATE.
-(declaim (type u32 *rec-thumb* *rec-it-now* *rec-it-cpsr* *rec-itstate*))
-(defparameter *rec-thumb* 0 "1: the block is Thumb code (T32 and T16), 0: A32")
-(defparameter *rec-it-now* 0 "ITSTATE before the instruction being translated")
-(defparameter *rec-it-cpsr* 0 "ITSTATE as the code so far leaves it in the CPSR")
-(defparameter *rec-itstate* 0 "ITSTATE as the emitters see it: its condition AL")
-
-;;; ---- the emitters, from (a32-x86-tilings) ------------------------------------------------
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *a32-set-codes* '((isa.a32::a32 . 0) (isa.a32::t32 . 1) (isa.a32::t16 . 2))
-    "the code of each instruction set in the recompiler's dispatch")
-
-  (defun a32-set-name (isa) (string-downcase (symbol-name isa)))
-
-  (defun a32-cond-pos (insn)
-    "the position of INSN's cond field, or 255"
-    (let ((f (find "COND" (insn-fields insn) :key (lambda (f) (symbol-name (first f))) :test #'string=)))
-      (if f (second f) 255)))
-
-  (defun a32-reaches-npc-p (insn)
-    "may INSN write the next pc? What stands behind a test for a number that a field has no bits for is never
-     run: LDR's body asks whether Rt is 15, and a Thumb load's Rt has 3 bits"
-    (labels ((never-p (x)
-               (and (consp x) (eq (car x) '=) (= (length x) 3) (symbolp (second x)) (integerp (third x))
-                    (let ((f (assoc (second x) (insn-fields insn))))
-                      (and f (>= (third x) (ash 1 (third f)))))))
-             (walk (x) (cond ((atom x) (and (symbolp x) (string= (symbol-name x) "ARM-NPC")))
-                             ((eq (car x) 'quote) nil)
-                             ((and (eq (car x) 'if) (never-p (second x))) (walk (fourth x)))
-                             (t (or (walk (car x)) (walk (cdr x)))))))
-      (walk (isel::insn-canon insn)))))
-
-(defmacro rec-state-off (slot)
-  `(slot-offset arm ,(intern (symbol-name slot) :isa.a32)))
-(defmacro rec-state-width (slot)
-  (or (cdr (assoc slot isel::*a32-slots*)) (error "no AArch32 slot ~S" slot)))
-;; a register of a file of the state (isel's (:rf d n): a D register, N an
-;; expression of the instruction's fields): its offset, and its bits
-(defmacro rec-file-off (file n)
-  (unless (member file isel::*a32-files* :test #'core::same-name-p)
-    (error "no AArch32 register file ~S" file))
-  `(rec-fpr-off ,n))
-(defmacro rec-file-width (file)
-  (unless (member file isel::*a32-files* :test #'core::same-name-p)
-    (error "no AArch32 register file ~S" file))
-  64)
-
-(defmacro define-a32-emitters ()
-  (let ((defs nil) (cases (list (list) (list) (list))) (count 0)
-        (host (host-layer (rec-host-key) :isel-host)))
-    (dolist (isa (isel:a32-isas))
-      (dolist (x (isel:auto-pair-plans-for isa host))
-        (destructuring-bind (name &rest variants) x
-          ;; a variant isel covers and the map cannot hold says so, with the numbers: where its guards hold
-          ;; the instruction is the interpreter's
-          (dolist (v variants)
-            (unless (funcall (fits-on isa) v)
-              (format t "rec ~(~A ~A~): the variant when ~(~S~) needs ~S (general scratch, XMM scratch, pool values, pool reads) of the map's ~S: not emitted~%"
-                      isa name (second v) (let ((isel::*prove-isa* isa)) (variant-needs v))
-                      (list +rec-nscratch+ +rec-nvscratch+ +rec-pool-insn+ +rec-pool-insn-loads+))))
-          (when (some (fits-on isa) variants)
-            (let* ((insn (find-insn isa name))
-                   (code (cdr (assoc isa *a32-set-codes*)))
-                   (fn (intern (format nil "REC-NATIVE/~A/~A" (symbol-name isa) (symbol-name name)) :rec)))
-              (incf count)
-              (push (gen-emitter fn insn variants) defs)
-              (push `(,(insn-index insn) (,fn insn emit)) (nth code cases)))))))
-    `(progn
-       ,@(nreverse defs)
-       (defun rec-native-set (set idx insn emit)
-         "the native emitter of instruction IDX of SET (0 A32, 1 T32, 2 T16)
-          for the word INSN (EMIT: write its code, else count its
-          registers) -> t, or nil: no plan or a guard fails"
-         (declare (type u8 set) (type u32 idx insn))
-         (case set
-           ,@(loop for c below 3
-                   collect `(,c (case idx ,@(sort (nth c cases) #'< :key #'car) (t nil))))
-           (t nil)))
-       (eval-when (:compile-toplevel :load-toplevel :execute)
-         (defun rec-covered-count () ,count)))))
-
-(define-a32-emitters)
-(define-rec-refused rec-refused-a32 isa.a32::a32)
-(define-rec-refused rec-refused-t32 isa.a32::t32)
-(define-rec-refused rec-refused-t16 isa.a32::t16)
-
-;; the conditions: (rec-cond/<c> emit) for c of 0 to 13 -> the register
-;; holding 1 when the condition holds (EMIT), or the scratch registers it takes
-(defmacro define-a32-conds ()
-  (let* ((defs nil) (cases nil) (reads nil)
-         (isa 'isa.a32::a32) (bits (isel:isa-flag-bit-map isa))
-         (fields (cdr (assoc 'isel::cpsr bits))))
-    (dolist (c (isel:a32-cond-plans (host-layer (rec-host-key) :isel-host)))
-      (when (third c)
-        (let ((fn (intern (format nil "REC-COND/~D" (first c)) :rec)))
-          ;; The predicate sits outside the instruction plan. Its state view
-          ;; names precisely the fields that must survive a failed condition.
-          (let ((mask 0))
-            (dolist (atom (isel::collect-expr-reads isa (fourth c) bits nil))
-              (let ((field (assoc atom fields :test #'equal)))
-                (setq mask (logior mask (if field (ash (1- (ash 1 (third field))) (second field))
-                                           (isel:a32-live-mask))))))
-            (push `(,(first c) ,(if (zerop mask) (isel:a32-live-mask) mask)) reads))
-          (push (gen-value-emitter fn (third c)) defs)
-          (push `(,(first c) (,fn emit)) cases))))
-    `(progn
-       ,@(nreverse defs)
-       (defun rec-cond-reads (c)
-         (declare (type u32 c))
-         (case c ,@(nreverse reads) (t ,(isel:a32-live-mask))))
-       (defun rec-cond-value (c emit)
-         "the condition C's plan: with EMIT its code -> its register; else
-          its scratch registers; 255 when it has none"
-         (declare (type u32 c))
-         (case c ,@(nreverse cases) (t 255))))))
-
-(define-a32-conds)
-
-;; the instructions' facts the translator needs, per set and index: where
-;; the cond field is, whether it ends a block, the ITSTATE it writes
-(defmacro define-a32-facts ()
-  (destructuring-bind (ends its) (isel:a32-rec-tables)
-    (flet ((insns (isa) (isa-insn-list isa)))
-      `(progn
-         (defun rec-cond-pos (set idx)
-           "the position of the cond field of instruction IDX of SET, or 255"
-           (declare (type u8 set) (type u32 idx))
-           (case set
-             ,@(loop for (isa . code) in *a32-set-codes*
-                     collect `(,code
-                               (case idx
-                                 ,@(let ((by nil))
-                                     (dolist (i (insns isa))
-                                       (let ((p (a32-cond-pos i)))
-                                         (unless (= p 255)
-                                           (let ((e (assoc p by)))
-                                             (if e (push (insn-index i) (cdr e)) (push (list p (insn-index i)) by))))))
-                                     (mapcar (lambda (e) `(,(sort (cdr e) #'<) ,(car e))) by))
-                                 (t 255))))
-             (t 255)))
-         (defun rec-ends-set-p (set idx)
-           "may instruction IDX of SET write the next pc?"
-           (declare (type u8 set) (type u32 idx))
-           (case set
-             ,@(loop for (isa . code) in *a32-set-codes*
-                     collect `(,code
-                               (case idx
-                                 (,(sort (loop for n in (cdr (assoc isa ends)) for i = (find-insn isa n)
-                                               when (a32-reaches-npc-p i) collect (insn-index i))
-                                         #'<)
-                                  t)
-                                 (t nil))))
-             (t nil)))
-         (defun rec-it-written (idx insn)
-           "the ITSTATE T16 instruction IDX (the word INSN) writes, or #x100"
-           (declare (type u32 idx insn) (ignorable insn))
-           (case idx
-             ,@(loop for (name . e) in its
-                     collect (let ((i (find-insn 'isa.a32::t16 name)))
-                               `(,(insn-index i)
-                                 (let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn)))
-                                               (insn-fields i))
-                                   (declare (ignorable ,@(mapcar #'first (insn-fields i))))
-                                   (wrap 8 ,e)))))
-             (t #x100)))))))
-
-(define-a32-facts)
-
-;;; ---- decoding as the step does ------------------------------------------------------------
-
-(defun rec-set-of (insn)
-  "the instruction set of the word INSN in the block's mode: 0 A32, 1 T32, 2 T16"
-  (declare (type u32 insn))
-  (cond ((= *rec-thumb* 0) 0)
-        ((> insn #xFFFF) 1)
-        (t 2)))
-
-(defun rec-decode (set insn)
-  "INSN's index in SET, as the step decodes it (an A32 cond 1111 word among
-   the unconditional encodings, exec.lisp)"
-  (declare (type u8 set) (type u32 insn))
-  (case set
-    (0 (if (= (ash insn -28) 15) (a32-uncond-decode insn) (a32-decode insn)))
-    (1 (t32-decode insn))
-    (t (t16-decode insn))))
-
-;;; ---- the state and the step entries ---------------------------------------------------------
+  (use-package :isa.a32 :rec))
 
 ;; (rec-board name): the symbol NAME of the board of the GBA and the DS (src/sys/gbads) in a build of one,
 ;; else nil: what this glue does differently there is chosen when it is translated
@@ -256,8 +50,8 @@
          (declare (type u32 insn))
          (let ((set (rec-set-of insn)))
            (case set
-             ,@(loop for (isa . code) in *a32-set-codes*
-                     collect `(,code
+             ,@(loop for (isa . keys) in (core::control-sets 'arm)
+                     collect `(,(getf keys :code)
                                (case (rec-decode set insn)
                                  ,@(loop for i in (isa-insn-list isa)
                                          for (n extra) = (multiple-value-list (isa.a32::a32-insn-idle i))
@@ -373,55 +167,6 @@
       `(progn (,(rec-board "CODE-MARK") (wrap 32 ,addr)) (,(rec-board "PEEK") ,bits (wrap 32 ,addr)))
       `(mem-read ,bits ,addr :le)))
 
-(defun rec-fetch (addr)
-  "the instruction at ADDR in the block's mode: an A32 word, a T16 halfword,
-   or a T32 instruction (its first halfword the high bits)"
-  (declare (type u64 addr))
-  (if (= *rec-thumb* 0)
-      (rec-code-read 32 addr)
-      (let ((hw (rec-code-read 16 addr)))
-        (if (isa.a32::thumb32-first-p hw)
-            (logior (ash hw 16) (rec-code-read 16 (wrap 32 (+ addr 2))))
-            hw))))
-
-(defun rec-insn-bytes (insn)
-  (declare (type u32 insn))
-  (if (= (rec-set-of insn) 2) 2 4))
-
-;; Guest GPR, FPR, PC and NPC offsets are emit.lisp's shared REC-GPR-OFF, REC-FPR-OFF,
-;; REC-PC-OFF and REC-NPC-OFF, fed by A32-REC-CONTEXT below (called from REC-BLOCK-BEGIN).
-;; A guest file does not redefine them: a kit with more than one guest would take that layout
-;; for every guest.
-(defmacro define-a32-rec-context ()
-  (let* ((m (or (cdr (assoc :a32 *rec-regmaps*)) (error "no register map :A32 for AArch32")))
-         (aliases (guest-regmap-numbers :a32 :gpr-alias))
-         (gprs (or (second (assoc :gprs m)) 16)))
-    `(defun a32-rec-context ()
-       "the emitter's guest context: AArch32's"
-       (setq *rec-gprs* ,gprs
-             *rec-gpr-count* 16
-             *rec-gpr-stride* 4
-             *rec-gpr-base* (slot-offset arm r)
-             *rec-fpr-base* (slot-offset arm d)
-             *rec-spill-base* 0
-             *rec-pc-at* (slot-offset arm pc)
-             *rec-npc-at* (slot-offset arm npc)
-             *rec-gprs-held* ,(or (second (assoc :held m)) (min gprs 64))
-             *rec-vgprs* 0
-             *rec-gpr-bytes* ,(floor (or (second (assoc :gpr-bits m)) 32) 8)
-             *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 32) 8)
-             *rec-nalias* ,(length aliases)
-             *rec-pc-mask* #xFFFFFFFFFFFFFFFF)
-       ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
-       nil)))
-
-(define-a32-rec-context)
-
-(defun rec-hook-p (insn) (declare (type u32 insn) (ignore insn)) nil)
-
-(declaim (type u8 *rec-last-native*))
-(defparameter *rec-last-native* 0 "1: the count pass found the last instruction native")
-
 ;; An interpreted instruction that only loads (REC-PURE-LOAD-P) changes nothing the board's loop looks at between
 ;; instructions but the clock and what a read of a register brings (REC-BOARD-AFTER looks); any other may (a store
 ;; of a register, a write of the CPSR, an exception), and ends its block
@@ -461,8 +206,8 @@
        "is instruction IDX of SET one that only loads (REC-PURE-LOAD-INSN-P)?"
        (declare (type u8 set) (type u32 idx))
        (case set
-         ,@(loop for (isa . code) in *a32-set-codes*
-                 collect `(,code
+         ,@(loop for (isa . keys) in (core::control-sets 'arm)
+                 collect `(,(getf keys :code)
                            (case idx
                              (,(sort (loop for i in (isa-insn-list isa) when (rec-pure-load-insn-p i)
                                            collect (insn-index i))
@@ -482,18 +227,6 @@
                 (let ((set (rec-set-of ,insn))) (not (rec-pure-load-p set (wrap 32 (rec-decode set ,insn))))))
            (not (,(rec-board "CODE-BLOCK-P") (wrap 32 (+ *rec-insn-pc* (rec-insn-bytes ,insn))))))
       nil))
-
-(defun rec-ends-block-p (insn)
-  "after the count pass of INSN: a native instruction ends its block when
-   its variant writes the next pc; an interpreted one when it may (its step
-   leaves the block when it does); on the GBA's and the DS's board, as REC-BOARD-ENDS-P
-   says too"
-  (declare (type u32 insn))
-  (or (rec-board-ends-p insn)
-      (if (= *rec-last-native* 1)
-          (= *rec-writes-npc* 1)
-          (let ((set (rec-set-of insn)))
-            (rec-ends-set-p set (wrap 32 (rec-decode set insn)))))))
 
 ;;; ---- the board of the GBA and the DS in a block's interpreted instructions ----------------------
 ;;; Below, "The GBA's and the DS's board": the loop runs a block whose native instructions take no step of their
@@ -650,120 +383,6 @@
 (defmacro rec-board-step-after (cpu bytes)
   (if (rec-board "CPU-BLOCK") `(rec-board-after ,cpu ,bytes) nil))
 
-;; the interpreter for one instruction, called from recompiled code: the
-;; step of exec.lisp with the decoding done (its set and index known when
-;; the block is translated), the IT block advanced after a Thumb
-;; instruction; true when the block must be left (an exception, or the
-;; instruction went elsewhere than the next one)
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-step-name (i)
-    (intern (format nil "REC-STEP/~A/~A" (symbol-name (insn-isa i)) (symbol-name (insn-name i))) :rec)))
-
-(define-entry rec-step "rec_step" (cpu insn)
-  (declare (type arm cpu) (type u32 insn) (ignore insn))
-  (let ((pc (arm-pc cpu)))
-    (arm-step cpu)
-    (or (/= (arm-exc cpu) 0) (/= (arm-pc cpu) (wrap 32 (+ pc (if (logbitp 5 (arm-cpsr cpu)) 2 4)))))))
-
-(defmacro define-a32-steps ()
-  `(progn
-     ,@(loop for (isa . code) in *a32-set-codes*
-             append (loop for i in (isa-insn-list isa)
-                          collect (let ((len (if (eq isa 'isa.a32::t16) 2 4)))
-                                    `(define-entry ,(rec-step-name i)
-                                         ,(format nil "rec_step_~A_~D" (a32-set-name isa) (insn-index i)) (cpu insn)
-                                       (declare (type arm cpu) (type u32 insn))
-                                       (with-isa (,isa)
-                                         (let* ((pc (arm-pc cpu))
-                                                ,@(unless (eq isa 'isa.a32::a32)
-                                                    `((it (isa.a32::itstate)) (in-block (/= (logand it 15) 0)))))
-                                           (rec-board-step-before cpu ,len)
-                                           (step-begin ,len)
-                                           ,(isa.a32::a32-counted i nil `(,(insn-fn i) cpu insn))
-                                           (when (= (arm-exc cpu) 0)
-                                             ,@(unless (eq isa 'isa.a32::a32)
-                                                 `((when in-block (isa.a32::set-itstate (it-advance it)))))
-                                             (step-end))
-                                           (or (/= (arm-exc cpu) 0) (/= (arm-pc cpu) (wrap 32 (+ pc ,len)))
-                                               (rec-board-step-after cpu ,len))))))))
-     (defun rec-step-address (insn)
-       "the interpreter entry for INSN in the block's mode: (cpu insn) -> true to leave the block"
-       (declare (type u32 insn))
-       (let ((set (rec-set-of insn)))
-         (case set
-           ,@(loop for (isa . code) in *a32-set-codes*
-                   collect `(,code
-                             (case (rec-decode set insn)
-                               ,@(loop for i in (isa-insn-list isa)
-                                       collect `(,(insn-index i) (entry-address ,(rec-step-name i))))
-                               (t (entry-address rec-step)))))
-           (t (entry-address rec-step)))))))
-
-(define-a32-steps)
-
-;;; ---- the translator's hooks (block.lisp) ------------------------------------------------------
-
-;;; ---- the flags' liveness in a block ----------------------------------------------------------------------
-;;; Each flag an instruction writes (N, Z, C, V, Q, GE: the CPSR's fields isel's A32-LIVE-MASK names) is a commit of
-;;; its own into the CPSR word in the state (emit.lisp, REC-STATE-FIELD-OUT). A flag is dead after an instruction
-;;; when a later one overwrites it before a read. A condition reads its own fields. Plan reads of the CPSR,
-;;; interpreter calls and the end of the block keep all fields live. Each instruction is
-;;; counted and emitted with the flags dead after it (*REC-DEAD-FIELDS*): their commits are left out, and a variant
-;;; isel made under the contract that some are dead (a flag write no tiling covers left out, search.lisp) may be
-;;; the one that holds, so an instruction that is interpreted elsewhere is native there.
-;;;
-;;; The first pass reads the block as far as it goes when every flag after each instruction is dead, the most its
-;;; instructions may be native under, and counts nothing (REC-COUNT-ONE). REC-BLOCK-COUNTED then goes from the last
-;;; instruction to the first, each one's dead flags from those after it; one the first pass let the block go on
-;;; past as native but which is interpreted under its own, and ends its block when interpreted, ends it there (the
-;;; flags after it then all live). Last, each instruction of the block is counted under its dead flags.
-
-(defmacro rec-flag-mask () (isel:a32-live-mask))
-
-(defmacro define-flag-notes ()
-  `(progn
-     (declaim (type (simple-array u32 (,+rec-max-insns+)) *rec-word-at*)
-              (type (simple-array u64 (,+rec-max-insns+)) *rec-insn-pcs*)
-              (type (simple-array u32 (,+rec-max-insns+)) *rec-it-at*))
-     (defparameter *rec-word-at* (make-array ,+rec-max-insns+ :element-type 'u32 :initial-element 0)
-       "each instruction of the block, as the first pass read it")
-     (defparameter *rec-insn-pcs* (make-array ,+rec-max-insns+ :element-type 'u64 :initial-element 0)
-       "its address")
-     (defparameter *rec-it-at* (make-array ,+rec-max-insns+ :element-type 'u32 :initial-element 0)
-       "ITSTATE before it")))
-(define-flag-notes)
-(declaim (type u32 *rec-count-i* *rec-block-n* *rec-insn-cond*))
-(defparameter *rec-count-i* 0 "the instructions the first pass read")
-(defparameter *rec-block-n* 0 "the block's instructions (REC-BLOCK-COUNTED)")
-(defparameter *rec-insn-cond* 14 "the condition of the instruction REC-INSN-PLAN looked at last (14: always)")
-
-(defun rec-block-begin (key)
-  "a block's mode from its KEY: the address, the T bit at 32, ITSTATE at 33; the CPSR's flags followed through it"
-  (declare (type u64 key))
-  (a32-rec-context)
-  (setq *rec-thumb* (ldb (byte 1 32) key)
-        *rec-it-now* (ldb (byte 8 33) key)
-        *rec-it-cpsr* *rec-it-now*
-        *rec-count-i* 0
-        *rec-track-off* (rec-state-off cpsr)
-        *rec-track-mask* (rec-flag-mask))
-  (rec-idle-begin)
-  nil)
-
-(defun rec-it-sync ()
-  "the CPSR's IT bits = the ITSTATE the translation is at, when the code so
-   far leaves another there"
-  (when (/= *rec-it-now* *rec-it-cpsr*)
-    (let ((it *rec-it-now*) (off (rec-state-off cpsr)))
-      ;; IT[7:2] at 15-10, IT[1:0] at 26-25 (state.lisp)
-      (rec-slot-mask-update off #x0600FC00
-                            (if (/= it 0) (logior (ash (ash it -2) 10) (ash (logand it 3) 25)) 0))
-      (setq *rec-it-cpsr* it)))
-  nil)
-
-(defun rec-block-end-sync (at) (declare (type u64 at) (ignore at)) (rec-it-sync))
-(defun rec-block-end-pc (at) (declare (type u64 at) (ignore at)) nil)
-(defun rec-delay-branch-p (at insn) (declare (type u64 at) (type u32 insn) (ignore at insn)) nil)
 (defmacro rec-board-outside-p (insn)
   "on the board of the GBA and the DS: is INSN a word no instruction of the block's set decodes to? Its step
    would fetch it again through the bus (REC-STEP), so the board's loop steps it; elsewhere nil"
@@ -771,201 +390,16 @@
       `(let ((set (rec-set-of ,insn))) (= (wrap 32 (rec-decode set ,insn)) #xFFFFFFFF))
       nil))
 
-(defun rec-outside-p (insn)
-  (declare (type u32 insn) (ignorable insn))
-  (rec-board-outside-p insn))
-
-(defun rec-insn-done (insn fallback)
-  "after INSN (FALLBACK 1: the interpreter ran it): ITSTATE follows, as the
-   step advances it, or as IT writes it; an interpreted instruction, or IT,
-   leaves it in the CPSR"
-  (declare (type u32 insn) (type u8 fallback))
-  (let* ((set (rec-set-of insn))
-         (w (if (= set 2) (rec-it-written (wrap 32 (rec-decode set insn)) insn) #x100))
-         (it *rec-it-now*)
-         (new (cond ((/= w #x100) w)
-                    ((/= (logand it 15) 0) (it-advance it))
-                    (t it))))
-    (when (= fallback 0) (rec-idle-note insn))
-    (when (or (= fallback 1) (/= w #x100)) (setq *rec-it-cpsr* new))
-    ;; a native instruction with a way through the interpreter (a trap
-    ;; condition) in an IT block: that way's step advanced the CPSR's IT
-    ;; bits and the native way did not, so the next sync writes them
-    (when (and (= fallback 0) (= *rec-two-ways* 1) (/= (logand it 15) 0))
-      (setq *rec-it-cpsr* #x100))
-    (setq *rec-it-now* new)
-    nil))
-
-(declaim (type u32 *rec-cond-patch*))
-(defparameter *rec-cond-patch* 0 "where the current instruction's JE rel32 is, 0: none")
-
 (defmacro rec-idle-unknown-p (c insn)
   "INSN has internal cycles and a condition C: whether they pass is known as it runs, so its step counts them"
   (if (build-has :a32-cycles) `(and (< ,c 14) (/= (rec-insn-idle ,insn) 0)) nil))
 
-(defun rec-insn-plan (at insn emit)
-  "INSN at AT natively, under its condition: with EMIT its code (the test,
-   then the plan for the condition holding), else count its registers -> t,
-   or nil when it has no plan (the interpreter's then)"
-  (declare (type u64 at) (type u32 insn))
-  (let* ((set (rec-set-of insn))
-         (idx (wrap 32 (rec-decode set insn)))
-         (pos (rec-cond-pos set idx))
-         (in-it (and (/= set 0) (/= (logand *rec-it-now* 15) 0)))
-         (c (cond ((/= pos 255) (ldb (byte 4 pos) insn))
-                  (in-it (ash *rec-it-now* -4))
-                  (t 14)))
-         (word (if (and (/= pos 255) (= set 0)) (dpb 14 (byte 4 pos) insn) insn)))
-    (declare (type u32 c word) (type u8 pos))
-    (setq *rec-itstate* (if in-it (logior #xE0 (logand *rec-it-now* 15)) 0) *rec-insn-cond* c)
-    (setq *rec-writes-npc* 0)
-    (cond ((rec-idle-unknown-p c insn) nil)
-          ((not (rec-native-set set idx word nil)) nil)
-          ((and (< c 14) (= (rec-cond-value c nil) 255)) nil)
-          ((not emit)
-           (when (< c 14) (rec-need-temps (rec-cond-value c nil)))
-           t)
-          (t
-           ;; taken back, its write of ITSTATE to the CPSR is too
-           (let ((it *rec-it-cpsr*))
-             (declare (type u32 it))
-             (or (with-rec-undo (case set (0 (rec-refused-a32 idx)) (1 (rec-refused-t32 idx)) (t (rec-refused-t16 idx)))
-                   (progn
-                     (setq *rec-cond-patch* 0)
-                     ;; the interpreter's way of an instruction with a trap condition:
-                     ;; its step reads ITSTATE in the CPSR
-                     (when (= *rec-two-ways* 1) (rec-it-sync))
-                     (when (< c 14)
-                       ;; a skipped branch leaves the next pc the next instruction
-                       (when (= *rec-writes-npc* 1)
-                         (rec-store-pc (rec-npc-off) (+ at (if (= set 2) 2 4))))
-                       (setq *rec-cond-patch* (rec-cond-skip (rec-cond-value c t))))
-                     (rec-native-set set idx word t)
-                     (when (/= *rec-cond-patch* 0)
-                       (rec-patch-rel32 *rec-cond-patch*)
-                       ;; the target its plan noted is the next pc only where the condition holds: match
-                       ;; guest.lisp by recording both the taken target and the next-instruction fall-through
-                       ;; so REC-EMIT-END reads pc from state while keeping 2-way exit classification intact
-                       (when (= *rec-writes-npc* 1)
-                         (if (= *rec-exit-ntargets* 1)
-                             (rec-note-exit-2 *rec-exit-target0* (wrap 64 (+ at (if (= set 2) 2 4))))
-                             (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
-                     t))
-                 (progn (setq *rec-it-cpsr* it) nil)))))))
-
-(defun rec-count-one (insn)
-  "the first pass: INSN at *REC-INSN-PC*, kept for REC-BLOCK-COUNTED; native, for where its block ends
-   (REC-ENDS-BLOCK-P), when it is with every flag after it dead; nothing counted"
-  (declare (type u32 insn))
-  (let ((i *rec-count-i*))
-    (declare (type u32 i))
-    (setq *rec-writes-npc* 0 *rec-two-ways* 0 *rec-dead-fields* (rec-flag-mask) *rec-counting* 0)
-    (setq *rec-last-native* (if (rec-insn-plan *rec-insn-pc* insn nil) 1 0))
-    (setq *rec-dead-fields* 0 *rec-counting* 1)
-    (when (< i +rec-max-insns+)
-      (setf (aref *rec-word-at* i) insn (aref *rec-insn-pcs* i) *rec-insn-pc* (aref *rec-it-at* i) *rec-it-now*)
-      (setq *rec-count-i* (+ i 1))))
-  nil)
-
-(defun rec-flag-probe (i dead)
-  "instruction I of the block, as the first pass read it, under its condition with the flags DEAD after it: its
-   variant counted (when *REC-COUNTING*), its flag writes and CPSR read noted -> true when native"
-  (declare (type u32 i dead))
-  (setq *rec-it-now* (aref *rec-it-at* i) *rec-insn-pc* (aref *rec-insn-pcs* i)
-        *rec-writes-npc* 0 *rec-two-ways* 0 *rec-noted-writes* 0 *rec-noted-read* 0 *rec-dead-fields* dead)
-  (rec-insn-plan (aref *rec-insn-pcs* i) (aref *rec-word-at* i) nil))
-
-;; the backward pass of the dead flags is block.lisp's (REC-FIELDS-BACKWARD), with these hooks
-(define-rec-fields-backward)
-(defun rec-field-mask () (rec-flag-mask))
-(defun rec-field-probe (i dead) (declare (type u32 i dead)) (rec-flag-probe i dead))
-(defun rec-writes-sure-p () (= *rec-insn-cond* 14))
-(defun rec-predicate-reads () (rec-cond-reads *rec-insn-cond*))
-(defun rec-ends-interpreted-p (i)
-  (declare (type u32 i))
-  (setq *rec-last-native* 0)
-  (rec-ends-block-p (aref *rec-word-at* i)))
-
-(defun rec-block-counted (n)
-  "after the first pass read N instructions: the flags dead after each (block.lisp, REC-FIELDS-BACKWARD); then
-   each instruction counted under its dead flags -> the block's instructions"
-  (declare (type u32 n))
-  (let* ((it-end *rec-it-now*) (end (rec-fields-backward n)))
-    (declare (type u32 it-end end))
-    (dotimes (k end)
-      (rec-flag-probe k (aref *rec-dead-fields-at* k)))
-    (setq *rec-dead-fields* 0 *rec-it-now* it-end *rec-block-n* end)
-    end))
-
-(defun rec-block-goes-on (at i)
-  "the block's I-th instruction, at AT, interpreted, would end its block, and more follow: said, and the run
-   stopped (an index past the end of *REC-DEAD-AT*: lowered code has no other error). REC-BLOCK-COUNTED ends a
-   block at such an instruction; this is its fault"
-  (declare (type u64 at) (type u32 i))
-  (host-write-string "rec: the AArch32 block's instruction ") (host-write-udec i)
-  (host-write-string " of ") (host-write-udec *rec-block-n*)
-  (host-write-string ", at ") (host-write-hex at 8)
-  (host-write-string ", is interpreted and ends its block, but the block goes on past it") (host-newline)
-  (setf (aref *rec-dead-fields-at* (+ +rec-max-insns+ i)) 0)
-  nil)
-
-(defun rec-emit-one (at i insn)
-  "INSN at AT, the block's I-th: native with the flags dead after it (REC-BLOCK-COUNTED: their commits left out,
-   a variant made under their contract allowed), or through the interpreter -> true when native"
-  (declare (type u64 at) (type u32 i insn))
-  (setq *rec-two-ways* 0 *rec-dead-fields* (if (< i +rec-max-insns+) (aref *rec-dead-fields-at* i) 0))
-  (let ((native (rec-insn-plan at insn t)))
-    (setq *rec-dead-fields* 0)
-    (if native
-        t
-        (progn (when (and (< (+ i 1) *rec-block-n*) (progn (setq *rec-last-native* 0) (rec-ends-block-p insn)))
-                 (rec-block-goes-on at i))
-               (rec-it-sync)
-               (rec-emit-fallback at i insn)
-               nil))))
-
-;; a block of AArch32 code: uint32_t (*)(arm *cpu, uint8_t *mem) -> the
-;; instructions run. A Lisp runs no machine code: the reference steps the
-;; interpreter through the block's instructions with the block's exit rules
-(defhost host-code-run ((entry u32) (cpu arm)) u32
-  (rec-reference-run entry cpu))
-
-(defmacro rec-key-it (cpsr)
-  (if (isa.a32:a32-has :thumb2)
-      `(ash (logior (ash (ldb (byte 6 10) ,cpsr) 2) (ldb (byte 2 25) ,cpsr)) 33)
-      0))
-
-(defun rec-key (cpu)
-  "the key of the block at CPU's pc: the address, the T bit at 32, and at 33 ITSTATE, in a build with a model that
-   has IT blocks (REC-KEY-IT)"
-  (declare (type arm cpu))
-  (let ((cpsr (arm-cpsr cpu)))
-    (logior (arm-pc cpu) (ash (ldb (byte 1 5) cpsr) 32) (rec-key-it cpsr))))
-
-(defun rec-reference-run (entry cpu)
-  (let* ((slot (rec-slot (rec-key cpu))) (len (aref *rec-len* slot)) (n 0))
-    (unless (= (aref *rec-entry* slot) entry)
-      (error "no block at ~X has entry ~D" (arm-pc cpu) entry))
-    (loop
-      (when (>= n len) (return n))
-      (setq n (+ n 1))
-      (when (rec-step cpu 0) (return n)))))
+(define-rec-sets-guest :a32
+  :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note
+  :outside-p rec-board-outside-p :ends-p rec-board-ends-p
+  :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted)
 
 ;;; ---- running --------------------------------------------------------------------------------
-
-(defun rec-run-one (cpu max)
-  "run the block at the pc when it fits in MAX (> 0) instructions, else one
-   instruction -> the instructions run"
-  (declare (type arm cpu) (type u64 max))
-  (let ((pc (arm-pc cpu)))
-    (if (and (= (ldb (byte 1 5) (arm-cpsr cpu)) 0) (/= (logand pc 3) 0))
-        (progn (arm-step cpu) 1)        ; the step raises the PC alignment fault
-        (let* ((slot (rec-lookup-key pc (rec-key cpu))) (len (aref *rec-len* slot)))
-          (if (and (> len 0) (<= len max))
-              (progn
-                (setq *rec-entered* (+ *rec-entered* 1))
-                (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu)))
-              (progn (arm-step cpu) 1))))))
 
 (declaim (type u8 *rec-enabled*))
 (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
@@ -1043,7 +477,7 @@
                  "the head of the block that went into SLOT, and sites for its interpreted instructions: none when the
                   table has no room left, and each is then worked out when it comes"
                  (declare (type u32 slot))
-                 (let* ((n (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (bytes (if (= *rec-thumb* 0) 4 2))
+                 (let* ((n (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (bytes (if (= *rec-mode* 0) 4 2))
                         (m (if (= n 0) 0 (min (- n 1) (ctz 64 (lognot mask)))))
                         (sites (- n (logcount (logand mask (if (>= n 64) #xFFFFFFFFFFFFFFFF (- (ash 1 n) 1)))))) (site 0))
                    (declare (type u32 n bytes m sites site) (type u64 mask))

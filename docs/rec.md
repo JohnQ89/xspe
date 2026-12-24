@@ -59,8 +59,8 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `spuunit.lisp` | the unit that a machine declares (`defunit`, `src/core/unit.lisp`) written for the Cell's SPU by a kit while it runs (the switch `rec-spu`). What of it is the unit's is derived: its instructions from their plans, its code's and its memory's sizes, the slots of its state, the devices' words, and from these sizes where each lies in the local store |
 | `spumap.lisp` | the register map of that unit on the SPU, derived (`define-auto-regmap`) |
 | `spulink.lisp` | that unit run by an SPU, in a kit on LV2: its pages, its jobs, its programs, the account that gives work back where jobs do not pay, the comparison with the machine's own steps. It names no unit; the thread itself is [src/os/lv2](../src/os/lv2/README.md)'s |
-| `guest.lisp` | `define-rec-guest`, `define-rec-auto-guest`, `define-rec-block-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
-| `a32.lisp` | the AArch32 guest's host-neutral glue (below, "AArch32"; its map is derived by `define-auto-regmap`): it gives block.lisp's hooks and is translated by `rec-translate-key` |
+| `guest.lisp` | `define-rec-guest`, `define-rec-auto-guest`, `define-rec-block-guest`, `define-rec-sets-guest` (several instruction sets on one state): a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
+| `a32.lisp` | AArch32 (below): `define-rec-sets-guest` on its declarations, and the GBA's and the DS's board |
 | `a64.lisp` | the A64 guest's host-neutral glue (below, "A64"): its register map is derived via `define-auto-regmap`, its memory the wide space |
 | `place.lisp` | `define-place-prices`, `define-placement`: each instruction's price on the CPU host and on the GPU, and a program priced whole to choose where it runs |
 | `ppc.lisp` | the PowerPC guest's host-neutral glue (shared across `x86`, `i386` and `a64`): `rec-ppu-guest`, `host-code-run`, `define-rec-run-loops`, the scheduler's step, and GameCube blocks |
@@ -1048,7 +1048,8 @@ interpreter's) is in `src/sys/vita/README.md`, "Open items".
 The second guest: A32, T32 and T16 on one state (`src/isa/arm/a32`), the zero-file auto pair
 `XSPE_AUTO_PAIR_a32x86` (`cmake/pairplans.cmake`, `define-auto-pair "a32x86"` over `front.lisp` / `autopair.lisp`,
 searching A32, T32 and T16 with `:strategy :best`, `:limit 3600`), shared guest helpers in
-`src/isel/guest-a32.lisp`, and `src/rec/a32.lisp` (its map is derived by `define-auto-regmap`). The generic
+`src/isel/guest-a32.lisp`, and its glue, which `define-rec-sets-guest` (`guest.lisp`) derives from `defcontrol`'s `:sets`,
+`defpredicate` and the bodies (its map from `define-auto-regmap`). The generic
 parts gained what a second guest needs, each a constant of the build:
 
 | Need | Where |
@@ -1065,8 +1066,8 @@ plans (docs/norm.md, topic 2): an instruction's flags are four writes, each
 covered on its own (N: SUB then BT and SETB; Z: SETE; C: CMP and SETBE; V
 from the operands' signs [HD13]) and put in the CPSR word. A flag a later
 instruction of the block writes before anything reads the CPSR is dead (the
-flags' liveness in a block, `a32.lisp`; the flags are N, Z, C, V, Q and
-GE, isel's `a32-live-mask`): going from the block's last instruction to its
+flags' liveness in a block; the flags are N, Z, C, V, Q and
+GE, `defpredicate`'s `:live-flags`): going from the block's last instruction to its
 first (`rec-block-counted`, a hook of `block.lisp`), each one's dead flags
 are those no instruction after it reads (its plans, its condition, an
 interpreter call: every flag) before one writes them, and the block's end
@@ -1093,7 +1094,7 @@ instruction's ITSTATE with its condition AL; B<c>'s T1 and T3, whose cond
 field is their own, with `condition-holds` of it true and the field as it
 is (the emitter gets the word as it is: T3's cond 111x is another
 encoding's, a guard of its plan). Before a conditional instruction's plan
-the block tests its condition, itself a plan (`a32-cond-plans`:
+the block tests its condition, itself a plan (`guest-predicate-plans`:
 `condition-holds` covered with BT, SETcc, CMP, AND), and jumps over the
 plan when it fails. The translator follows ITSTATE through
 the block (`it-advance`, IT's own write); the CPSR's IT bits are written
@@ -2032,11 +2033,12 @@ thin glue, and the table says so ("glue").
 | Wide results (a register wider than a host register, held as a register of each of two files: the R5900's 128-bit GPRs, gpr and gprhi) | `defregs` `:join` views (`gprq`); the semantics' writes of a view's parts (`join-view-write`) | none before (the multimedia instructions called the interpreter) | shared: a view's register is one leaf and target `(:rf VIEW n)` of its width (`join-views`, `join-view-fold`, `join-view-unfold` in `guest.lisp`; `write-kind`), covered by the host's vector tiles as a vector file's register is (the PPU's `vr`); the recompiler reads and writes it through its parts when the low one is the GPR file (`gen-join`, `rec-vjoin-in`, `rec-vjoin-out`); the generic front's `guest-join-writes` (`front.lisp`), which the R5900's auto pair takes |
 | Interpreter fallback in a block (direct call of the instruction's entry, aliases stored and reloaded, leave when the step says so) | the step body per instruction; what an instruction writes (symexec) | shared (`rec-emit-fallback`, emitx86/emita64); the step-body macros `ppu-step-body`, `a64-step-body`, `cbc-step-body`, `spu-step-body`, mips `rec-step` are near copies | extracted: `rec-step-body-of` and `define-rec-step-entry` (`guest.lisp`) for the PPU (in `ppc.lisp`, one copy for its three hosts), A64 and cbc; MIPS: an entry per instruction from `define-mips-rec-steps` (`mips.lisp`), all five models use the step's own write record and hooks, with fetch effects retained for the R3000A and VR4300; the SPU's step entries stay glue (their own exit rules) |
 | Leave-the-block tests in a step (`rec-io-p`, `*rec-unrun*`) | the bus map: which ranges are devices | `n64.lisp:109`, `ps1.lisp:280` | open |
-| Flag liveness and dead state | `defregs` flag fields; each instruction's reads and writes (symexec); isel's `(dead-fields slot mask)` contract | `a32x86.lisp` (`rec-block-counted`, `a32-live-mask`) only; PPC CR/XER, A64 NZCV, m68k CCR not yet | extracted: `define-rec-fields-backward` (`block.lisp`), its hooks in `a32x86.lisp`; PPC CR/XER, A64 NZCV, m68k CCR can give the hooks |
+| Flag liveness and dead state | `defregs` flag fields; each instruction's reads and writes (symexec); isel's `(dead-fields slot mask)` contract | `define-rec-sets-guest` (A32) only; PPC CR/XER, A64 NZCV, m68k CCR not yet | extracted: `define-rec-fields-backward` (`block.lisp`), its hooks from `define-rec-sets-guest`; PPC CR/XER, A64 NZCV, m68k CCR can give the hooks |
 | Store-to-load forwarding, CSE, copy propagation, dead writes in a segment | the instruction semantics (e-graph classes) | `aot.lisp:840` (cbc only) | open: the pass reads cbc's opcodes and operand fields; generic only once purity and operands come from the description |
 | Hot registers and pinning | the map (`define-regmap`), the ABI's callee-saved registers | shared (`emit.lisp:452`, `vec.lisp:138`, `regmap.lisp`) | shared; stack-host is ehframe-leaf's |
 | Delay slots and branches in a block | `defcontrol` :delay, :delay-state, :nnpc, :taken, :carried and :load-delay; the branch's symexec | `mips.lisp` (`rec-emit-branch`, `rec-land`, `*rec-br*`), RSP via `define-mips-block-glue` | MIPS glue; generic once a second ISA with slots (SH, SPARC) has a recompiler |
-| Conditions and predication (IT, cond field) | `condition-holds` plans; static state (ITSTATE) | `a32x86.lisp` (`a32-cond-plans`, `rec-it-sync`) | A32 glue; generic for any ISA with a cond field |
+| Conditions and predication (IT, cond field) | `condition-holds` plans; static state (ITSTATE) | none | extracted: `defpredicate` (`core/flow.lisp`) and `rec-predicate-emitters` (`guest.lisp`), for any ISA with a cond field |
+| Several instruction sets on one state (A32 and Thumb) | `defcontrol` :sets: the field that picks them, each one's length and decoder | none | extracted: `define-rec-sets-guest` (`guest.lisp`) |
 | Cycle accounting (charge native instructions in order before each interpreted one; worst-case cost before an event) | the machine's cost of each instruction and access (its step's charges), declared | `ps1.lisp:206` (`rec-account`, `rec-worst`), `md.lisp:57`, gba/nds board, gc `--cpi`, ps2 `mips-retired` | glue: the PS1's (cache fetch cost per instruction, through the run's cells) and the MD's (flat bus cost) share no step; a flat cost per native instruction, declared (`define-rec-prefix-exit`, `block.lisp`), lets a block stop before any instruction where the next event falls (the prefix exit, above): used by the MD |
 | Idle loops (a branch to itself with a no-op slot: run the rest of the budget at once) | the branch's static target, the slot's semantics (writes nothing) | `n64.lisp:210` (`rec-self-loop`) | extracted for MIPS: `define-rec-self-loop` (`mips.lisp`), used by the N64; other ISAs need a declared branch kind and target |
 | Block ends | instructions that write npc or always raise (semantics); hooks; `:stop-p` from the memory map | shared in `define-rec-guest`; per-guest predicates `ppu-ends-block-p`, `a64-ends-block-p`, `cbc-ends-block-p`, `mips-outside-p` are the same walk for `npc` | extracted: `rec-names-npc-p` (walk for `defcontrol` :npc) and `rec-always-raises-p` (`guest.lisp`) for A64 and cbc; the PPU's stays on its effects list (it also finds its HLE hooks) |
