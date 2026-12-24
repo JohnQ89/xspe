@@ -26,180 +26,8 @@
 
 (in-package :sys.n64)
 
-;;; ---- the RSP on its own thread (rspthr.lisp): its unit's turns, and the CPU's side -------------------
-
-;; src/core/sched's hooks for the RSP's unit (src/core/sched/hooks.lisp): a queued window is a turn
-(build-case
- (:threads-host
-  (defun sched:os-unit-ready-p (u) (declare (type u32 u)) (and (= u +rsp-unit+) (> *rsp-q-count* 0)))
-  (defun sched:os-unit-begin (u)
-    (declare (type u32 u))
-    (when (= u +rsp-unit+)
-      (setq *rsp-from* (aref *rsp-q-from* *rsp-q-head*)
-            *rsp-quota* (aref *rsp-q-quota* *rsp-q-head*)))
-    nil)
-  (defun sched:os-unit-run (u max)
-    (declare (type u32 u) (type u64 max) (ignore max))
-    (if (= u +rsp-unit+)
-        (let ((before *rsp-insns*))
-          (declare (type u64 before))
-          (rsp-run-cycles (wrap 32 *rsp-quota*))
-          (- *rsp-insns* before))
-        0))
-  (defun sched:os-unit-end (u n)
-    (declare (type u32 u) (type u64 n) (ignore n))
-    (when (= u +rsp-unit+)
-      (dotimes (l 6)
-        (let ((op (aref *rsp-w-mi* l)))
-          (unless (= op 0)
-            (setf (aref *rsp-mi* l) op (aref *rsp-w-mi* l) 0)
-            (setq *rsp-pending* 1))))
-      (if (= *rsp-w-lines-full* 1)
-          (setq *rsp-lines-full* 1 *rsp-w-lines-full* 0 *rsp-w-nlines* 0 *rsp-pending* 1)
-          (when (> *rsp-w-nlines* 0)
-            (setq *rsp-pending* 1)
-            (if (= *rsp-lines-full* 0)
-                (dotimes (k *rsp-w-nlines*)
-                  (let ((line (aref *rsp-w-line* k)))
-                    (declare (type u32 line))
-                    (unless (and (> *rsp-nlines* 0) (= (aref *rsp-line* (- *rsp-nlines* 1)) line))
-                      (if (< *rsp-nlines* +rsp-lines+)
-                          (progn (setf (aref *rsp-line* *rsp-nlines*) line)
-                                 (setq *rsp-nlines* (+ *rsp-nlines* 1)))
-                          (setq *rsp-lines-full* 1)))))
-                nil)
-            (setq *rsp-w-nlines* 0)))
-      (when (= *rsp-w-hle-take* 1)
-        (setq *rsp-hle-take* 1 *rsp-w-hle-take* 0 *rsp-pending* 1))
-      (setq *rsp-q-head* (logand (+ *rsp-q-head* 1) +rsp-lag-mask+)
-            *rsp-q-count* (- *rsp-q-count* 1)
-            *rsp-windows* (+ *rsp-windows* 1))
-      (when (= *rsp-cpu-wait* 1)
-        (sched:sched-lock-signal sched:thread-max)))
-    nil))
- (t nil))
-
-(defun rsp-drain-locked ()
-  "under host-sched-lock: move finished RSP outputs into CPU-local buffers -> 1 if any"
-  (if (= *rsp-pending* 0)
-      0
-      (progn
-        (dotimes (l 6)
-          (setf (aref *rsp-c-mi* l) (aref *rsp-mi* l)
-                (aref *rsp-mi* l) 0))
-        (setq *rsp-c-lines-full* *rsp-lines-full* *rsp-lines-full* 0
-              *rsp-c-nlines* *rsp-nlines* *rsp-nlines* 0
-              *rsp-c-hle-take* *rsp-hle-take* *rsp-hle-take* 0
-              *rsp-pending* 0)
-        (when (= *rsp-c-lines-full* 0)
-          (dotimes (k *rsp-c-nlines*)
-            (setf (aref *rsp-c-line* k) (aref *rsp-line* k))))
-        1)))
-
-(defun rsp-take ()
-  "apply drained RSP outputs on the CPU's thread (unlocked)"
-  (dotimes (l 6)
-    (let ((op (aref *rsp-c-mi* l)))
-      (unless (= op 0)
-        (setf (aref *rsp-c-mi* l) 0)
-        (if (= op 1) (mi-raise l) (mi-clear l)))))
-  (if (= *rsp-c-lines-full* 1)
-      (dotimes (k (ash *rdram-size* -8)) (code-write (ash k 8)))
-      (dotimes (k *rsp-c-nlines*) (code-write (aref *rsp-c-line* k))))
-  (setq *rsp-c-nlines* 0 *rsp-c-lines-full* 0)
-  (when (= *rsp-c-hle-take* 1)
-    (setq *rsp-c-hle-take* 0)
-    (sched-in ev-sp-task 1))
-  nil)
-
-(defun rsp-wait ()
-  "the CPU's thread: wait for all queued RSP windows to finish and apply what they left"
-  (when (= *rsp-in-flight* 0) (return-from rsp-wait nil))
-  (let ((has 0))
-    (declare (type u8 has))
-    (sched:sched-lock-enter sched:+sched-lc-unit-sync+)
-    (when (> *rsp-q-count* 0)
-      (setq *rsp-cpu-wait* 1)
-      (loop while (> *rsp-q-count* 0) do (sched:sched-lock-wait sched:thread-max 0 sched:+sched-lc-unit-sync+))
-      (setq *rsp-cpu-wait* 0))
-    (setq has (rsp-drain-locked)
-          *rsp-in-flight* 0)
-    (sched:sched-lock-leave)
-    (when (= has 1) (rsp-take)))
-  nil)
-
-(defun rsp-edge ()
-  "the CPU's time reached an edge: drain any finished RSP outputs and enqueue the PClocks since
-   the last edge (blocking only when the RSP lags +RSP-MAX-LAG+ windows behind)"
-  (let ((from *rsp-given*) (has 0) (active 0))
-    (declare (type u64 from) (type u8 has active))
-    (setq *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
-    (unless (or (= *now* from) (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
-      (setq active 1))
-    (when (and (= active 0) (= *rsp-in-flight* 0))
-      (return-from rsp-edge nil))
-    (sched:sched-lock-enter sched:+sched-lc-unit-sync+)
-    (when (and (= active 1) (>= *rsp-q-count* +rsp-max-lag+))
-      (setq *rsp-cpu-wait* 1)
-      (loop while (>= *rsp-q-count* +rsp-max-lag+) do (sched:sched-lock-wait sched:thread-max 0 sched:+sched-lc-unit-sync+))
-      (setq *rsp-cpu-wait* 0))
-    (setq has (rsp-drain-locked))
-    (if (= active 1)
-        (let ((quota (- *now* from))
-              (prev (logand (+ *rsp-q-tail* +rsp-lag-mask+) +rsp-lag-mask+)))
-          (declare (type u64 quota) (type u8 prev))
-          ;; Coalesce into an already-queued (not yet running) tail window up to 65536 PClocks
-          ;; so long RSP tasks run with fewer mutex/futex transitions without increasing first-window latency.
-          (if (and (>= *rsp-q-count* 2)
-                   (<= (+ (aref *rsp-q-quota* prev) quota) 65536))
-              (setf (aref *rsp-q-quota* prev) (+ (aref *rsp-q-quota* prev) quota))
-              (progn
-                (setf (aref *rsp-q-from* *rsp-q-tail*) from
-                      (aref *rsp-q-quota* *rsp-q-tail*) quota)
-                (setq *rsp-q-tail* (logand (+ *rsp-q-tail* 1) +rsp-lag-mask+)
-                      *rsp-q-count* (+ *rsp-q-count* 1))
-                (when (= *rsp-q-count* 1)
-                  (sched:sched-unit-wake +rsp-unit+))))
-          (setq *rsp-in-flight* 1))
-        (when (= *rsp-q-count* 0)
-          (setq *rsp-in-flight* 0)))
-    (sched:sched-lock-leave)
-    (when (= has 1) (rsp-take)))
-  nil)
-
-(defun rsp-turn ()
-  "the RSP's turn on the CPU's thread: it runs the PClocks since its last one, up to *NOW*. None when it has had them: an
-   event runs with *NOW* at its deadline (RUN-EVENTS), which the CPU and the RSP may both have passed"
-  (let ((from *rsp-given*))
-    (declare (type u64 from))
-    (when (> *now* from)
-      (setq *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
-      (when (= (logand *sp-status* sp-halt) 0)
-        (setq *rsp-windows* (+ *rsp-windows* 1))
-        (rsp-run-cycles (wrap 32 (- *now* from))))))
-  nil)
-
-(defun rsp-thread-start ()
-  "at the boot: in a run on host threads without a GPU-paired RDP, start the RSP's host thread (parked until its
-   first window). When the RDP draws through a GPU presenter (rdp-pair = 1), such a run keeps the RSP in step on the
-   CPU thread so GPU submissions and scanout stay single-threaded without cross-core cache/futex overhead. Where there
-   is no host thread for it, whatever draws, the RSP takes turns with the CPU (*RSP-TURNS*)."
-  (setq *rsp-thread* (if (= *rsp-turns* 1) 2 0) *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+))
-  (build-case
-   (:threads-host
-    (when (and (sched:sched-host-mode-p) (= (isa.rdp::rdp-pair *rdp*) 0))
-      (setq sched:*sched-stop* sched:sched-stop-running)
-      (sched:sched-lock-enter sched:+sched-lc-unit-sync+)
-      (setq *rsp-thread* (cond ((= (aref sched:*unit-host* +rsp-unit+) 1) 1)
-                               ((>= (sched::host-sched-start (sched::unit-who +rsp-unit+)) 0)
-                                (setf (aref sched:*unit-host* +rsp-unit+) 1)
-                                1)
-                               (t 2)))
-      (sched:sched-lock-leave)
-      (when (= *rsp-thread* 2)
-        (say 0 "n64: the host started no thread for the RSP: it takes turns with the CPU on the CPU's thread"))))
-   (t nil))
-  nil)
+;; the RSP in windows of time (rspunit.lisp): what runs them, now that all is there that it leaves the CPU
+(sched:define-unit-window-runs)
 
 (defun run-event (slot)
   (declare (type u8 slot))
@@ -209,7 +37,7 @@
     (2 (pi-io-event))
     (3 (si-dma-event))
     (4 (ai-buffer-event))
-    ;; the HLE's task changes the SP's and MI's registers: the RSP's window first ends (rspthr.lisp)
+    ;; the HLE's task changes the SP's and MI's registers: the RSP's window first ends (rspunit.lisp)
     (t (rsp-sync) (rsp-hle-finish)))
   nil)
 
@@ -525,14 +353,11 @@
               (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))))
       (when (and (rsp-windowed-p) (>= *now* *rsp-edge*)
                  (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
-        (if (rsp-threaded-p) (rsp-edge) (rsp-turn)))
+        (rsp-at-edge))
       (when (>= *now* *next-event*)
         (run-events)
         (n64-limits))
       (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*)) (n64-limits))))
   ;; the RSP caught up with the CPU, what it left taken: the run's caller sees the machine at one time
-  (when (rsp-windowed-p)
-    (if (rsp-threaded-p)
-        (progn (rsp-edge) (rsp-wait))
-        (rsp-turn)))
+  (rsp-caught-up)
   nil)

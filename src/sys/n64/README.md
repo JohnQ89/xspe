@@ -163,7 +163,7 @@ address; the registers are the machine's (Lisp variables).
   DMEM), VI's picture through the presenter and frame hashes, audio out
   (the AI's buffers a stream of the audio state, docs/audio.md),
   `main.lisp`.
-- The RSP on a host thread of its own (`rspthr.lisp`, the `threads-host`
+- The RSP on a host thread of its own (`rspunit.lisp`, the `threads-host`
   switch, on except on MS-DOS): a unit of `src/core/sched`, given the PClocks
   the CPU ran at each edge (16384 PClocks apart) and running them while the
   CPU runs the next window. The CPU waits for the RSP's window before it
@@ -180,9 +180,10 @@ address; the registers are the machine's (Lisp variables).
   the RSP on the CPU's thread, in step or in turns.
 - The RSP on an SPU, in a PS3 kit that writes code for them (the `rec-spu`
   switch, `docs/ps3-host.md`): an SPU thread takes each run of the RSP in
-  its turn, up to an instruction that is the PPU's, on by itself. `sp.lisp`
-  declares what the RSP is (`defunit`); the way to the SPU and back is
-  derived from that (`src/rec/spulink.lisp`).
+  its turn, up to an instruction that is the PPU's, on by itself. `rspunit.lisp`
+  declares what the RSP is (`defunit`); the way to the SPU and back
+  (`src/rec/spulink.lisp`) and the windows on a host thread
+  (`src/core/sched/unit.lisp`) are derived from that.
 
 ### `src/sys/n64/gfx` (the graphics microcode in HLE, an HLE area)
 

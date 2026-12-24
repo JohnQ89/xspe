@@ -36,9 +36,7 @@
 (defmacro wait-hinted (cpu cpi) (declare (ignore cpu cpi)) 0)
 (defmacro repeat-armed-p () nil)
 
-;; the RSP's thread (rspthr.lisp): none here, the RSP in step
-(defmacro rsp-sync () nil)
-(defmacro rsp-thread-rest () nil)
+;; the RSP's thread (rspunit.lisp): none here, no unit is declared
 (defmacro rsp-side-p () nil)
 
 (declaim (notinline cpu-steps))

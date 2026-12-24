@@ -1,0 +1,25 @@
+host threads 1, turns 0: 1 1
+  100 the first edge:
+  100 its window: (:LEFT 0 100)
+  200 the second edge: (:LINE 0 1) (:LINE 2 2) (:WROTE 64) (:WROTE 128) :TOLD, 2 lines
+  200 a touch: (:LEFT 100 100) (:LINE 0 2)
+  200 the main processor itself: (:LINE 3 1) (:WROTE 100) :TOLD, 1 lines
+  260 the other's: (:RIGHT 0 260) :RIGHT-TOLD
+host threads 1, turns 0: 1 1
+  100 513 lines: (:LEFT 0 100) (:WROTE 0) (:WROTE 64) (:WROTE 128), 600 lines
+  200 512 lines: (:LEFT 100 100) (:WROTE 0) (:WROTE 64) (:WROTE 128), 512 lines
+  300 idle:
+  430 from now: (:LEFT 330 100)
+host threads 1, turns 0: 1 1
+ 3100 31 windows: (:LEFT 0 100) (:LEFT 100 400)
+ 3100 caught up: (:LEFT 500 400) (:LEFT 900 400) (:LEFT 1300 400) (:LEFT 1700 400) (:LEFT 2100 400) (:LEFT 2500 400) (:LEFT 2900 200) (:RIGHT 0 300) (:RIGHT 300 900) (:RIGHT 1200 900) (:RIGHT 2100 1000)
+windows 9 4
+host threads 1, turns 0: 0 1
+host threads 0, turns 1: 2 2
+  100 the first edge: (:LEFT 100 100) :TOLD (:LINE 2 1) (:LINE 2 2) (:WROTE 70), 1 lines
+  150 a touch: (:LEFT 150 50)
+  150 caught up:
+  150 at rest:
+host threads 0, turns 0: 0 0
+  100 in step:
+[exit 0]

@@ -30,7 +30,7 @@
 ;;;; The RSP (src/isa/mips, model rsp) runs at the RCP's clock, 2/3 of the
 ;;;; CPU's: after each CPU step of N PClocks it gets 2N/3 RCP cycles, one
 ;;;; instruction a cycle (its pipeline's stalls are not described), so the
-;;;; two processors run in step; on a host thread of its own (rspthr.lisp)
+;;;; two processors run in step; on a host thread of its own (rspunit.lisp)
 ;;;; it gets them a window of PClocks at a time. Its own accesses to these registers (its
 ;;;; COP0, RSP-COP0-READ and -WRITE) and its DMEM and IMEM are the same
 ;;;; state the CPU sees. A BREAK (+exc-break+ in mips-exc) halts it, sets
@@ -59,8 +59,6 @@
 
 (in-package :sys.n64)
 
-(defconstant +dmem+ #x04000000)
-(defconstant +imem+ #x04001000)
 
 (defconstant sp-halt #x1)
 (defconstant sp-broke #x2)
@@ -115,15 +113,6 @@
 (declaim (type u8 *rsp-imem-new*) (notinline rsp-block-steps rsp-imem-written))
 (defparameter *rsp-imem-new* 1 "1: IMEM was written since the runner looked at it")
 (define-run-variables *rsp-imem-new*)
-;; what another processor has to know to run it (core/unit.lisp). *RSP-RUNNER* is who does
-(defunit rsp
-  :isa isa.mips::rsp :cpu *rsp* :step rsp-step         ; its program and state, and one instruction by the machine itself
-  :code (+imem+ #x1000 :read :new *rsp-imem-new*)      ; where its instructions are, and the flag that they changed
-  :memory ((+dmem+ #x1000 :read :write))               ; what else it reads and writes
-  :registers ((rsp-cop0-read rsp-cop0-write) (0 sp) (8 dpc)) ; from this number on, the device's words
-  :ran *rsp-insns*                                     ; the count that goes on
-  :pages (#x04010000 #x04800000)                       ; guest memory that is nobody's, for the way there (machine.cmake)
-  :lost (setq *n64-stop* 4))                           ; nobody can say what the memory is: the run ends
 (defmacro rsp-imem-changed (addr nbytes)
   `(progn (setq *rsp-imem-new* 1) (rsp-imem-written ,addr ,nbytes)))
 (defun rsp-block-steps (cpu max)         ; defined again by the RSP's recompiler (header): instructions run, 0 none
@@ -154,10 +143,14 @@
   (when (/= (logand *sp-status* sp-intr-break) 0) (mi-raise +mi-sp+))
   nil)
 
+(defmacro rsp-idle-p ()
+  "T while the RSP has nothing to run: halted, or its task is done in HLE"
+  '(or (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil))))
+
 (defun rsp-run-cycles (cycles)
   "the RSP on by CYCLES PClocks (two RCP cycles for three), or nothing while halted"
   (declare (type u32 cycles))
-  (if (or (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
+  (if (rsp-idle-p)
       (setq *rsp-budget* 0)
       (progn
         (setq *rsp-budget* (+ *rsp-budget* (* cycles 2)))
@@ -196,7 +189,7 @@
    instructions executed (sets *RSP-IDLE-STOPPED* to 1 on early stop)"
   (declare (type u32 max-rcp b0 cpi))
   (setq *rsp-idle-stopped* 0)
-  (when (or (= max-rcp 0) (/= (logand *sp-status* sp-halt) 0) (build-case (:n64-gfx (= *rsp-hle* 1)) (t nil)))
+  (when (or (= max-rcp 0) (rsp-idle-p))
     (return-from rsp-run-until-obs 0))
   (let ((ran 0) (mi0 *mi-intr*) (ev0 *next-event*) (hle0 *rsp-hle*) (dma0 *sp-rdram-writes*)
         (t0 *now*) (den (* (the u64 2) cpi)))
@@ -286,8 +279,7 @@
 (defun sp-started ()
   "the CPU, or the RSP itself, cleared the halt"
   ;; one that runs in windows begins its window from *NOW* rather than halted idle time
-  (when (and (rsp-windowed-p) (not (rsp-side-p)))
-    (setq *rsp-given* *now* *rsp-edge* (+ *now* +rsp-window+)))
+  (when (and (rsp-windowed-p) (not (rsp-side-p))) (rsp-from-now))
   ;; a task the HLE does takes its place
   (build-case (:n64-gfx (when (/= *rsp-hle* 1) (rsp-hle-start)))
               (t nil))

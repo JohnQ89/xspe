@@ -144,8 +144,8 @@
           (when (= rec 1) (dp-record-changes 0)))))
   nil)
 
-;; on the RSP's thread (rspthr.lisp) the time is its window's start, not the CPU's
-(defun rcp-cycles () (floor (* (if (rsp-side-p) *rsp-from* *now*) 2) 3))
+;; on the RSP's thread (rspunit.lisp) the time is its window's start, not the CPU's
+(defun rcp-cycles () (floor (* (rsp-now) 2) 3))
 
 (defun dp-span-read (p)
   "a span register: the RDP's (refused there, a named gap)"

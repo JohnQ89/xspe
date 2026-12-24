@@ -80,4 +80,6 @@
     #:*sched-lock-max-us* #:*sched-lock-wait-us* #:*sched-lock-wake-us*
     #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
     #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait #:*sched-world-stop* #:unit-who
-    #:sched-lock-signal #:sched-lock-broadcast))
+    #:sched-lock-signal #:sched-lock-broadcast
+    ;; a machine's unit in windows of time (unit.lisp)
+    #:define-unit-windows #:define-unit-window-runs))

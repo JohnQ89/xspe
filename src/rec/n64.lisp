@@ -301,18 +301,13 @@
                (if (= n 0) (rec-step-one cpu) n)))
             (t (rec-run-blocks cpu (sys.n64::n64-budget cpu cpi)))))))
 
-;;; BY HAND (#4373): the RSP's thread in the recompiler. Wanted: DEFUNIT with a thread as its target.
-;; The RSP's thread (src/sys/n64/rspthr.lisp, a run on host threads)
-;; translates and runs blocks of its own (n64x86.lisp) while this thread runs
-;; the VR4300's, in the same code region. A translation of either takes the
-;; translation lock (N64-REC-LOOKUP here, the RSP's lookup there), and every
-;; block is dropped only while the RSP's thread is out of its window:
-;; REC-STOP-WORLD is RSP-THREAD-REST, which waits for the window's end, and a block
-;; the RSP's thread cannot fit drops nothing there: it asks this thread
-;; (*REC-ROOM-WANTED*), which drops them at its next step (CPU-STEPS). In step
-;; and in turns there is one thread and RSP-THREAD-REST does nothing: that a
-;; region is full is the host's affair, and the guest's time must not see it.
-(defun rec-stop-world () (sys.n64::rsp-thread-rest) nil)
+;; A unit of the machine's on a host thread of its own (the RSP, src/core/sched/unit.lisp) translates and runs blocks of its own
+;; there (n64x86.lisp) while this thread runs the VR4300's, in the same code region. A translation of either takes the
+;; translation lock (N64-REC-LOOKUP here, the RSP's lookup there), and every block is dropped only while no unit's thread runs:
+;; REC-STOP-WORLD waits for their windows' ends (UNITS-REST), and a block that the RSP's thread cannot fit drops nothing there:
+;; it asks this thread (*REC-ROOM-WANTED*), which drops them at its next step (CPU-STEPS). In step and in turns there is one
+;; thread and UNITS-REST does nothing: that a region is full is the host's affair, and the guest's time must not see it.
+(defun rec-stop-world () (units-rest) nil)
 (defun rec-resume-world () nil)
 
 (declaim (type u8 *rec-room-wanted*) (type u32 *rec-room-gen*))

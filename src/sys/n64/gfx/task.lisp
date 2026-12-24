@@ -247,7 +247,7 @@
                  0)
                (progn
                  (setq *gfx-pending* (wrap 32 uc) *rsp-hle* 1 *gfx-phase* 0)
-                 ;; on the RSP's own thread, the event waits for the CPU at the edge (rspthr.lisp)
+                 ;; on the RSP's own thread, the event waits for the CPU at the edge (rspunit.lisp)
                  (rsp-hle-event)
                  1))))))
 

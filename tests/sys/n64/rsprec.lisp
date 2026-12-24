@@ -3,7 +3,7 @@
 ;;;;
 ;;;; src/rec/n64x86.lisp recompiles the RSP, and in a run on host threads
 ;;;; its blocks are translated and run on the RSP's thread
-;;;; (src/sys/n64/rspthr.lisp) while the CPU's thread translates and runs
+;;;; (src/core/sched/unit.lisp) while the CPU's thread translates and runs
 ;;;; the VR4300's, in one code region (src/rec/n64.lisp: the translation
 ;;;; lock, and a drop of every block only with the RSP's thread out of its
 ;;;; window). The RSP program of rspthr.lisp (a loop of 20000 adds in about

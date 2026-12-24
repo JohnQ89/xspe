@@ -1,6 +1,6 @@
 ;;;; rspunit.lisp - the N64's RSP declared as a unit (core/unit.lisp) for the tests of the SPU's writer, which have no machine:
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; its two devices with what a read and a write of each word is, and none of what they do. The machine's own is src/sys/n64/sp.lisp.
+;;;; its two devices with what a read and a write of each word is, and none of what they do. The machine's own is src/sys/n64/rspunit.lisp.
 
 (in-package :isa.mips)
 

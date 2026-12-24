@@ -1534,7 +1534,7 @@ are stepped with their delay slots. The vector unit (COP2, LWC2, SWC2)
 and COP0 call the interpreter.
 
 **On the RSP's thread.** In a run on host threads the RSP's blocks are
-translated and run on its own thread (`src/sys/n64/rspthr.lisp`) while
+translated and run on its own thread (`src/core/sched/unit.lisp`) while
 the CPU's thread does the VR4300's, in one code region: a translation of
 either takes the translation lock, and every block is dropped only while
 the RSP's thread is out of its window (the N64's `rec-stop-world` is

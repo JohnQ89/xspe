@@ -2,7 +2,7 @@
 ;;;; its DMA, an RDP list.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; src/sys/n64/rspthr.lisp: a run on host threads gives the RSP windows of
+;;;; src/core/sched/unit.lisp: a run on host threads gives the RSP windows of
 ;;;; time on a thread of its own, and the CPU takes what it left (MI lines,
 ;;;; DMA's RDRAM lines) at the edges. An RSP program that adds 0 to 19999 in
 ;;;; a loop (about 80000 instructions, five windows), stores the sum in

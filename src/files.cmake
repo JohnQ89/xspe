@@ -253,6 +253,8 @@ set(XSPE_CORE_ADDRSPACE ${CMAKE_CURRENT_LIST_DIR}/core/addrspace.lisp ${CMAKE_CU
 set(XSPE_CORE_UNIT ${CMAKE_CURRENT_LIST_DIR}/core/unit.lisp)
 # a machine's memory map, declared once (core/busmap.lisp): a machine that has one names it, and no plan search reads it
 set(XSPE_CORE_BUSMAP ${CMAKE_CURRENT_LIST_DIR}/core/busmap.lisp)
+# such a unit in windows of time, on a host thread or in turns, over the thread machinery (core/sched/files.cmake)
+set(XSPE_CORE_UNIT_WINDOWS ${CMAKE_CURRENT_LIST_DIR}/core/sched/unit.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)

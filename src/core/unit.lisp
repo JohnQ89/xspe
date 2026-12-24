@@ -12,7 +12,13 @@
 ;;;;                                             ; are the words of DEVICE (DEFDEVICE)
 ;;;;     :ran FORM                               ; how many instructions it ran, which the machine counts
 ;;;;     :pages (FROM TO)                        ; guest memory that is nobody's, for the way to another processor and back
-;;;;     :lost FORM)                             ; done when that processor is lost and nobody can say what :MEMORY is
+;;;;     :lost FORM                              ; done when that processor is lost and nobody can say what :MEMORY is
+;;;;     ;; for a machine whose unit may run in windows of its time (src/core/sched/unit.lisp), all but :APART needed:
+;;;;     :clock FORM :window N                   ; the machine's time, and how much of it is a window
+;;;;     :span FUNCTION                          ; (FUNCTION n): the unit runs N of that time
+;;;;     :idle FORM                              ; T while it has nothing to run
+;;;;     :apart FORM                             ; T when this run may have it on a host thread (left out: always)
+;;;;     :leaves ((NAME KIND ARGS FORM) ...))    ; what it changes of the main processor's: FORM does it there, NAME is called for it
 ;;;;
 ;;;; PLACE is an address in guest memory. All that follows from it is derived where it is used:
 ;;;;
@@ -35,12 +41,17 @@
 ;;;; Here they do nothing. Who writes a unit's code for another processor defines them again. The machine runs its unit by
 ;;;; UNIT-STEPS, UNIT-AGAIN and UNIT-HOME.
 ;;;;
+;;;; That is within a run of the unit. When a run is, by the machine's time, and on which host thread, is the windows' affair: a
+;;;; unit on a thread of its own may have its instructions run by another processor from there.
+;;;;
+;;;;   (units-rest)             before the host drops or changes code that units run: each that is on a thread of its own rests
+;;;;
 ;;;; Not built: a unit whose work is a function's and whole items (:body, :items, :each), a PLACE that is a Lisp array.
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defunit unit-get unit-symbol unit-words unit-steps unit-again unit-home *units*))
+  (export '(defunit unit-get unit-symbol unit-words unit-steps unit-again unit-home units-windowed units-rest *units*))
 
   (defvar *units* nil "((NAME . plist) ...), each unit declared, in order")
 
@@ -55,8 +66,18 @@
       (unless (intersection '(:read :write) kinds) (error "~A: ~S is neither read nor written" where place))
       (list* at bytes kinds)))
 
+  (defun unit-left-check (where left)
+    "what stands in :LEAVES has a kind that is known, and its arguments"
+    (let* ((kind (second left)) (args (third left)) (size (case kind (:last (second (first args))) (:each (second args)))))
+      (unless (and (= (length left) 4) (symbolp (first left))
+                   (case kind
+                     (:last (and (= (length args) 2) (consp (first args)) (integerp size) (<= 1 size 256)))
+                     (:each (and (= (length args) 3) (integerp size) (> size 0) (= (logcount size) 1)))
+                     (:once (null args))))
+        (error "~A: what :leaves has as ~S is none of (NAME :last ((KEY N) VALUE) FORM), (NAME :each (AT BYTES END) FORM), (NAME :once () FORM)" where left))))
+
   (defun unit-declare (name options)
-    (destructuring-bind (&key isa cpu step code memory registers ran pages lost) options
+    (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves) options
       (let ((where (format nil "defunit ~A" name)))
         (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages))
               do (unless value (error "~A: ~S is needed" where key)))
@@ -67,12 +88,18 @@
           (unless (and (= (length (first registers)) 2) (rest registers)) (error "~A: :registers ~S is not ((READ WRITE) (N DEVICE) ...)" where registers))
           (loop for ((from) (next)) on (rest registers)
                 do (when (and next (<= next from)) (error "~A: the registers from ~D on come after those from ~D on" where next from))))
+        (when (or clock window span idle-given leaves)
+          (loop for (key value) in `((:clock ,clock) (:window ,window) (:span ,span) (:idle ,idle-given))
+                do (unless value (error "~A: ~S is needed too for a unit in windows of time" where key)))
+          (unless (and (integerp window) (<= 1 window #xFFFF)) (error "~A: :window ~S is not from 1 to ~D" where window #xFFFF))
+          (dolist (l leaves) (unit-left-check where l)))
         (setq *units*
               (append (remove name *units* :key #'car :test #'same-name-p)
                       (list (list name :package (package-name *package*) :isa isa :cpu cpu :step step
                                        :code (unit-place where (first code) (second code) (cddr code) '(:read :new))
                                        :memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))
-                                       :registers registers :ran ran :pages pages :lost lost))))
+                                       :registers registers :ran ran :pages pages :lost lost
+                                       :clock clock :window window :span span :idle idle :apart apart :leaves leaves))))
         name)))
 
   (defun unit-entry (name)
@@ -80,6 +107,9 @@
         (error "no unit ~A is declared (DEFUNIT); there are ~{~A~^, ~}" name (mapcar #'car *units*))))
 
   (defun unit-get (name key) (getf (cdr (unit-entry name)) key))
+
+  (defun units-windowed () "the names of the units that a machine runs in windows of time, in order: a place in it is the unit's number there"
+    (loop for (name . has) in *units* when (getf has :span) collect name))
 
   (defun unit-symbol (name fmt)
     "the symbol FMT, with the unit's name for its ~A, of the package that declares the unit NAME"
@@ -132,3 +162,7 @@
 (defmacro unit-home (name)
   "a run's end: whoever looks at the unit between two of its runs finds it whole"
   `(if (= ,(unit-symbol name "*~A-RUNNER*") 1) (,(unit-symbol name "~A-UNIT-HOME")) (unit-again ,name)))
+
+(defmacro units-rest ()
+  "see the header"
+  `(progn ,@(mapcar (lambda (name) (list (unit-symbol name "~A-THREAD-REST"))) (units-windowed)) nil))

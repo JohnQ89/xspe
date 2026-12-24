@@ -16,5 +16,13 @@
   TOY-READ is not a proper sequence
 (defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :registers ((toy-read toy-write) (8 box) (0 bank)) :ran *toy-ran* :pages (#x10000 #x20000))
   defunit U: the registers from 0 on come after those from 8 on
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :span run :window 100 :idle nil)
+  defunit U: :CLOCK is needed too for a unit in windows of time
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :leaves ((told :once () (tell))))
+  defunit U: :CLOCK is needed too for a unit in windows of time
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :clock *now* :span run :window 70000 :idle nil)
+  defunit U: :window 70000 is not from 1 to 65535
+(defunit u :isa toy :cpu *toy* :step toy-step :code (#x4000 #x100 :read) :memory ((#x5000 #x100 :read)) :ran *toy-ran* :pages (#x10000 #x20000) :clock *now* :span run :window 100 :idle nil :leaves ((wrote :each (at 48 4096) (write at))))
+  defunit U: what :leaves has as (WROTE :EACH (AT 48 4096) (WRITE AT)) is none of (NAME :last ((KEY N) VALUE) FORM), (NAME :each (AT BYTES END) FORM), (NAME :once () FORM)
 (unit-get 'nobody :isa)
   no unit NOBODY is declared (DEFUNIT); there are

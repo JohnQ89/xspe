@@ -74,7 +74,7 @@
    what it holds, as across the console's reset button (games read osResetType and keep data in
    RDRAM over it; [AETHER64] n64_reset clears it, which the console does not)"
   (rsp-sync)
-  (rsp-thr-reset)
+  (rsp-windows-reset)
   (sched-reset)
   (setq *now* 0 *insns* 0 *frames* 0 *n64-stop* 0)
   (rdram-reset-chips 0)

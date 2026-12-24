@@ -76,7 +76,7 @@
       (if (< p *rdram-size*) (mem-read 32 p) 0)
       (case (progn (device-read-noted p) (ash p -20))
         (#x3F (rdram-reg-read p))
-        ;; what the RSP shares: its window first ends (rspthr.lisp, RSP-SYNC)
+        ;; what the RSP shares: its window first ends (rspunit.lisp, RSP-SYNC)
         (#x40 (rsp-sync) (cond ((< p #x04040000) (sp-mem-read p)) ((< p #x04080000) (sp-read p)) (t (sp-pc-read p))))
         (#x41 (rsp-sync) (dpc-read p))
         (#x42 (rsp-sync) (dp-span-read p))
