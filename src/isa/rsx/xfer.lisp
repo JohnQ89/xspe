@@ -69,19 +69,27 @@
          (lcnt (mreg NV0039_LINE_COUNT))
          (src-row (wrap 32 (* length in-inc)))
          (dst-row (wrap 32 (* length out-inc)))
-         (src-stride (if (< pitch-in 0) (wrap 32 (- 0 pitch-in)) (wrap 32 pitch-in)))
-         (dst-stride (if (< pitch-out 0) (wrap 32 (- 0 pitch-out)) (wrap 32 pitch-out)))
+         (src-rows (if (and (> lcnt 0) (= pitch-in 0)) 1 lcnt))
+         (dst-rows (if (and (> lcnt 0) (= pitch-out 0)) 1 lcnt))
+         (src-stride (if (= pitch-in 0) src-row
+                         (if (< pitch-in 0) (wrap 32 (- 0 pitch-in)) (wrap 32 pitch-in))))
+         (dst-stride (if (= pitch-out 0) dst-row
+                         (if (< pitch-out 0) (wrap 32 (- 0 pitch-out)) (wrap 32 pitch-out))))
          (src-lo (if (and (> lcnt 0) (< pitch-in 0))
                      (wrap 32 (- in (wrap 32 (* (- lcnt 1) src-stride))))
                      in))
          (dst-lo (if (and (> lcnt 0) (< pitch-out 0))
                      (wrap 32 (- out (wrap 32 (* (- lcnt 1) dst-stride))))
-                     out)))
-    (declare (type u32 lcnt src-row dst-row src-stride dst-stride src-lo dst-lo))
-    ;; flush dirty surfaces read by source, and flush partially-overlapped surfaces at destination
-    ;; (wholly-overwritten surfaces need no write-back before being dropped)
-    (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row lcnt)
-    (rsx-xfer-rect-event rsx +rsx-event-prepare-write+ dst-lo dst-stride dst-row lcnt)
+                     out))
+         ;; An output step > 1 leaves bytes untouched between written elements, so even a whole-rect
+         ;; overlap must write back before invalidation.
+         (dst-pre-ev (if (> out-inc 1) +rsx-event-sync+ +rsx-event-prepare-write+)))
+    (declare (type u32 lcnt src-row dst-row src-rows dst-rows src-stride dst-stride src-lo dst-lo)
+             (type u8 dst-pre-ev))
+    ;; flush dirty surfaces read by source, and flush partially-overlapped (or sparse) surfaces at destination
+    ;; (wholly-overwritten dense surfaces need no write-back before being dropped)
+    (rsx-xfer-rect-event rsx +rsx-event-sync+ src-lo src-stride src-row src-rows)
+    (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
     (dotimes (line lcnt)
       (let ((src (wrap 32 (+ in (* line pitch-in)))) (dst (wrap 32 (+ out (* line pitch-out)))))
         (rsx-display-wrote rsx dst (* length out-inc))
@@ -89,7 +97,7 @@
             (rsx-copy-line src dst length)
             (dotimes (b length)
               (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
-    (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row lcnt)
+    (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
     (when (/= value 0)
       (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES)))
     (let ((lcnt64 lcnt) (len64 length))
@@ -195,7 +203,11 @@
                     dst-stride (if (> pitch 0) pitch row-b)
                     dst-row row-b
                     dst-rows rows)))
-        (rsx-xfer-rect-event rsx +rsx-event-prepare-write+ dst-lo dst-stride dst-row dst-rows)
+        ;; Operation 1 skips zero words and swizzled uploads may touch only part of the Morton span,
+        ;; so write back every overlapping surface before dropping it.
+        (let ((pre-ev (if (or (= op 1) swz) +rsx-event-sync+ +rsx-event-prepare-write+)))
+          (declare (type u8 pre-ev))
+          (rsx-xfer-rect-event rsx pre-ev dst-lo dst-stride dst-row dst-rows))
         (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)))
     (unless skip
       (let* ((row-words (if (and (> in-w 0) (> bpp 0)) (max 1 (ash (* in-w bpp) -2)) 0))
@@ -295,10 +307,22 @@
                                    (max 4 (wrap 32 (* dbpp (ash 1 shift)))))
                                  d-stride))
                  (dst-row (if is-swz dst-stride (* w-clip dbpp)))
-                 (dst-rows (if is-swz 1 h-clip)))
-            (declare (type u32 s-stride d-stride src-row dst-lo dst-stride dst-row dst-rows))
+                 (dst-rows (if is-swz 1 h-clip))
+                 (swz-whole (and is-swz
+                                 (= x0 0) (= y0 0)
+                                 (let* ((fmt (mreg NV309E_SET_FORMAT))
+                                        (sw (ash 1 (min 12 (ldb (byte 8 16) fmt))))
+                                        (sh (ash 1 (min 12 (ldb (byte 8 24) fmt)))))
+                                   (declare (type u32 fmt sw sh))
+                                   (and (>= w-clip sw) (>= h-clip sh)))))
+                 ;; Operation 1 skips zero source pixels and a partial swizzled blit leaves Morton
+                 ;; pixels untouched, so write back every overlapping surface before dropping it.
+                 (dst-pre-ev (if (or (= op 1) (and is-swz (not swz-whole)))
+                                 +rsx-event-sync+ +rsx-event-prepare-write+)))
+            (declare (type u32 s-stride d-stride src-row dst-lo dst-stride dst-row dst-rows)
+                     (type u8 dst-pre-ev))
             (rsx-xfer-rect-event rsx +rsx-event-sync+ src s-stride src-row in-h)
-            (rsx-xfer-rect-event rsx +rsx-event-prepare-write+ dst-lo dst-stride dst-row dst-rows)
+            (rsx-xfer-rect-event rsx dst-pre-ev dst-lo dst-stride dst-row dst-rows)
             (cond
               (is-swz
                (dotimes (y h-clip)

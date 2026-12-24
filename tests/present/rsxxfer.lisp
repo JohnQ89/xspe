@@ -4,7 +4,7 @@
 (defpackage :rsxxfer
   (:use :cl :core :isa.rsx)
   (:export #:+w+ #:+h+ #:+pitch+ #:+wide-pitch+ #:+buf0+ #:+buf1+ #:+src+ #:+side-a+ #:+side-b+ #:+pre-b+
-           #:xfer-setup-rsx #:xfer-clear #:xfer-nv0039 #:xfer-nv3089 #:xfer-nv308a #:xfer-run))
+           #:xfer-setup-rsx #:xfer-clear #:xfer-nv0039 #:xfer-nv3089 #:xfer-nv3089-swz #:xfer-nv308a #:xfer-run))
 
 (in-package :rsxxfer)
 
@@ -63,7 +63,7 @@
     (NV4097_SET_COLOR_CLEAR_VALUE ,colour)
     (NV4097_CLEAR_SURFACE #xF0)))
 
-(defun xfer-nv0039 (src-off dst-off lines &optional (pitch-out +pitch+) (row-bytes +pitch+))
+(defun xfer-nv0039 (src-off dst-off lines &optional (pitch-out +pitch+) (row-bytes +pitch+) (fmt #x0101))
   `((NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
     (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0000)
     (NV0039_OFFSET_IN ,src-off)
@@ -72,16 +72,25 @@
     (NV0039_PITCH_OUT ,pitch-out)
     (NV0039_LINE_LENGTH_IN ,row-bytes)
     (NV0039_LINE_COUNT ,lines)
-    (NV0039_FORMAT #x0101)
+    (NV0039_FORMAT ,fmt)
     (NV0039_BUFFER_NOTIFY 0)))
 
-(defun xfer-nv3089 (src-off dst-off rows &optional (out-pitch +pitch+))
+(defun xfer-nv3089 (src-off dst-off rows &optional (out-pitch +pitch+) (op 3))
   `((NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xFEED0000)
     (NV3062_SET_COLOR_FORMAT 10 ,(logior (ash out-pitch 16) +pitch+) 0 ,dst-off)
     (NV3089_SET_CONTEXT_DMA_IMAGE #xFEED0000)
     (NV3089_SET_CONTEXT_SURFACE #x313371C3)
-    (NV3089_SET_COLOR_CONVERSION 1 3 3 0 ,(logior (ash rows 16) +w+) 0 ,(logior (ash rows 16) +w+) #x100000 #x100000)
+    (NV3089_SET_COLOR_CONVERSION 1 3 ,op 0 ,(logior (ash rows 16) +w+) 0 ,(logior (ash rows 16) +w+) #x100000 #x100000)
     (NV3089_IMAGE_IN_SIZE ,(logior (ash rows 16) +w+) ,+pitch+ ,src-off 0)))
+
+(defun xfer-nv3089-swz (src-off dst-off lw lh w h)
+  `((NV309E_SET_CONTEXT_DMA_IMAGE #xFEED0000)
+    (NV309E_SET_FORMAT ,(logior 10 (ash lw 16) (ash lh 24)))
+    (NV309E_SET_OFFSET ,dst-off)
+    (NV3089_SET_CONTEXT_DMA_IMAGE #xFEED0000)
+    (NV3089_SET_CONTEXT_SURFACE #x31337A73)
+    (NV3089_SET_COLOR_CONVERSION 1 3 3 0 ,(logior (ash h 16) w) 0 ,(logior (ash h 16) w) #x100000 #x100000)
+    (NV3089_IMAGE_IN_SIZE ,(logior (ash h 16) w) ,+pitch+ ,src-off 0)))
 
 (defun xfer-nv308a (dst-off pixel &optional (out-pitch +pitch+))
   `((NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xFEED0000)

@@ -21,7 +21,12 @@ ok    pre-surface row 0 (transferred green): FF00FF00
 ok    pre-surface row 1 (transferred green): FF00FF00
 ok    pre-surface row 2 (preserved red clear): FF0000FF
 ok    pre-surface row 3 (preserved red clear): FF0000FF
-present: sw: draws 0, skipped 0, clears 10, triangles 0, fragments 0, flips 1, written back 4
-present: RSX on the CPU: flips 9, shown from guest memory 8
+ok    nv0039 pitch-out 0 on row 0 keeps 24 red: 24
+ok    nv0039 pitch-out 0 before surface keeps 32 red: 32
+ok    nv0039 out-inc 2 preserves untouched byte 1 of red: FF
+ok    nv3089 op 1 keeps 16 red: 16
+ok    nv3089 swizzled 2x2 of 8x4 keeps 28 red: 28
+present: sw: draws 0, skipped 0, clears 15, triangles 0, fragments 0, flips 2, written back 9
+present: RSX on the CPU: flips 14, shown from guest memory 12
 0 wrong
 [exit 0]

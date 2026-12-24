@@ -90,7 +90,53 @@
   (want "pre-surface row 0 (transferred green)" (px 0 0) "FF00FF00")
   (want "pre-surface row 1 (transferred green)" (px 0 1) "FF00FF00")
   (want "pre-surface row 2 (preserved red clear)" (px 0 2) "FF0000FF")
-  (want "pre-surface row 3 (preserved red clear)" (px 0 3) "FF0000FF"))
+  (want "pre-surface row 3 (preserved red clear)" (px 0 3) "FF0000FF")
+
+  ;; 7. Sparse / pitch-0 / keyed / partial-swizzle destination writes must preserve untouched pixels:
+  (flet ((count-red ()
+           (let ((n 0))
+             (dotimes (i (* rsxxfer:+w+ rsxxfer:+h+) n)
+               (when (= (aref *fb* i) #xFF0000FF) (incf n))))))
+    ;; 7a. NV0039 pitch-out 0, 4 lines on surface row 0: only row 0 overwritten -> 24 red pixels remain.
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+buf0+ (* 4 i)) 0))
+    (fill-src #xFF00FF00)
+    (rsxxfer:xfer-run r `(,@(rsxxfer:xfer-clear #x10000 #xFFFF0000)
+                          ,@(rsxxfer:xfer-nv0039 #x30000 #x10000 4 0 rsxxfer:+pitch+)
+                          (GCM_FLIP_COMMAND 0)))
+    (want "nv0039 pitch-out 0 on row 0 keeps 24 red" (count-red) 24)
+
+    ;; 7b. NV0039 pitch-out 0, 8 lines on row before surface (#x0FFE0): disjoint -> all 32 red remain.
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+buf0+ (* 4 i)) 0))
+    (fill-src #xFF00FF00)
+    (rsxxfer:xfer-run r `(,@(rsxxfer:xfer-clear #x10000 #xFFFF0000)
+                          ,@(rsxxfer:xfer-nv0039 #x30000 #x0FFE0 8 0 rsxxfer:+pitch+)
+                          (GCM_FLIP_COMMAND 0)))
+    (want "nv0039 pitch-out 0 before surface keeps 32 red" (count-red) 32)
+
+    ;; 7c. NV0039 output step 2 bytes (#x0201) over whole surface: odd bytes of red (#xFF,#xFF,#x00,#x00)
+    ;;     stay intact (green src #xFF00FF00 writes bytes 0,2 = #xFF,#xFF; bytes 1,3 stay #xFF,#x00 -> #xFFFFFF00 -> ABGR #xFF00FFFF).
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+buf0+ (* 4 i)) 0))
+    (fill-src #xFF00FF00)
+    (rsxxfer:xfer-run r `(,@(rsxxfer:xfer-clear #x10000 #xFFFF0000)
+                          ,@(rsxxfer:xfer-nv0039 #x30000 #x10000 rsxxfer:+h+ rsxxfer:+pitch+ 16 #x0201)
+                          (GCM_FLIP_COMMAND 0)))
+    (want "nv0039 out-inc 2 preserves untouched byte 1 of red" (format nil "~2,'0X" (mem-read 8 (+ rsxxfer:+buf0+ 1))) "FF")
+
+    ;; 7d. NV3089 operation 1 with every second source pixel 0: 16 red pixels remain.
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+buf0+ (* 4 i)) 0))
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+src+ (* 4 i)) (if (= (logand i 1) 0) 0 #xFF00FF00)))
+    (rsxxfer:xfer-run r `(,@(rsxxfer:xfer-clear #x10000 #xFFFF0000)
+                          ,@(rsxxfer:xfer-nv3089 #x30000 #x10000 rsxxfer:+h+ rsxxfer:+pitch+ 1)
+                          (GCM_FLIP_COMMAND 0)))
+    (want "nv3089 op 1 keeps 16 red" (count-red) 16)
+
+    ;; 7e. NV3089 into swizzled 8x4 destination writing only 2x2: 28 red pixels remain.
+    (dotimes (i 32) (mem-write 32 (+ rsxxfer:+buf0+ (* 4 i)) 0))
+    (fill-src #xFF00FF00)
+    (rsxxfer:xfer-run r `(,@(rsxxfer:xfer-clear #x10000 #xFFFF0000)
+                          ,@(rsxxfer:xfer-nv3089-swz #x30000 #x10000 3 2 2 2)
+                          (GCM_FLIP_COMMAND 0)))
+    (want "nv3089 swizzled 2x2 of 8x4 keeps 28 red" (count-red) 28)))
 
 (present:present-close)
 (format t "~D wrong~%" *bad*)
