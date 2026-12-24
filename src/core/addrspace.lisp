@@ -2,7 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; One form for both sides. A guest's space says what must be reached, a host's what must be missed; Windows is
-;;;; one or the other by where it stands.
+;;;; one or the other by where it stands. It is written by hand for a system that places things itself (an operating
+;;;; system, a loader). A machine whose hardware places them says so once, in its bus map (DEFBUSMAP), and its space is
+;;;; to be derived from that (#4415).
 ;;;;
 ;;;;   (defspace NAME (:bits 32           ; how wide an address is
 ;;;;                   :page 4096         ; what a mapping's place and size are multiples of

@@ -253,6 +253,11 @@ size and who chose the place: the hardware or the program's file
 `src/hostisa/space.lisp`: 32-bit Linux, Windows 98, MS-DOS under XSPE.COM,
 and the host whose addresses are wider than the guest's.
 
+These are systems that place things themselves, so their spaces are written
+by hand. A machine whose hardware places them has that in its bus map
+already (`defbusmap`, `docs/bus.md`); its space is to be derived from the
+map, not written a second time (#4415).
+
 `space-plan` finds the cheapest map by the host's cost model, and a place
 for each line that is the kit's own (the guest's staging area, the host's
 image and code cache):
