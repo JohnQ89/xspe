@@ -150,9 +150,9 @@ XSPE_HOST:STRING
 XSPE_HOSTISA_DEVICE:STRING
 // the build's estimate of a guest frame's host microseconds for the frame's schedule (docs/hostisa.md); the run's measure replaces it
 XSPE_HOSTISA_GUEST_US:STRING
-// the host map: flat, r4o28 or xor:<hex> (src/core/mem.lisp)
+// the host map: flat, r4o28 or xor:<hex> (src/core/mem.lisp); with XSPE_HOST_MEM=lines same or add:<hex> force the searched one
 XSPE_HOST_MAP:STRING
-// an i386 host's guest memory: window or regions (cmake/i386host.cmake); a PS3 host's is a window
+// an i386 host's guest memory: window, lines or regions (cmake/i386host.cmake); a PS3 host's is a window
 XSPE_HOST_MEM:STRING
 // XSPE_HOST_MEM=regions on win32: the regions not at their own address, G:H or G:H/BITS (hex regions)
 XSPE_HOST_MEM_PLACE:STRING

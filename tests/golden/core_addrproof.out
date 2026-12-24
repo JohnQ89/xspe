@@ -6,3 +6,4 @@ swap-guest on swap-host, :xor 40000000 00000000: 7 questions, all proved
 ;; and what is wrong is not proved
 an XOR through the program: 5 questions, 1 not proved: (program whole) :refuted
 two lines at one place: 3 questions, 1 not proved: (low high) :refuted
+[exit 0]

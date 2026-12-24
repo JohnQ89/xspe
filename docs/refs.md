@@ -1422,6 +1422,16 @@ they belong to.
   GPL-2.0 WITH Linux-syscall-note, read for facts only: `_IOC_NRBITS` 8,
   `_IOC_TYPEBITS` 8, `_IOC_SIZEBITS` 14, `_IOC_DIRBITS` 2, `_IOC_WRITE` 1,
   `_IOC_READ` 2 (src/core/kmd.lisp's KMD-IOC, :linux).
+- **[LNX-ASPACE]** Linux 6.18.60, GPL-2.0-only, read for facts only: where a
+  32-bit x86 process ends, `IA32_PAGE_OFFSET`, is C0000000h under the
+  personality ADDR_LIMIT_3GB and FFFFE000h else on a 64-bit kernel
+  (`arch/x86/include/asm/page_64_types.h`, SHA-256
+  `fc9b57203f78df9f4b5e5e94a915965a2fc733cfa09555b881435ea9f2cdeaaf`) and
+  `CONFIG_PAGE_OFFSET` on a 32-bit one (`page_32_types.h`,
+  `2f2d21b047d6ec5fd1708389579369e725f07726ef7bd734e95909cbb6ca9ea3`),
+  C0000000h by default (`arch/x86/Kconfig`). `vm.mmap_min_addr` is 4096 by
+  default upstream (`mm/Kconfig`, DEFAULT_MMAP_MIN_ADDR), and 65536 in the
+  distributions' kernels, here too (src/hostisa/space.lisp, LINUX-I386).
 - **[FBSDIOC]** FreeBSD 15.1-RELEASE-p6, `/usr/include/sys/ioccom.h` (SHA-256
   `bbbbcdbc6ba54e69598e9a330f879dd2258aef5161d9ca88c95a520c336d6de5`),
   BSD-3-Clause: `IOCPARM_SHIFT` 13, `IOC_VOID` 0x20000000, `IOC_OUT`
@@ -7296,6 +7306,16 @@ read 2026-12-12; no licence stated.
   used in part; C to F refused (error 487, ERROR_INVALID_ADDRESS). A
   reservation at 90000000h stays after the process that made it has ended,
   and another process's VirtualFree releases it.
+- **[W32-9XSPACE]** Microsoft Knowledge Base, Q125691, "Overview of the
+  Windows 95 Virtual Address Space Layout", reviewed 1995-09-25 (read
+  2026-12-23 as techshelps.github.io/MSDN/KB/Source/win32sdk/q125691.htm;
+  also ftp.microsoft.com's MISC/KB/en-us/125/691.HTM in the mirror
+  ftp.zx.net.nz/pub/Patches): 0 to 4 MB "exists for compatibility with
+  applications based on Windows version 3.1x and MS-DOS"; 4 MB to 2 GB "the
+  private address space for each Win32 process"; 2 to 3 GB "a shared address
+  space that contains memory mapped files and the 16-bit components"; 3 to
+  4 GB "reserved for the system's use" (src/hostisa/space.lisp, WIN98; what
+  is free in the shared arena is [W32-9X]'s measurement).
 - **[W32-KEYMSG]** Microsoft Learn, "Keyboard Input Overview" (Win32,
   updated 2026-07-08, retrieved 2026-12-14), "Keystroke Message Flags":
   lParam's low word the repeat count; the high word's low byte the scan

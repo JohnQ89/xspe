@@ -6,6 +6,7 @@
 * [Guests, hosts and machines](#guests-hosts-and-machines)
 * [Build switches](#build-switches)
 * [Guest addresses on a 32-bit host](#guest-addresses-on-a-32-bit-host)
+  * [An address space declared, and the map searched](#an-address-space-declared-and-the-map-searched)
   * [The PS3 on a 32-bit host](#the-ps3-on-a-32-bit-host)
   * [The PS3 on 32-bit Windows](#the-ps3-on-32-bit-windows)
 * [Layout](#layout)
@@ -236,35 +237,81 @@ model's `:host-map` (`XSPE_HOST_MAP`, `cmake/switch.cmake`), and core's
 
 {4:28} is the generic map, for a 64-bit guest whose machine gives none.
 XOR relocates but never compresses: it is a bijection, so which addresses
-alias after bits are dropped does not depend on k. It moves a guest's
-regions away from the host's own (its program, libraries, stack) at the
-price of one instruction. A machine with 32-bit effective addresses (the
-PS3's PPU) aliases all of its addresses under {4:28} (all are region 0) and
-needs its own map: the options are in the i386 round's report. Tests: `x86_hostmap_{flat,r4o28,xor,alias,hook}`.
+alias after bits are dropped does not depend on k. A machine with 32-bit
+effective addresses aliases all of its addresses under {4:28} (all are
+region 0). It declares its address space instead, and the way to the
+host's is searched below the offsets. Tests: `x86_hostmap_{flat,r4o28,xor,alias,hook}`.
+
+### An address space declared, and the map searched
+
+`defspace` (`src/core/addrspace.lisp`) says what lies where in a system's
+address space, one form for a guest and for a host. A line has a place, a
+size and who chose the place: the hardware or the program's file
+(`:fixed`), the system, which tells the guest in a call (`:told`), the kit
+(`:ours`), the guest at run time (`:asked`), or the system for itself
+(`:kept`). The PS3's space is `src/sys/ps3/space.lisp`; the hosts' are
+`src/hostisa/space.lisp`: 32-bit Linux, Windows 98, MS-DOS under XSPE.COM,
+and the host whose addresses are wider than the guest's.
+
+`space-plan` finds the cheapest map by the host's cost model, and a place
+for each line that is the kit's own (the guest's staging area, the host's
+image and code cache):
+
+| Map | Host address | An access's price on IA-32 |
+|---|---|---|
+| `(:base)` | a base register plus `a` | the addressing mode's: the wide host's, every x86-64 build |
+| `(:same)` | `a` | none |
+| `(:add D)` | `a + D` | none: a displacement |
+| `(:xor K D)` | `(a XOR K) + D` | one operation |
+| `(:and M D)` | `(a AND M) + D`: mirrors made one | one operation |
+| `(:sign K D)` | `a + D`, and `K` more where bit 31 is set | two operations |
+
+Three sentences hold for the declared lines, and only for them: no two
+meet, but a mirror and its line at the same byte; none meets a line of the
+host; and a line stays in one piece, so an access or a host call across
+any address of it sees it whole. `plan-fault` checks the finished plan by
+intervals, and `tests/core/addrproof.lisp` puts the sentences to the SAT
+solver for each address. Where no map is left the build stops and names the
+two lines that meet.
+
+| The PS3 on | The map found |
+|---|---|
+| x86-64 | `(:base)`: as before, the same bytes of `gen/build.lisp` |
+| 32-bit Linux | `(:add #x40010000)` |
+| MS-DOS, XSPE.COM | `(:same)` |
+| Windows 98 | `(:sign #xCFC10000 #x003F0000)`: no kit takes it yet (#4415) |
+
+An XOR is found where only an XOR fits, as when a long line and a short one
+must change places (`swap-guest` in the tests).
 
 ### The PS3 on a 32-bit host
 
-The PS3's PPU and SPUs (their DMA) address 32 bits, and the PS3 uses ten
-of the sixteen 256 MiB regions:
+The PS3's PPU and SPUs (their DMA) address 32 bits, and a program uses
+places in ten of the sixteen 256 MiB regions, more than a 1 or 2 GiB window
+has. So its memory is the `lines` layout (`XSPE_HOST_MEM=lines`, the default
+of a machine that declares its space): `cmake/hostmap.cmake` writes the plan
+as `gen/hostmap.h`, the base as a constant and each line, and the resolute
+maps those lines and no other byte. An offset is the guest's address, the
+map stays `flat`, and the base is a constant in `CTIL_MEM_PTR` and in the
+recompilers' tiles (`host-mem-base`), so an access has a displacement and no
+instruction more. LV2's arenas, the mapper's areas, the RSX's places and the
+staging area read the same row.
 
-| Region | What is there | Who chose the place |
-|---|---|---|
-| 0 | the program and its PRXs | the console (the ELF's segments) |
-| 1, 2 | the program's data; the HLE's thunks (`#x2DF00000`) and objects (`#x2E000000`) | the console; the HLE |
-| 3 | user memory (`#x30000000`, 213 MiB) | the HLE, as LV2 |
-| 4 | LV2's RSX context (driver info, reports) | as LV2 |
-| 5 | the first mmapper area (`#x50000000`) | as LV2 |
-| 6, 7 | the loader's staging area (`src/lib/util.lisp`) | the kit |
-| C | RSX local memory (`#xC0000000`) | the console |
-| D | the stacks (`#xD0000000`) | as LV2 |
+On Linux the lowest 64 KiB, the libraries above `#xB0000000` and the kernel
+are not the program's ([LNX-ASPACE]), and the image is ours to place: it is
+linked at the address that the plan leaves for it, not position-independent,
+and may take 576 MiB (a kit's `.bss` with the software rasterizer is 551).
+The start stops, naming the line, where something else holds a line's place,
+and when the image is larger than its room. The price of the space is the
+mapper's: one area of 256 MiB, where x86-64 has five, and a staging area of
+240 MiB, where x86-64 has 512; a larger executable is refused by name.
+A stray guest access outside the lines faults, or reaches the kit's own
+image or a library, as before.
 
-The regions do not fit a 1 or 2 GiB window, and no map that compresses
-them is cheaper than none. So the PS3 keeps the `flat` map (its
-addresses are its offsets: `XSPE_MACHINE_I386_MAP`), and its memory is
-the `regions` layout (`XSPE_HOST_MEM=regions`, mask `#x30FF`: regions 0
-to 7, C and D), each region at its own place in the host's space: guest
-address = host address, so an access has no displacement (the
-recompilers take the base at run time, `host-mem-base`: 0 here).
+`XSPE_HOST_MAP=same` or `add:<hex>` forces a map for a test. The lle mode
+declares no space for its machine's real memory yet, so on i386 it keeps the
+`regions` layout by hand (`XSPE_HOST_MEM=regions`: 256 MiB regions of a
+mask, each at its own address).
 
 On DOS the loader owns the MMU (`tools/dosload/README.md`), so it lays
 the linear space out for this. It keeps its own places in regions 8 to
@@ -274,10 +321,9 @@ only while the CPU switches to and from real mode for DOS and the
 BIOS), the program's ELF from `#x80400000`, the console's log at
 `#x90000000`, the stack in A, the code cache at `#xB0000000`,
 `X_MAPPHYS` and the page tables from `#xF0000000`. Regions 0 to 7 and C
-to E can be guest memory (`tools/ctil/resolute/dos/dos.h`). So on DOS
-the staging area is 512 MiB as on unix, and the mmapper gives no area
-in a region that is not memory in the build (the build model's
-`:mem-regions`, `src/sys/ps3/lv2/mmapper.lisp`): one area of 256 MiB,
+to E can be guest memory (`tools/ctil/resolute/dos/dos.h`): the row
+`xspe-com`. So every line is at the guest's own address, the staging area
+is 512 MiB (`#x60000000`) and the mapper has one area of 256 MiB,
 region 5. A stray guest access where the loader has nothing (region E,
 most of 8 to B and F) faults, and the loader's report names the address
 (reason 7). One to the loader's log or its low 4 MiB faults too: those
@@ -300,10 +346,12 @@ On Windows 98 SE ([W32-9X], the D600) its own space is `#x00400000` to
 shared arena, `#x80000000` to `#xBFFFFFFF`, holds the system's DLLs in 8
 and B and has 9 and A free; from `#xC0000000` all is the system's. Of the
 PS3's regions, 1 to 6 are free; 7 holds msvcrt.dll at `#x78000000`; 0, C
-and D cannot be had. No XOR fits: one that keeps 0 to 7 under 8 keeps C
-and D above it.
+and D cannot be had. No displacement fits, and no XOR that leaves each line
+in one piece. The search finds a displacement with a second one where bit
+31 is set, two operations an access (the row `win98`); the recompilers'
+tiles and `CTIL_MEM_PTR` do not take it yet (#4415).
 
-So the layout puts some regions at another host region, by a table
+Until then the layout puts some regions at another host region, by a table
 (`XSPE_HOST_MEM_PLACE`, cmake/switch.cmake; the user's choice,
 2026-12-14, over a 64-bit Windows only and over a page table). The PS3's
 (src/sys/ps3/machine.cmake): 0 at 9, C at A, D at 7's first 128 MiB

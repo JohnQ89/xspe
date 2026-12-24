@@ -33,7 +33,7 @@
 ;;;; all modulo 2^32. What holds for it, over the declared lines only: no two lines meet (a mirror and its line do, at
 ;;;; the same byte), none meets a line of the host, and a line stays in one piece, so that an access across any
 ;;;; address of it, and a host call with a length, see it whole. PLAN-FAULT is that check by intervals, on the
-;;;; finished plan; tests/core/addrspace.lisp puts the same three sentences to the SAT solver.
+;;;; finished plan; tests/core/addrproof.lisp puts the same three sentences to the SAT solver.
 
 (in-package :core)
 

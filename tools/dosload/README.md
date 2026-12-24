@@ -105,7 +105,11 @@ The dos resolute implements all of `unix.h`. These parts work:
 - The arguments, the settings and the DOS environment.
 - Guest memory: one window of `CTIL_MEM_WINDOW` bytes at 0x40000000,
   zero pages on the first touch. The wide space at 0xC0000000 (at most
-  768 MiB). Or, with `CTIL_MEM_REGIONS` (XSPE_HOST_MEM=regions, the PS3), a
+  768 MiB). Or, with `CTIL_MEM_LINED` (XSPE_HOST_MEM=lines, the PS3), each
+  line that the machine declares, a zero region of its own size where the
+  build's search puts it (src/core/addrspace.lisp, the row `xspe-com` of
+  src/hostisa/space.lisp: the table below); for the PS3 that is its own
+  address. Or, with `CTIL_MEM_REGIONS` (XSPE_HOST_MEM=regions), a
   zero region of 256 MiB for each region r of offsets in the mask, at its
   own address `r << 28`: guest address = host address, as the unix
   resolute's regions (`CTIL_N(mem)` is 0; no displacement in an access).

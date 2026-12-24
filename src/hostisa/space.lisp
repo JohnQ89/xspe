@@ -9,10 +9,11 @@
 ;; any host of 64-bit addresses: the guest's 4 GiB whole, over a base register
 (defspace wide (:bits 64 :sum 2 :disp t))
 
-;; [LNX-ASPACE] A 32-bit process on Linux: 3 GiB under a 32-bit kernel, 4 GiB less a page under a 64-bit one; this
-;; row holds for both. vm.mmap_min_addr is 65536 at most by default. The loader, the libraries, the vDSO and the stack
-;; come down from the top of the 3 GiB (from the top of the 4 where those are the process's). IMAGE is the most a kit may
-;; be (its start says so when it is more): the PS3's largest, with the software rasterizer, is 551 MiB of .bss on x86-64
+;; [LNX-ASPACE] A 32-bit process on Linux: 3 GiB under a 32-bit kernel, 4 GiB less 8 KiB under a 64-bit one; this
+;; row holds for both. vm.mmap_min_addr is 65536 in the distributions' kernels. The loader, the libraries, the vDSO and
+;; the stack come down from the top of the 3 GiB (from the top of the 4 where those are the process's). IMAGE is the most
+;; a kit may be (its start says so when it is more): the PS3's largest, with the software rasterizer, is 551 MiB of .bss on
+;; x86-64
 (defspace linux-i386 (:bits 32 :sum 2 :disp t :twice t)
   (null    #x00000000 #x00010000 :kept)
   (libs    #xB0000000 #x10000000 :kept)

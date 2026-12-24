@@ -15,3 +15,4 @@
 /* the most the kit's image may take, and where */
 #define CTIL_HOST_IMAGE 0x11010000u
 #define CTIL_HOST_IMAGE_MAX 0x24000000u
+[exit 0]
