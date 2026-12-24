@@ -74,6 +74,7 @@ if(xspe_rec_pairs)
         ${CMAKE_CURRENT_LIST_DIR}/gen${xspe_rec_family}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/block.lisp
         ${CMAKE_CURRENT_LIST_DIR}/lcode.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp  # which flags a condition reads, for guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/devirt.lisp
         ${CMAKE_CURRENT_LIST_DIR}/idiom.lisp)
@@ -91,9 +92,6 @@ if(xspe_rec_pairs)
     endif()
     foreach(p ${xspe_rec_pairs})
         string(REGEX REPLACE "${XSPE_HOST}$" "" guest ${p})
-        if(guest STREQUAL "a32")
-            list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp)
-        endif()
         if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)
             list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/${p}.lisp)
         elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${guest}.lisp)
