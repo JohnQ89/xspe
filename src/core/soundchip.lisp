@@ -12,7 +12,8 @@
 ;;;;   :gate COND      with voices: the sum goes out while COND holds, else 0
 ;;;;   :latch PLACE    with voices: the sum is taken into PLACE at each step, and :out gives PLACE; for two sides (PLACE
 ;;;;                   PLACE). Each voice's level is taken at the end of its own clock
-;;;;   :shift N, :clip BITS    with :latch: the sum shifted by N, then held within BITS signed bits
+;;;;   :shift N, :clip BITS    with :latch: the sum shifted by N, then held within BITS signed bits. In :voices then,
+;;;;                   (:shift N VOICE ...) is some of the voices, whose own sum is shifted by N before it is added
 ;;;;
 ;;;; A chip whose mix is more than a sum, or whose voices have clocks of their own, uses the two halves by themselves:
 ;;;;   (defvoices NAME (VOICE ...))      the function NAME, without arguments: a clock of each of these voices, in this order
@@ -286,11 +287,21 @@
              (let* ((v (if shift `(ash ,sum ,shift) sum))
                     (v (if clip `(max ,(- (ash 1 (- clip 1))) (min ,(- (ash 1 (- clip 1)) 1) ,v)) v)))
                (if gate `(if ,gate ,v 0) v)))
-           (sides (l r) (if (rest places) (append l r) l)))
+           (sides (l r) (if (rest places) (append l r) l))
+           (sound (vs) (loop for v in vs append (voice-sound v 'left (when (rest places) 'right)))))
       `(defun ,name ()
          (let ,(sides '((left 0)) '((right 0)))
            (declare (type s32 ,@(sides '(left) '(right))))
-           ,@(voice-wired voices (loop for v in voices append (voice-sound v 'left (when (rest places) 'right))))
+           ,@(voice-wired (loop for v in voices append (if (consp v) (cddr v) (list v)))
+                          (loop for v in voices
+                                append (if (consp v)
+                                           `((let ,(sides '((all-left left)) '((all-right right)))
+                                               (declare (type s32 ,@(sides '(all-left) '(all-right))))
+                                               (setq ,@(sides '(left 0) '(right 0)))
+                                               ,@(sound (cddr v))
+                                               (setq ,@(sides `(left (+ all-left (ash left ,(second v))))
+                                                              `(right (+ all-right (ash right ,(second v))))))))
+                                           (sound (list v)))))
            (setf ,@(sides (list (first places) (out 'left)) (list (second places) (out 'right)))))
          nil)))
 
@@ -447,6 +458,9 @@
                                  (remove ',name *sound-chips* :key #'car)))
        ',name)
      ,@(when voices
+         (dolist (v voices)
+           (when (and (consp v) (not (and latch (eq (first v) :shift) (integerp (second v)) (cddr v))))
+             (error "DEFSOUNDCHIP ~S: ~S is no voice, and no (:shift N VOICE ...) of a chip with :latch" name v)))
          (let ((latches (if (and latch (= (length out) 2)) latch (when latch (list latch)))))
            (unless (and (= (length step) 1) (every (lambda (o) (= (length o) 1)) out))
              (error "DEFSOUNDCHIP ~S: the voices make the functions of :step and :out, without arguments" name))
