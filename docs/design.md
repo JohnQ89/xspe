@@ -308,8 +308,9 @@ linked at the address that the plan leaves for it, not position-independent,
 and may take 576 MiB (a kit's `.bss` with the software rasterizer is 551).
 The start stops, naming the line, where something else holds a line's place,
 and when the image is larger than its room. The price of the space is the
-mapper's: one area of 256 MiB, where x86-64 has five, and a staging area of
-240 MiB, where x86-64 has 512; a larger executable is refused by name.
+mapper's: two areas of 256 MiB, where x86-64 has five, and a staging area of
+240 MiB, where x86-64 has 512. A larger executable is refused by name, and so
+is an area too many, which LV2 would still have.
 A guest access in no line, such as one through a null pointer, finds a page
 of zeros where the host has nothing, as in a 64-bit host's window, and the
 kit names the guest's offset (`unix.c`, `mem_stray`); where the kit's own
@@ -330,8 +331,8 @@ BIOS), the program's ELF from `#x80400000`, the console's log at
 `X_MAPPHYS` and the page tables from `#xF0000000`. Regions 0 to 7 and C
 to E can be guest memory (`tools/ctil/resolute/dos/dos.h`): the row
 `xspe-com`. So every line is at the guest's own address, the staging area
-is 512 MiB (`#x60000000`) and the mapper has one area of 256 MiB,
-region 5. A stray guest access where the loader has nothing (region E,
+is 240 MiB (`#x41000000`) and the mapper has three areas of 256 MiB,
+regions 5 to 7. A stray guest access where the loader has nothing (region E,
 most of 8 to B and F) faults, and the loader's report names the address
 (reason 7). One to the loader's log or its low 4 MiB faults too: those
 pages are supervisor-only. The cost that is left: a stray guest access

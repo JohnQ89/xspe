@@ -7,6 +7,10 @@ foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgd
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 
+# The mmapper's areas in a build whose 32-bit host has addresses for fewer than the console.
+xspe_eval_test(hle_areas32 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/hostmap-build.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/areas32.lisp)
+
 # The flip log: a line per flip with the RSX's counts and the time each part spent.
 xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/timeline.lisp)

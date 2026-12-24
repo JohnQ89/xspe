@@ -200,6 +200,11 @@
                    (mem-write 32 alloc-addr a)
                    (return-from hle cell_ok))
                  (setq a (+ a align))))
+             ;; LV2 has areas up to MM-SEARCH-END; a 32-bit host has addresses for fewer
+             (when (or (< mm-areas-end mm-search-end) (/= mm-regions #xFFFF))
+               (lib:say 1 "mmapper: an area of " (udec (ash size -20)) " MiB is refused (CELL_ENOMEM): this build has addresses for "
+                        (udec (ash (- mm-areas-end mm-areas-base) -20)) " MiB of areas, the console for "
+                        (udec (ash (- mm-search-end mm-areas-base) -20)) ", and those in use count"))
              cell_enomem)))))
 
 (deflv2 "sys_mmapper_free_address" ; addr

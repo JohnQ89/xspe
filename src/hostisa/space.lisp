@@ -16,7 +16,7 @@
 ;; x86-64
 (defspace linux-i386 (:bits 32 :sum 2 :disp t :twice t)
   (null    #x00000000 #x00010000 :kept)
-  (libs    #xB0000000 #x10000000 :kept)
+  (libs    #xB0010000 #x0FFF0000 :kept)
   (kernel  #xC0000000 #x40000000 :kept)
   (image   nil        #x24000000 :ours :align #x10000)
   (code    nil        #x08000000 :ours :align #x10000))

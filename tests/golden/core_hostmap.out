@@ -9,7 +9,7 @@
 	{ 0x30000000u, 0x0D500000u, "user" }, \
 	{ 0x40000000u, 0x00500000u, "rsx-context" }, \
 	{ 0x41000000u, 0x0F000000u, "staging" }, \
-	{ 0x50000000u, 0x10000000u, "areas" }, \
+	{ 0x50000000u, 0x20000000u, "areas" }, \
 	{ 0xC0000000u, 0x0F900000u, "rsx-local" }, \
 	{ 0xD0000000u, 0x01000000u, "stacks" },
 /* the most the kit's image may take, and where */

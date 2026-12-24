@@ -1,0 +1,8 @@
+ok the plan's areas
+mmapper: an area of 1024 MiB is refused (CELL_ENOMEM): this build has addresses for 512 MiB of areas, the console for 1792, and those in use count
+ok an area of 1 GiB
+ok area
+ok area 2
+mmapper: an area of 256 MiB is refused (CELL_ENOMEM): this build has addresses for 512 MiB of areas, the console for 1792, and those in use count
+ok area 3
+[exit 0]
