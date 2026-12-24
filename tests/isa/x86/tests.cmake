@@ -63,16 +63,26 @@ if(XSPE_REGEN AND TARGET costgen)
 endif()
 
 # tools/isameas on this machine's CPU (an x86-64 Linux host only): the forms of each class from the
-# description, timed in one run on one thread, and a model of them that loads. The figures are this
+# description that the running CPU has (-DBASE=host: the first of znver4, x86-64-v4, v3, v2 and nocona whose
+# features it has), timed in one run on one thread, and a model of them that loads. The figures are this
 # machine's, so the test checks that every form runs, that they are plausible (the class alu's latencies 1
 # cycle) and that the model loads, not the figures. The target isameas (tools/isameas/CMakeLists.txt) writes
 # src/isa/x86/cost/${XSPE_ISAMEAS_NAME}.lisp the same way. The doc has a ; as Zen 5's has.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # the files joined with |: a ; would split the argument
     string(REPLACE ";" "|" isameas_input "${XSPE_CORE};${XSPE_X86}")
+    set(isameas_bases)
+    foreach(b znver4=znver4 x86v4=level_4 x86v3=level_3 x86v2=level_2)
+        string(REGEX REPLACE "^.*=" "" set "${b}")
+        string(REGEX REPLACE "=.*$" "" model "${b}")
+        string(REPLACE ";" "," features "${xspe_x86_${set}}")
+        list(APPEND isameas_bases "${model}=${features}")
+    endforeach()
+    list(APPEND isameas_bases "nocona=sse2,sse3") # x86-64 as its first cores had it
+    string(REPLACE ";" "|" isameas_bases "${isameas_bases}")
     add_test(NAME isameas_x86
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCC=${CMAKE_C_COMPILER} -DISA=x86 -DINPUT=${isameas_input}
-            -DBASE=znver4 -DNAME=isameastest "-DDOC=the test isameas_x86; a doc with a semicolon, as Zen 5's"
+            -DCC_ID=${CMAKE_C_COMPILER_ID} -DBASE=host "-DHOST_BASES=${isameas_bases}" -DNAME=isameastest "-DDOC=the test isameas_x86; a doc with a semicolon, as Zen 5's"
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/isameas -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isameas/isameastest.lisp
             -DRUNS=1 -DCHECK=ON -P ${PROJECT_SOURCE_DIR}/tools/isameas/isameas.cmake)
     set_tests_properties(isameas_x86 PROPERTIES TIMEOUT 60

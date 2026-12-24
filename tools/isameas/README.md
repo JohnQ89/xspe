@@ -48,6 +48,11 @@ Then add the core's `-march` name to `cmake/costauto.cmake` and `tests/core/cost
 4. `ctil --set isameas=model` writes the model: the median of each class and width, in place of the base
    model's figures.
 
+The test `isameas_x86` gives `-DBASE=host`: the base model is the first of `HOST_BASES` whose features the
+running CPU has (`cmake/hostcpu.c`), and gives the CPU's features to step 1, so that no kernel holds a form
+that it lacks. A CPU with none of those models fails the test with "nothing measured". On x86-64 a form
+with a 16-bit immediate under 0x66 is not measured: the length-changing prefix stalls Intel's predecoder.
+
 `-DRUN=OFF` stops after step 1: the kernels of a core that the building machine is not (an A64 `bench.c` on an
 x86-64 host). `-DMC=llvm-mc` then disassembles every kernel (`mccheck.cmake`, `-DMATTR=+all` for the
 description's instructions after the base). The model's header names the base model's file: the input that

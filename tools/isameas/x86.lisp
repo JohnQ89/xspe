@@ -54,6 +54,21 @@
     (declare (ignore written))
     (and (intersection all *x86-gpr-names*) t)))
 
+(defun x86-meas-cpu-p (f)
+  "does the measuring CPU have every CPUID feature F needs? --set isameas-features names what cmake/hostcpu.c
+   found on it (-DBASE=host); without it, BASE's features alone decide (X86-FORM-RUNS-P, which passes a
+   feature that ucas does not track, as VPCLMULQDQ)"
+  (let ((s (%setting "isameas-features")))
+    (or (null s)
+        (let ((list (concatenate 'string "," s ",")))
+          (every (lambda (k) (search (string-downcase (format nil ",~A," (symbol-name k))) list)) (x86f-cpuid f))))))
+
+(defun x86-meas-lcp-p (f)
+  "does F's 0x66 prefix change the length of its immediate (imm16)? Intel's predecoder stalls on it, so a
+   loop of such a form times the predecoder, not the class"
+  (let ((e (aref *x86-enc* (x86f-index f))))
+    (and (= (x86e p66 e) 1) (= (x86e imm e) 2))))
+
 (defun x86-meas-form-ok-p (f base)
   (let ((ops (x86f-operands f)))
     (and (every #'x86-meas-operand-ok-p ops)
@@ -61,7 +76,9 @@
          (<= (count-if (lambda (o) (member (x86-meas-access o) '(:w :rw))) (remove-if-not #'x86-explicit-p ops)) 1)
          (<= (count-if (lambda (o) (eq (second o) :imm)) ops) 1)
          (member (x86f-vlen f) '(0 128 256))
-         (x86-form-runs-p f base))))
+         (x86-form-runs-p f base)
+         (x86-meas-cpu-p f)
+         (not (x86-meas-lcp-p f)))))
 
 (defun x86-meas-vex-p (f)
   (let ((e (aref *x86-enc* (x86f-index f))))
