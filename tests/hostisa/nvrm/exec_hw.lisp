@@ -261,7 +261,8 @@ semaphores."
         (host-write-string "nvrm_exec_hw: FAIL (RM init)")
         (host-newline)
         (return-from main nil))
-      (when (= (nvrml-compute-class n) 0)
+      ;; Blackwell is in the SM table for d3dkmt_nv, and nvrm-linux-exec-open refuses it
+      (when (or (= (nvrml-compute-class n) 0) (>= (nvrml-sm n) 100))
         (nvrm-linux-close n)
         (host-write-string "SKIP: the GPU's SM is not one of ")
         (nvrm-say-supported-sms)

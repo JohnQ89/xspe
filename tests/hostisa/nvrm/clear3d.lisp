@@ -125,9 +125,10 @@
       (host-write-string "nvrm_clear3d_hw: FAIL (RM init)") (host-newline)
       (return-from main nil))
     (cond
-      ((= (nvrml-compute-class n) 0)
+      ;; Blackwell is in the SM table for d3dkmt_nv, and nvrm-linux-exec-open refuses it
+      ((or (= (nvrml-compute-class n) 0) (>= (nvrml-sm n) 100))
        (setq skip 1)
-       (host-write-string "SKIP: ") (nvrm-say-sm (nvrml-sm n)) (host-write-string " is not in the SM table")
+       (host-write-string "SKIP: ") (nvrm-say-sm (nvrml-sm n)) (host-write-string " is no SM that nvrm drives")
        (host-newline))
       ((= (nvrm-linux-exec-open ex n #x10000) 0)
        (host-write-string "  exec-open step=") (host-write-udec (nvrmx-fail-step ex))

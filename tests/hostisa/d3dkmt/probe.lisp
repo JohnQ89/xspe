@@ -78,6 +78,14 @@
           (when (= rm-st 0)
             (setq rm-st (d3dkmt-nv-rm-get-arch-info g #xD0000002))
             (when (/= rm-st 0) (setq ok 0)))))
+      ;; what follows runs SM89's programs by a QMD 03_00, and a context opened for a chip of the SM table has no GPU
+      ;; timeout: none of it for Blackwell. Asked here, as the arch info above names the SM where the first query failed
+      (when (>= (d3dnv-sm g) 100)
+        (host-write-string "SKIP: the probe's programs are SM89's, and this is ")
+        (d3dkmt-nv-say-sm (d3dnv-sm g))
+        (host-newline)
+        (d3dkmt-nv-close g)
+        (return-from main nil))
       (if (= (d3dkmt-nv-exec-open ex g 65536) 1)
           (progn
             (let ((sem-cpu (+ (d3dnvx-cmd-cpu-va ex) #x1000))
