@@ -34,26 +34,6 @@
     ((#x1C #x1D #x1E) 1)
     (otherwise 0)))
 
-(defun sm53-surf-mip-bh (bh lh level)
-  "GM20B block height log2 of mip LEVEL with LH rows from base block height BH"
-  (declare (type (unsigned-byte 32) bh lh level))
-  (if (= level 0)
-      bh
-      (let ((lbh bh))
-        (declare (type (unsigned-byte 32) lbh))
-        (loop while (and (> lbh 0) (<= lh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
-        lbh)))
-
-(defun sm53-surf-mip-bd (bd ld level)
-  "GM20B block depth log2 of 3D mip LEVEL with LD slices from base block depth BD"
-  (declare (type (unsigned-byte 32) bd ld level))
-  (if (= level 0)
-      bd
-      (let ((lbd bd))
-        (declare (type (unsigned-byte 32) lbd))
-        (loop while (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) do (setq lbd (- lbd 1)))
-        lbd)))
-
 (defun sm53-surf-texel-addr (tic-addr bpp dim x y z)
   "GMMU VA of texel (X, Y, Z) in TIC at TIC-ADDR for BPP bytes/texel and surface DIM, or 0 if out of bounds"
   (declare (type (unsigned-byte 64) tic-addr)
@@ -124,11 +104,11 @@
                        (dotimes (l levels)
                          (let* ((mw (max 1 (ash w0 (- l))))
                                 (mh (max 1 (ash h0 (- l))))
-                                (mbh (sm53-surf-mip-bh bh mh l)))
+                                (mbh (dev.gpu.nvgpu::mx-mip-bh bh mh l)))
                            (declare (type (unsigned-byte 32) mw mh mbh))
                            (setq sum (+ sum (dev.gpu.nvgpu:mx-bl-size (* mw bpp) mh 1 mbh 0)))))
                        (when (> levels 1)
-                         (let ((blk (ash 512 bh)))
+                         (let ((blk (ash 512 (dev.gpu.nvgpu::mx-mip-bh bh h0 0))))
                            (declare (type (unsigned-byte 64) blk))
                            (setq sum (logand (+ sum (- blk 1)) (lognot (- blk 1))))))
                        (setq layer-off (* (the (unsigned-byte 64) z) sum))))
@@ -136,12 +116,12 @@
                      (let* ((mw (max 1 (ash w0 (- l))))
                             (mh (max 1 (ash h0 (- l))))
                             (md (if is-3d (max 1 (ash d0 (- l))) 1))
-                            (mbh (sm53-surf-mip-bh bh mh l))
-                            (mbd (if is-3d (sm53-surf-mip-bd bd md l) 0)))
+                            (mbh (dev.gpu.nvgpu::mx-mip-bh bh mh l))
+                            (mbd (if is-3d (dev.gpu.nvgpu::mx-mip-bd bd md l) 0)))
                        (declare (type (unsigned-byte 32) mw mh md mbh mbd))
                        (setq mip-off (+ mip-off (dev.gpu.nvgpu:mx-bl-size (* mw bpp) mh md mbh mbd)))))
-                   (let* ((lbh (sm53-surf-mip-bh bh lh min-mip))
-                          (lbd (if is-3d (sm53-surf-mip-bd bd ld min-mip) 0))
+                   (let* ((lbh (dev.gpu.nvgpu::mx-mip-bh bh lh min-mip))
+                          (lbd (if is-3d (dev.gpu.nvgpu::mx-mip-bd bd ld min-mip) 0))
                           (tex-off (dev.gpu.nvgpu:mx-bl-offset (* x bpp) y (if is-3d z 0) (* lw bpp) lh lbh lbd)))
                      (declare (type (unsigned-byte 32) lbh lbd) (type (unsigned-byte 64) tex-off))
                      (+ base layer-off mip-off tex-off))))))

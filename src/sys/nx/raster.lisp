@@ -219,11 +219,11 @@
         (setq at (+ at (if (= bl 1)
                            (mx-bl-size wb rows ld (mx-mip-bh bh rows l) (mx-mip-bd bd ld l))
                            (* (gs texture u pitch) rows ld))))))
-    ;; with levels, a face starts at a whole block of the base level's height
+    ;; with levels, a face starts at a whole block of level 0, whose blocks shrink too
     (let ((bytes (- at start)))
       (declare (type u64 bytes))
       (when (and (= bl 1) (> n 1))
-        (let ((block (ash 512 bh)))
+        (let ((block (ash 512 (mx-mip-bh bh (mx-tex-block-rows comps h) 0))))
           (declare (type u64 block))
           (setq bytes (* (ceiling bytes block) block))))
       (setf (aref *nxsw-tx-face* u) bytes))
@@ -287,6 +287,14 @@
   (declare (type u8 u cube) (ignorable u cube))
   1)
 
+(defun nxsw-depth-channels (comps ea v)
+  "V, a depth texel's depth in component 0, as a header of COMPONENTS names its channels: R is what lies lowest at EA"
+  (declare (type u32 comps) (type u64 ea) (type (unsigned-byte 128) v))
+  (cond ((= comps (mxtv :tic-bl components sizes-z24s8)) (vec4-bits (mx-read8 ea) (vec4-ref v 0) 0 #x3F800000))
+        ((= comps (mxtv :tic-bl components sizes-s8z24)) (vec4-bits (vec4-ref v 0) (mx-read8 (+ ea 3)) 0 #x3F800000))
+        ((= comps (mxtv :tic-bl components sizes-zf32-x24s8)) (vec4-bits (vec4-ref v 0) (mx-read8 (+ ea 4)) 0 #x3F800000))
+        (t v)))
+
 (defun present:present-sw-texel-value (u level x y z face)
   "unit U's texel in the GPU's address space, an sRGB one as linear light"
   (declare (type u8 u level face) (type u32 x y z))
@@ -304,7 +312,7 @@
     (declare (type u8 codec) (type u32 comps bx by lh ld wb rows bytes) (type u64 ea) (type (unsigned-byte 128) v))
     ;; no memory, as a header of nothing but 0 has none: a texel of 0
     (when (= (aref *nxsw-tx-level* (+ (* 16 u) level)) 0) (return-from present:present-sw-texel-value (vec4-bits 0 0 0 0)))
-    (setq v (cond ((= codec 0) (nxsw-texel (aref present::*sw-tx-format* u) ea))
+    (setq v (cond ((= codec 0) (nxsw-depth-channels comps ea (nxsw-texel (aref present::*sw-tx-format* u) ea)))
                   ((= codec 1) (present::sw-rgba8 (bc1-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
                   ((= codec 2) (present::sw-rgba8 (bc2-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
                                                                    (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))

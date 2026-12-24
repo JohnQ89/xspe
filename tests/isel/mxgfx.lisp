@@ -430,7 +430,7 @@
 
 ;; Mip block-height/depth shrinking & target span
 (chk "mip-bh" (and (= (mxgfx-mip-bh 4 256 0) 4) (= (mxgfx-mip-bh 4 32 1) 2) (= (mxgfx-mip-bh 4 4 2) 0)))
-(chk "mip-bd" (and (= (mxgfx-mip-bd 3 8 0) 3) (= (mxgfx-mip-bd 3 2 1) 1)))
+(chk "mip-bd" (and (= (mxgfx-mip-bd 3 8 0) 3) (= (mxgfx-mip-bd 3 2 1) 1) (= (mxgfx-mip-bd 3 2 0) 1) (= (gfx-bl-level-bd 2 3 0) 1) (= (mxgfx-mip-bh 4 1 0) 0)))
 (chk "span-lin" (= (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout linear) 0 4) (* 5120 720)))
 (chk "span-bl" (> (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout block-linear) 4 4) 0))
 
@@ -1093,8 +1093,14 @@
                     (#x08 8 8 1 t 0 0 32 nil 4 2048)
                     (#x08 8 8 1 t 2 0 32 nil 1 512)
                     (#x08 32 16 1 t 2 0 128 nil 2 3072)
+                    (#x08 1 1 1 t 4 0 64 nil 1 512)
+                    (#x08 100 60 1 t 5 0 400 nil 3 nil)
+                    (#x24 30 10 1 t 4 0 64 nil 3 nil)      ; BC1, 3 rows of blocks
+                    (#x44 40 24 1 t 3 0 80 nil 2 nil)      ; ASTC 8x8, 3 rows of blocks
+                    (#x08 16 16 1 t 1 3 64 nil 5 3072)     ; a block depth that no texture without depth has
                     (#x08 16 16 8 t 2 3 64 t 4 nil)
                     (#x08 16 16 8 t 1 2 64 t 1 nil)
+                    (#x08 16 16 1 t 1 3 64 t 1 1024)       ; one slice: no block is deeper
                     (#x08 16 16 4 nil 0 0 64 t 1 4096)
                     (#x08 16 16 1 nil 0 0 64 nil 1 1024)))
       (let* ((comps (nth 0 spec)) (w (nth 1 spec)) (h (nth 2 spec)) (d (nth 3 spec))

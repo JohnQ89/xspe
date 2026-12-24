@@ -1225,7 +1225,7 @@
         (sz 0))
     (declare (type (unsigned-byte 32) ed) (type (unsigned-byte 64) sz))
     (dotimes (l levels)
-      (setq sz (+ sz (mxgfx-tex-level-bytes comps w h ed bl pitch bh bd l))))
+      (setq sz (+ sz (mxgfx-tex-level-bytes comps w h ed bl pitch bh (if is-3d bd 0) l))))
     (if (and bl (not is-3d) (> levels 1))
         (let* ((rows0 (dev.gpu.nvgpu::mx-tex-block-rows comps h))
                (abh (gfx-bl-level-bh rows0 bh))

@@ -1366,14 +1366,11 @@
     h))
 
 (defun gfx-bl-level-bd (d bd level)
-  "Block depth (log2 slices) for block-linear mip LEVEL from base depth D and base BD."
+  "Block depth (log2 slices) for block-linear mip LEVEL from base depth D and base BD: halved while the level is shallow, level 0's too."
   (declare (type u32 d bd level))
-  (let ((lbd bd))
-    (declare (type u32 lbd))
-    (loop for l from 1 to level do
-      (let ((ld (max 1 (ash d (- l)))))
-        (declare (type u32 ld))
-        (when (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) (setq lbd (- lbd 1)))))
+  (let ((ld (max 1 (ash d (- level)))) (lbd bd))
+    (declare (type u32 ld lbd))
+    (loop while (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) do (setq lbd (- lbd 1)))
     lbd))
 
 (defun gfx-align-up-u32 (val align)

@@ -10,6 +10,8 @@
 (formats-test)
 (input-states-test 20)
 (tex-formats-test)
+(tex-words-test)
+(tex-srgb-test)
 (tex-swapped-test)
 (tex-states-test 200)
 (tex-refusals-test)

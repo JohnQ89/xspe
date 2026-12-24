@@ -133,6 +133,11 @@
         ((= ty (mxtv :tic-bl r-data-type num-unorm-force-fp16)) (mxtv :tic-bl r-data-type num-unorm))
         (t ty)))
 
+(defun mx-tic-int-p (ty)
+  "is the data type TY one of the integers?"
+  (declare (type (unsigned-byte 32) ty))
+  (or (= ty (mxtv :tic-bl r-data-type num-uint)) (= ty (mxtv :tic-bl r-data-type num-sint))))
+
 (defun mx-tic-swizzle-mask (tic)
   "4-bit mask (R=1, G=2, B=4, A=8) of channels referenced by TIC's X/Y/Z/W swizzle sources."
   (declare (type (simple-array (unsigned-byte 32) (8)) tic))
@@ -170,14 +175,20 @@
              (or (not (logbitp 2 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic b-data-type)) crt))
              (or (not (logbitp 3 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic a-data-type)) crt))))))
 
-(defun mx-tic-srgb-p (comps rt)
-  "does the texture unit turn sRGB texels of COMPONENTS and R_DATA_TYPE into linear light? It has the switch in every
-   header and does nothing for these (seen on a GTX 1050 and a GTX 1060, nvrm_nxcard3d_hw)"
+(defun mx-tic-srgb-mask (comps rt)
+  "the channels (1 r, 2 g, 4 b) of COMPONENTS and R_DATA_TYPE that the texture unit turns from sRGB into linear light. It
+   has the switch in every header, and it works for UNORM colours of 8 bits a channel at most, BC1 to BC3 and BC7: every other plain format, BC4 to
+   BC6H and E5B9G9R9 stay as they are, and so does the second channel of G8R8 (seen on a GTX 1050 and a GTX 1060, nvrm_nxcard3d_hw). ASTC and ETC2, which those
+   cards lack, have sRGB forms of their own in NVN and deko3d"
   (declare (type (unsigned-byte 32) comps rt))
   (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(= comps (mxtv :tic-bl components ,n))))))
-    (not (or (one-of sizes-r32-g32-b32-a32 sizes-r32-g32-b32 sizes-r16-g16-b16-a16 sizes-r32-g32 sizes-a2b10g10r10 sizes-r16-g16 sizes-r32
-                     sizes-g8r8 sizes-r16 sizes-bf10gf11rf11)
-             (and (= rt (mxtv :tic-bl r-data-type num-snorm)) (one-of sizes-a8b8g8r8 sizes-r8))))))
+    (if (or (one-of sizes-dxt1 sizes-dxt23 sizes-dxt45 sizes-bc7u sizes-etc2-rgb sizes-etc2-rgb-pta sizes-etc2-rgba)
+        (<= (mxtv :tic-bl components sizes-astc-2d-4x4) comps (mxtv :tic-bl components sizes-astc-2d-10x6))
+        (and (= (mx-tic-canon-type rt) (mxtv :tic-bl r-data-type num-unorm))
+             (one-of sizes-a8b8g8r8 sizes-x8b8g8r8 sizes-a4b4g4r4 sizes-a5b5g5r1 sizes-a1b5g5r5 sizes-b5g6r5 sizes-b6g5r5 sizes-g8r8 sizes-r8
+                     sizes-g4r4)))
+        (if (one-of sizes-g8r8) 1 7)
+        0)))
 
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
@@ -295,12 +306,12 @@
                                               (/= (mxt :tic-bl tic border-size)
                                                   (mxtv :tic-bl border-size border-sampler-color)))
                                          1 0)
-               (gs texture u srgb) (if (and (= (if buf
+               (gs texture u srgb) (if (= (if buf
                                                    (mxt :tic-1d tic s-r-g-b-conversion)
                                                    (mxt :tic-bl tic s-r-g-b-conversion))
                                                1)
-                                            (mx-tic-srgb-p comps rt))
-                                       7 0)
+                                       (mx-tic-srgb-mask comps rt)
+                                       0)
                (gs texture u unnormalized) (if (or buf (/= (mxt :tic-bl tic normalized-coords) 1)) 1 0))
          (mx-head-derive texture-channels tic gfx u)
          (setq *mx-tex-derived* (+ *mx-tex-derived* 1))

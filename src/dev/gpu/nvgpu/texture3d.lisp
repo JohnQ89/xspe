@@ -34,8 +34,21 @@
       (unless name (error "a texture's component of kind ~A" kind))
       (second (find (symbol-name name) (mx-tex-header-values 'r-data-type) :key (lambda (v) (symbol-name (first v))) :test #'string=))))
 
+  (defun mx-texture-stencil-first-p (f)
+    "does the stencil of F lie below its depth? A header's R is what lies lowest: then R is the stencil and G the depth"
+    (let ((off 0) (depth nil) (stencil nil))
+      (dolist (word (core::tf-words f))
+        (let ((lo (+ off (first word))))
+          (dolist (x (rest word))
+            (decf lo (second x))
+            (cond ((string= (symbol-name (first x)) "D") (setq depth lo))
+                  ((string= (symbol-name (first x)) "S") (setq stencil lo)))))
+        (incf off (first word)))
+      (and depth stencil (< stencil depth))))
+
   (defun mx-texture-type-bits (f)
-    "bits 18:7 of a header of format F: the data types of R, G, B and A. One that is not there has the first one's"
+    "bits 18:7 of a header of format F: the data types of R, G, B and A. One that is not there has the first one's, beside a
+     depth and a stencil UNORM"
     (let* ((codec (core::tf-codec f))
            (fields (if codec
                        (list (list 'r 0 (cond ((search "SNORM" codec) 'snorm)
@@ -44,8 +57,14 @@
                        (core::texfmt-fields f)))
            (used (remove-if-not (lambda (x) (member (symbol-name (first x)) '("R" "G" "B" "A" "D" "S") :test #'string=)) fields)))
       (flet ((of (&rest names) (find-if (lambda (x) (member (symbol-name (first x)) names :test #'string=)) used)))
-        (loop for x in (list (of "R" "D") (of "G" "S") (of "B") (of "A")) for lo from 7 by 3
-              sum (ash (mx-texture-type-code (third (or x (of "R" "D") (first used)))) lo)))))
+        (loop for x in (append (if (mx-texture-stencil-first-p f) (list (of "S") (of "D")) (list (of "R" "D") (of "G" "S"))) (list (of "B") (of "A")))
+              for lo from 7 by 3
+              sum (ash (mx-texture-type-code (cond (x (third x)) ((and (of "D") (of "S")) 'unorm) (t (third (or (of "R" "D") (first used)))))) lo)))))
+
+  (defun mx-texture-desktop-p (f)
+    "has a graphics card the format F? ASTC and ETC2 are Tegra's alone"
+    (let ((codec (core::tf-codec f)))
+      (not (and codec (or (search "ASTC" codec) (search "ETC2" codec) (search "EAC" codec))))))
 
   (defun mx-texture-hosts ()
     "the texture formats as the formats of a host; CODE is bits 18:0 of the header"
@@ -65,7 +84,7 @@
 
   (defun mx-texture-plans ()
     "((code . key) ...): each format of a texture or a target that a card reads as it lies in memory"
-    (let* ((hosts (mx-texture-hosts))
+    (let* ((hosts (remove-if-not #'mx-texture-desktop-p (mx-texture-hosts)))
            ;; a card does not give a format's padding to a program, so that no channel of another format may lie there
            (whole (remove-if-not (lambda (h) (every (lambda (x) (member (symbol-name (first x)) '("R" "G" "B" "A" "D" "S") :test #'string=))
                                                     (core::texfmt-fields h)))
@@ -84,9 +103,14 @@
               collect (cons (core::tf-code g)
                             (let ((bits (core::tf-code host)))
                               (logior bits
-                                      (ash (mx-texture-sources (if (getf plan :own) '(:r :g :b :a) (core::texfmt-swizzle g plan))
-                                                               (member (ldb (byte 3 7) bits) (list (mx-texture-type-code 'uint)
-                                                                                                   (mx-texture-type-code 'sint))))
+                                      (ash (mx-texture-sources (cond ((getf plan :own) '(:r :g :b :a))
+                                                                     ((mx-texture-stencil-first-p host)
+                                                                      (sublis '((:r . :g) (:g . :r)) (core::texfmt-swizzle g plan)))
+                                                                     (t (core::texfmt-swizzle g plan)))
+                                                               ;; a depth beside a stencil is no integer
+                                                               (loop for lo in '(7 10)
+                                                                     always (member (ldb (byte 3 lo) bits) (list (mx-texture-type-code 'uint)
+                                                                                                                 (mx-texture-type-code 'sint)))))
                                            19))))))))
 
 (defmacro define-mx-texture-key (name)
@@ -125,7 +149,8 @@
     (8 "a border of the texture's own texels")
     (9 "the first layer is not the texture's")
     (10 "an address mode or a filter that the card has not")
-    (t "a border colour for an sRGB texture that is neither 0 nor 1")))
+    (11 "a border colour for an sRGB texture that is neither 0 nor 1")
+    (t "no texture, or a buffer")))
 
 (defun mx-texture-colour-kind (kind)
   "KIND without its comparison, which is the sampler's"
@@ -157,6 +182,7 @@
           (srgb (gfx-ref gfx texture u srgb)))
       (declare (type (unsigned-byte 32) w h levels layers pitch tiles srgb))
       (cond ((= key 0) 1)
+            ((not (or deep cube cubes row (= kind (gfx-code texture-kind d2)) (= kind (gfx-code texture-kind d2-shadow)))) 12)
             ((not (or linear (= (gfx-ref gfx texture u layout) (gfx-code texture-layout block-linear)))) 2)
             ((and (not linear) (or (> (logand tiles 15) 5) (> (ash tiles -4) 5))) 2)
             ((if linear
@@ -171,7 +197,7 @@
              4)
             ((and linear (or (> levels 1) (> count 1) deep cube cubes row)) 5)
             ((> (gfx-ref gfx texture u samples) 1) 6)
-            ((not (or (= srgb 0) (and (= srgb 7) (mx-tic-srgb-p (logand key #x7F) (ldb (byte 3 7) key))))) 7)
+            ((not (or (= srgb 0) (= srgb (mx-tic-srgb-mask (logand key #x7F) (ldb (byte 3 7) key))))) 7)
             ((/= (gfx-ref gfx texture u border) 0) 8)
             ((/= (gfx-ref gfx texture u base-layer) 0) 9)
             (t 0)))))
@@ -182,7 +208,7 @@
   (declare (type (unsigned-byte 32) key swizzle own))
   (cond ((= swizzle (gfx-code component-swizzle zero)) (mxtv :tic-bl x-source in-zero))
         ((= swizzle (gfx-code component-swizzle one))
-         (if (or (= (ldb (byte 3 7) key) (mxtv :tic-bl r-data-type num-uint)) (= (ldb (byte 3 7) key) (mxtv :tic-bl r-data-type num-sint)))
+         (if (and (mx-tic-int-p (ldb (byte 3 7) key)) (mx-tic-int-p (ldb (byte 3 10) key)))
              (mxtv :tic-bl x-source in-one-int)
              (mxtv :tic-bl x-source in-one-float)))
         (t (let ((c (if (= swizzle (gfx-code component-swizzle identity)) own (- swizzle (gfx-code component-swizzle r)))))

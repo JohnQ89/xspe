@@ -9,7 +9,8 @@
 (in-package :hostisa.nvrm)
 
 (defmacro place-programs (at)
-  "from AT on, #x400 apart: attribute 1 to varying 0; layer (constant 0) of an array at varying 0; the same of a plain texture"
+  "from AT on, #x400 apart and the last #x200: attribute 1 to varying 0; layer (constant 0) of an array at varying 0; the same of a plain
+   texture; and of one with depth"
   (flet ((ps (&rest items)
            (let ((h (nxcard3d::header #x21462 '(:ps nxcard3d::generic-imap-x 4 2 2) '(:ps nxcard3d::imap-position-w 1))))
              (setf (nth 18 h) #xF)
@@ -23,9 +24,13 @@
     `(progn
        ,@(loop for words in (list (cdr (third (nxcard3d::programs)))
                                   (ps '(isa.nvsass::texs :rd 0 :ra 0 :rb 2 :rd2 2 :offset 9 :ttype 8 :swz 4 :fp32 1 :wait 3 :wr-bar 2))
-                                  (ps '(isa.nvsass::texs :rd 0 :ra 1 :rb 2 :rd2 2 :offset 9 :ttype 2 :swz 4 :fp32 1 :wait 3 :wr-bar 2)))
-               for k from 0
-               collect `(b3-words (+ ,at ,(* k #x400)) ,@words)))))
+                                  (ps '(isa.nvsass::texs :rd 0 :ra 1 :rb 2 :rd2 2 :offset 9 :ttype 2 :swz 4 :fp32 1 :wait 3 :wr-bar 2))
+                                  ;; a texture with depth: constant 0 is the place in it
+                                  (ps '(isa.nvsass::mov-c :rd 5 :cbuf-bank 0 :cbuf-offset 0 :mask 15)
+                                      '(isa.nvsass::mov-r :rd 3 :rb 2 :mask 15 :wait 3) '(isa.nvsass::mov-r :rd 2 :rb 1 :mask 15)
+                                      '(isa.nvsass::texs :rd 0 :ra 2 :rb 5 :rd2 2 :offset 9 :ttype 11 :swz 4 :fp32 1 :wait 3 :wr-bar 2)))
+               for off in '(0 #x400 #x800 #xA00)
+               collect `(b3-words (+ ,at ,off) ,@words)))))
 
 (dev.gpu.nvgpu::define-mx-texture-key place-key)
 (defconstant +place-words+ 32768)
@@ -43,14 +48,14 @@
     (when (= (dev.gpu.nvgpu::mx-bl-offset (* 4 (logand k 15)) (ash k -4) 0 64 8 0 0) (logand at 511))
       (return (logior (logandc2 at 511) (* 4 k))))))
 
-(defun plc-texture (array height tile levels)
-  "the header of a tiled array of two layers (ARRAY 1), or of the plain texture of rows"
-  (declare (type u32 array height tile levels))
+(defun plc-texture (array height tile levels &optional (depth 1))
+  "the header of a tiled array of two layers (ARRAY 1), of the plain texture of rows (0), or of a tiled one of DEPTH (2)"
+  (declare (type u32 array height tile levels depth))
   (let ((g *plc-gfx*) (code (dev.gpu.nvgpu::mx-texture-texfmt +place-format+)) (m (nvrmm-map *plc-plain*)) (why 0))
     (declare (type u32 code m why) (type gfx g))
-    (setf (gfx-ref g texture 0 enable) 1 (gfx-ref g texture 0 kind) (if (= array 1) (gfx-code texture-kind d2-array) (gfx-code texture-kind d2))
-          (gfx-ref g texture 0 format) code (gfx-ref g texture 0 layout) (if (= array 1) (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
-          (gfx-ref g texture 0 tile-mode) tile (gfx-ref g texture 0 width) 32 (gfx-ref g texture 0 height) height (gfx-ref g texture 0 depth) 1
+    (setf (gfx-ref g texture 0 enable) 1 (gfx-ref g texture 0 kind) (case array (0 (gfx-code texture-kind d2)) (1 (gfx-code texture-kind d2-array)) (t (gfx-code texture-kind d3)))
+          (gfx-ref g texture 0 format) code (gfx-ref g texture 0 layout) (if (/= array 0) (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
+          (gfx-ref g texture 0 tile-mode) tile (gfx-ref g texture 0 width) 32 (gfx-ref g texture 0 height) height (gfx-ref g texture 0 depth) depth
           (gfx-ref g texture 0 pitch) 128 (gfx-ref g texture 0 levels) levels (gfx-ref g texture 0 layers) (if (= array 1) 2 1) (gfx-ref g texture 0 samples) 1
           (gfx-ref g texture 0 swizzle-r) (gfx-code component-swizzle r) (gfx-ref g texture 0 swizzle-g) (gfx-code component-swizzle g)
           (gfx-ref g texture 0 swizzle-b) (gfx-code component-swizzle b) (gfx-ref g texture 0 swizzle-a) (gfx-code component-swizzle a)
@@ -58,7 +63,7 @@
           (gfx-ref g sampler 0 address-w) (gfx-code address-mode clamp-to-edge) (gfx-ref g sampler 0 min-filter) (gfx-code filter nearest)
           (gfx-ref g sampler 0 mag-filter) (gfx-code filter nearest) (gfx-ref g sampler 0 mipmap-mode) (gfx-code mipmap-mode nearest)
           (gfx-ref g sampler 0 reduction) (gfx-code reduction-mode average) (gfx-ref g sampler 0 max-lod) 0.0 (gfx-ref g sampler 0 anisotropy) 1.0)
-    (setq why (dev.gpu.nvgpu::mx-texture-head g 0 (place-key code) (if (= array 1) (nvrmm-gpu-va *plc-tiled*) (+ (nvrmm-gpu-va *plc-plain*) #x4000)) *plc-words*))
+    (setq why (dev.gpu.nvgpu::mx-texture-head g 0 (place-key code) (if (/= array 0) (nvrmm-gpu-va *plc-tiled*) (+ (nvrmm-gpu-va *plc-plain*) #x4000)) *plc-words*))
     (dotimes (k 8) (host-nvrm-map-write32 m (wrap 64 (+ #x20 (* 4 k))) (aref *plc-words* k)))
     (setq why (logior why (dev.gpu.nvgpu::mx-sampler-head g 0 *plc-words*)))
     (dotimes (k 8) (host-nvrm-map-write32 m (wrap 64 (+ #x1020 (* 4 k))) (aref *plc-words* k)))
@@ -79,7 +84,7 @@
         ((bind-group-constant-buffer 4) 1)
         (set-constant-buffer-selector-c (+ lo #x2000)) ((bind-group-constant-buffer 4) (logior 1 (ash 2 4)))
         (invalidate-texture-header-cache 0) (invalidate-sampler-cache 0) (invalidate-texture-data-cache 0)
-        ((set-pipeline-program 1) (+ v +b3-programs+ #x430)) ((set-pipeline-program 5) (+ v +b3-programs+ (if (= array 1) #x830 #xC30)))
+        ((set-pipeline-program 1) (+ v +b3-programs+ #x430)) ((set-pipeline-program 5) (+ v +b3-programs+ (case array (0 #xC30) (1 #x830) (t #xE30))))
         (invalidate-shader-caches #x1011)
         ((set-vertex-stream-a-format 0) (logior 32 (ash 1 12))) ((set-vertex-stream-limit-a-b 0) (+ v +b3-vertices+ 95))
         ((set-vertex-attribute-a 1) (logior (ash 16 7) (ash 1 21) (ash 7 27)))
@@ -106,10 +111,16 @@
   (let ((b tile)) (declare (type u32 b)) (loop while (and (> b 0) (<= height (ash 4 b))) do (setq b (- b 1))) b))
 
 (defun plc-read (height tile levels)
-  "one array: where the card reads its texels"
+  "one array: where the card reads its texels, and how far on the next layer is"
   (declare (type u32 height tile levels))
-  (let* ((small (plc-shrunk height tile)) (full 0) (less 0) (first 0) (stride 0) (even 1))
-    (declare (type u32 small full less first stride even))
+  (let* ((small (plc-shrunk height tile)) (full 0) (less 0) (first 0) (stride 0) (even 1) (want 0))
+    (declare (type u32 small full less first stride even want))
+    (dotimes (l levels)
+      (let ((rows (max 1 (ash height (- l)))))
+        (declare (type u32 rows))
+        (setq want (+ want (dev.gpu.nvgpu::mx-bl-size (ash 128 (- l)) rows 1 (dev.gpu.nvgpu::mx-mip-bh tile rows l) 0)))))
+    ;; with levels, a layer ends with a whole block of level 0
+    (when (> levels 1) (setq want (* (ceiling want (ash 512 small)) (ash 512 small))))
     (when (or (/= (plc-texture 1 height tile levels) 0) (= (plc-draw 1 height 0 256) 0)) (setq *b3-bad* 1) (return-from plc-read nil))
     (dotimes (y height)
       (dotimes (x 32)
@@ -125,7 +136,27 @@
     (host-write-string " texels lie in blocks of ") (host-write-udec (ash 1 small)) (host-write-string ", ") (host-write-udec full)
     (host-write-string " in the header's; the next layer is ") (host-write-udec stride) (host-write-string " bytes on") (host-write-string (if (= even 1) "" ", NOT ALIKE"))
     (host-newline)
-    (unless (and (= less (* 32 height)) (= even 1)) (setq *b3-bad* 1)))
+    (unless (and (= less (* 32 height)) (= even 1) (= stride want)) (setq *b3-bad* 1)))
+  nil)
+
+(defun plc-read-deep (height depth tile deep levels)
+  "one texture of DEPTH slices in blocks of 2^DEEP: where the card reads its last slice"
+  (declare (type u32 height depth tile deep levels))
+  (let ((full 0) (less 0) (z (- depth 1)) (bh (plc-shrunk height tile)) (bd deep))
+    (declare (type u32 full less z bh bd))
+    (loop while (and (> bd 0) (<= depth (ash 1 (- bd 1)))) do (setq bd (- bd 1)))
+    (when (or (/= (plc-texture 2 height (logior tile (ash deep 4)) levels depth) 0)
+              (= (plc-draw 2 height (f32-bits (/ (+ (float z 1.0) 0.5) (float depth 1.0))) 256) 0))
+      (setq *b3-bad* 1) (return-from plc-read-deep nil))
+    (dotimes (y height)
+      (dotimes (x 32)
+        (when (= (plc-pixel x y) (wrap 32 (dev.gpu.nvgpu::mx-bl-offset (* 4 x) y z 128 height bh deep))) (setq full (+ full 1)))
+        (when (= (plc-pixel x y) (wrap 32 (dev.gpu.nvgpu::mx-bl-offset (* 4 x) y z 128 height bh bd))) (setq less (+ less 1)))))
+    (host-write-string "  texture 32 x ") (host-write-udec height) (host-write-string " x ") (host-write-udec depth) (host-write-string ", blocks of ")
+    (host-write-udec (ash 1 deep)) (host-write-string " slices, ") (host-write-udec levels) (host-write-string " levels: ") (host-write-udec less)
+    (host-write-string " of ") (host-write-udec (* 32 height)) (host-write-string " texels lie in blocks of ") (host-write-udec (ash 1 bd))
+    (host-write-string ", ") (host-write-udec full) (host-write-string " in the header's") (host-newline)
+    (unless (and (= less (* 32 height)) (= (dev.gpu.nvgpu::mx-mip-bd deep depth 0) bd)) (setq *b3-bad* 1)))
   nil)
 
 (defun plc-write (height tile)
@@ -152,6 +183,7 @@
             (= (nvrm-linux-mem-alloc *plc-tiled* *b3-ex* *b3-nv* 131072 1 1 (nvrm-const "NVOS32_TYPE_IMAGE")
                                      (logior (nvrm-const "NVOS32_ATTR_FORMAT_BLOCK_LINEAR") (nvrm-const "NVOS32_ATTR_DEPTH_32"))) 0))
     (setq *b3-bad* 1) (return-from plc-cases nil))
+  ;; B3-WORDS writes through M
   (let ((m (nvrmm-map *b3-mem*)) (p (nvrmm-map *plc-plain*)))
     (declare (type u32 m p))
     (place-programs (+ +b3-programs+ #x430))
@@ -165,6 +197,9 @@
       (let ((height (ash 4 h)))
         (declare (type u32 height))
         (plc-read height tile 1) (plc-read height tile 3))))
+  (dotimes (deep 4)
+    (dotimes (d 4)
+      (plc-read-deep 16 (ash 1 d) 1 deep 1) (plc-read-deep 16 (+ (ash 1 d) 1) 0 deep 1) (plc-read-deep 16 (ash 1 d) 1 deep 2)))
   (dotimes (tile 4) (dotimes (h 4) (plc-write (ash 4 h) tile)))
   (when (/= (logior (nvrm-linux-mem-free *plc-plain* *b3-nv*) (nvrm-linux-mem-free *plc-tiled* *b3-nv*)) 0) (setq *b3-bad* 1))
   nil)
