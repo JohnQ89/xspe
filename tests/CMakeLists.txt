@@ -533,6 +533,8 @@ xspe_eval_test(core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/g
 xspe_eval_test(core_grv_peephole ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole.lisp)
 # automatic solver decision-tree peephole extraction + grvpass integration (src/core/grvpeep.lisp, #2497)
 xspe_eval_test(core_grv_peephole_derive ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole_derive.lisp)
+# host-neutral cost-searched four-component register and vector packer (src/core/grvpack.lisp, #3422)
+xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvpack.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the resampling rules evaluated and lowered (lower_audrs): the same frames' hashes
