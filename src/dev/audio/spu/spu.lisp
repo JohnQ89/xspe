@@ -136,24 +136,12 @@
             (setq l (if (= decr 0) (clamp16 l) (max l 0)))
             (+ (logand l #xFFFF) 0))))))
 
-(defun spuv-envelope (b v a1 a2)
-  "voice V's ADSR, a sample, by its registers ADSR1 (A1) and ADSR2 (A2)"
-  (declare (type spu-voices b) (type u8 v) (type u16 a1 a2))
-  (let* ((ph (aref (spuv-phase b) v)) (lv (aref (spuv-env b) v))
-         (r 0))
-    (declare (type u64 r))
-    (case ph
-      (1 (setq r (env-step lv (aref (spuv-envctr b) v) (bit-at a1 15) 0 (bit-field a1 10 5) (bit-field a1 8 2))))
-      (2 (setq r (env-step lv (aref (spuv-envctr b) v) 1 1 (bit-field a1 4 4) 0)))
-      (3 (setq r (env-step lv (aref (spuv-envctr b) v) (bit-at a2 15) (bit-at a2 14) (bit-field a2 8 5) (bit-field a2 6 2))))
-      (4 (setq r (env-step lv (aref (spuv-envctr b) v) (bit-at a2 5) 1 (bit-field a2 0 5) 0)))
-      (t (return-from spuv-envelope nil)))
-    (let ((l (sext 16 (logand r #xFFFF))))
-      (setf (aref (spuv-env b) v) l (aref (spuv-envctr b) v) (logand (ash r -16) #xFFFF))
-      (cond ((and (= ph 1) (>= l #x7FFF)) (setf (aref (spuv-phase b) v) 2 (aref (spuv-envctr b) v) 0))
-            ((and (= ph 2) (<= l (* (+ (logand a1 15) 1) #x800))) (setf (aref (spuv-phase b) v) 3 (aref (spuv-envctr b) v) 0))
-            ((and (= ph 4) (<= l 0)) (setf (aref (spuv-env b) v) 0 (aref (spuv-phase b) v) 0)))))
-  nil)
+;; the law of an envelope line: ENV-STEP's packed answer put into LEVEL and COUNTER
+(defmacro env-move (level counter exp decr shift step)
+  (let ((r (gensym "R")))
+    `(let ((,r (env-step ,level ,counter ,exp ,decr ,shift ,step)))
+       (declare (type u64 ,r))
+       (setf ,level (sext 16 (logand ,r #xFFFF)) ,counter (logand (ash ,r -16) #xFFFF)))))
 
 (defun spu-volume-level (r)
   "a volume register: direct mode's level (bit 15 0: the value * 2); a sweep's target end (approximate)"
@@ -162,23 +150,17 @@
       (if (logbitp 13 r) 0 #x7FFF)
       (* 2 (sext 15 (logand r #x7FFF)))))
 
-;;; ---- a sample ------------------------------------------------------------------------------
+;;; ---- the voice -----------------------------------------------------------------------------
 
-(defun spuv-noise-step (b nshift nstep)
-  "the noise generator a sample on, by the chip's noise clock: its shift NSHIFT and its step NSTEP (4 to 7)"
-  (declare (type spu-voices b) (type u32 nshift nstep))
-  (let* ((tm (- (sext 32 (spuv-noise-timer b)) nstep))
-         (n (spuv-noise b))
-         (parity (logxor (bit-at n 15) (bit-at n 12) (bit-at n 11) (bit-at n 10) 1)))
-    (declare (type s32 tm))
-    (when (< tm 0)
-      (setf (spuv-noise b) (sext 16 (wrap 16 (+ (* n 2) parity))))
-      (let ((period (ldb (byte 32 (logand nshift 15)) #x20000)))
-        (declare (type s32 period))
-        (setq tm (+ tm period))
-        (when (< tm 0) (setq tm (+ tm period)))))
-    (setf (spuv-noise-timer b) (wrap 32 tm)))
-  nil)
+;; the noise generator, one a bank, by the chip's noise clock: its shift NSHIFT and its step NSTEP (4 to 7)
+(defvoice spu-noise ()
+  (:every (ldb (byte 32 (logand nshift 15)) #x20000) :less nstep (spuv-noise-timer b))
+  (:choose (spuv-noise b)
+    (t :noise (sext 16 (wrap 16 (+ (* (spuv-noise b) 2)
+                                   (logxor (bit-at (spuv-noise b) 15) (bit-at (spuv-noise b) 12)
+                                           (bit-at (spuv-noise b) 11) (bit-at (spuv-noise b) 10) 1)))))))
+
+(defvoices spuv-noise-step (spu-noise) :args ((b spu-voices) (nshift u32) (nstep u32)))
 
 (defun spuv-step (b v pitch modulated)
   "voice V's step this sample from its PITCH register: with MODULATED 1 (never voice 0), scaled by the output of the
@@ -188,29 +170,53 @@
       (logand (ash (* (sext 16 pitch) (+ (aref (spuv-out b) (- v 1)) #x8000)) -15) #xFFFF)
       pitch))
 
-(defun spuv-sample (b v noise)
-  "voice V's output this sample: its four samples at the pitch counter through the Gaussian table, or with NOISE 1
-   the noise generator's level, times its envelope; kept in SPUV-OUT"
-  (declare (type spu-voices b) (type u8 v) (type u32 noise))
+(defun spuv-gauss (b v)
+  "voice V's four decoded samples at the pitch counter through the Gaussian table"
+  (declare (type spu-voices b) (type u8 v))
   (let* ((c (aref (spuv-counter b) v)) (i (min 27 (ash c -12))) (g (bit-field c 4 8)) (o (+ (* 32 v) i))
-         (buf (spuv-buf b))
-         (s (if (= noise 1)
-                (spuv-noise b)
-                (aud-gauss4 g (aref buf o) (aref buf (+ o 1)) (aref buf (+ o 2)) (aref buf (+ o 3)))))
-         (out (ash (* (clamp16 s) (aref (spuv-env b) v)) -15)))
-    (declare (type s32 s out))
-    (setf (aref (spuv-out b) v) out)
-    out))
+         (buf (spuv-buf b)))
+    (aud-gauss4 g (aref buf o) (aref buf (+ o 1)) (aref buf (+ o 2)) (aref buf (+ o 3)))))
 
-(defun spuv-advance (b v step)
-  "voice V's pitch counter STEP on (4000h at most) -> 1 when it left its block: the chip then gives the next one
-   (SPUV-NEXT-ADDRESS, SPUV-DECODE)"
-  (declare (type spu-voices b) (type u8 v) (type u32 step))
-  (let ((nc (+ (aref (spuv-counter b) v) (min step #x4000))))
-    (declare (type u32 nc))
-    (if (>= nc (ash 28 12))
-        (progn (setf (aref (spuv-counter b) v) (- nc (ash 28 12))) 1)
-        (progn (setf (aref (spuv-counter b) v) nc) 0))))
+;; (define-spu-voice NAME (B V) ...): the chips' voice, one of 24 of the bank B, its index V. Each chip gives its own:
+;; PITCH and ADSR1 ADSR2 its registers, MODULATED and NOISE the voice's bit (0 or 1), AMPS the level's sides (the
+;; output times them, >> 15), BLOCK-STEP MASK its block's step and address mask, FETCH what reads the next block, TAKEN
+;; lines for what is done with the output as soon as it is there. SILENT, if a chip has it: the condition under which the
+;; voice gives 0 with no envelope step and reads its blocks by FETCH-SILENT.
+(defmacro define-spu-voice (name (b v) &key pitch modulated noise adsr1 adsr2 amps block-step mask fetch taken silent
+                                         fetch-silent)
+  (let ((out `(aref (spuv-out ,b) ,v)) (env `(aref (spuv-env ,b) ,v)) (ctr `(aref (spuv-envctr ,b) ,v))
+        (ph `(aref (spuv-phase ,b) ,v)))
+    `(defvoice ,name (,v 24)
+       ,@(when silent `((:let (quiet u8 (if ,silent 1 0)))))
+       ,@(when silent
+           `((:branch (:while (= quiet 1)) (:set ,out 0))
+             (:branch (:while (and (= quiet 1) (= ,ph 4))) (:set ,ph 0))))
+       (:branch
+        ,@(when silent '((:while (= quiet 0))))
+        (:choose ,out
+          ((= ,noise 1) :noise (ash (* (clamp16 (spuv-noise ,b)) ,env) -15))
+          (t :sample (ash (* (clamp16 (spuv-gauss ,b ,v)) ,env) -15))))
+       (:wave ,out ,@amps :shift -15)
+       ,@taken
+       ;; (a :let ends at the level's line, so what the envelope and the pitch need stands after it: nothing that
+       ;; they read has moved)
+       (:let (pitched u32 (spuv-step ,b ,v ,pitch ,modulated))
+             (a1 u16 ,adsr1) (a2 u16 ,adsr2)
+             ,@(when silent `((quiet u8 (if ,silent 1 0)))))
+       (:branch
+        ,@(when silent '((:while (= quiet 0))))
+        (:envelope ,ph
+          (1 (env-move ,env ,ctr (bit-at a1 15) 0 (bit-field a1 10 5) (bit-field a1 8 2))
+             :until (>= ,env #x7FFF) :next 2 :clear ,ctr)
+          (2 (env-move ,env ,ctr 1 1 (bit-field a1 4 4) 0)
+             :until (<= ,env (* (+ (logand a1 15) 1) #x800)) :next 3 :clear ,ctr)
+          (3 (env-move ,env ,ctr (bit-at a2 15) (bit-at a2 14) (bit-field a2 8 5) (bit-field a2 6 2)))
+          (4 (env-move ,env ,ctr (bit-at a2 5) 1 (bit-field a2 0 5) 0)
+             :until (<= ,env 0) :next 0 :clear ,env)))
+       ;; the pitch counter: past sample 28 the next block (a step is at most 4000h, so once a sample)
+       (:every (ash 28 12) :by (min pitched #x4000) (aref (spuv-counter ,b) ,v))
+       (:do (spuv-next-address ,b ,v ,block-step ,mask))
+       (:do ,(if silent `(if (= quiet 1) ,fetch-silent ,fetch) fetch)))))
 
 ;;; ---- keys ----------------------------------------------------------------------------------
 

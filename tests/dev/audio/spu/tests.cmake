@@ -2,5 +2,5 @@
 # The sound chips' voices (src/dev/audio/spu), in a build whose machine has them
 # (the PS1, the PS2): a bank of the test's own, its blocks given by the test.
 if(XSPE_DEV_AUDIO_SPU)
-    xspe_eval_test(dev_spu ${XSPE_CORE} ${XSPE_DEV_AUDIO_SPU} ${CMAKE_CURRENT_LIST_DIR}/spu.lisp)
+    xspe_eval_test(dev_spu ${XSPE_CORE} ${XSPE_CORE_SOUNDCHIP} ${XSPE_DEV_AUDIO_SPU} ${CMAKE_CURRENT_LIST_DIR}/spu.lisp)
 endif()

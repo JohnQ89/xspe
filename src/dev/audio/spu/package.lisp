@@ -6,8 +6,8 @@
   (:export
     #:spu-voices #:make-spu-voices #:spuv-addr #:spuv-repeat #:spuv-env #:spuv-out #:spuv-phase #:spuv-buf
     #:spuv-block #:spuv-endx #:spuv-noise #:spuv-noise-timer #:spuv-counter #:spuv-flags
-    #:spuv-reset #:spuv-key-on #:spuv-key-off #:spuv-decode #:spuv-next-address #:spuv-envelope
-    #:spuv-step #:spuv-sample #:spuv-advance #:spuv-noise-step
+    #:spuv-reset #:spuv-key-on #:spuv-key-off #:spuv-decode #:spuv-next-address
+    #:define-spu-voice #:spuv-noise-step
     #:spu-volume-level #:clamp16 #:spu-reverb-net
     ;; the reverb's registers, by [PSXSPX]'s names (SPU-REVERB-NET's PARAM)
     #:vlin #:vrin #:viir #:vwall #:vcomb1 #:vcomb2 #:vcomb3 #:vcomb4 #:vapf1 #:vapf2 #:vlout #:vrout

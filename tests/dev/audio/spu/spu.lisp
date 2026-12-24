@@ -19,6 +19,33 @@
 
 (defvar *b* (make-spu-voices))
 
+;; a chip of the test's own: the voice of its 24, its registers these variables, its level taken nowhere
+(defvar *pitch* 0)
+(defvar *noise* 0)
+(defvar *a1* 0)
+(defvar *a2* 0)
+(define-spu-voice test-voice (b v)
+  :pitch *pitch* :modulated 0 :noise *noise* :adsr1 *a1* :adsr2 *a2* :amps (0 0) :block-step 16 :mask #x7FFFF :fetch (progn))
+(defvoices test-clock (test-voice) :args ((b spu-voices)))
+
+(defun sample (v noise)
+  "voice V's output at its counter and envelope, which stay"
+  (setf *pitch* 0 *noise* noise (aref (spuv-phase *b*) v) 0)
+  (test-clock *b*)
+  (aref (spuv-out *b*) v))
+
+(defun advance (v pitch)
+  "a sample at PITCH -> 1 when voice V left its block"
+  (setf *pitch* pitch)
+  (let ((was (aref (spuv-addr *b*) v)))
+    (test-clock *b*)
+    (if (= (aref (spuv-addr *b*) v) was) 0 1)))
+
+(defun envelope (a1 a2)
+  "a sample of the envelopes by the ADSR registers A1 A2"
+  (setf *pitch* 0 *a1* a1 *a2* a2)
+  (test-clock *b*))
+
 (defun give (v a header flags &rest bytes)
   "a block read at address A for voice V: its header and flag bytes, then data bytes (the last repeated to 14)"
   (let ((blk (spuv-block *b*)))
@@ -92,23 +119,23 @@
   (give 2 #x1000 #x00 0 #x44)                ; every sample 4000h
   (setf (aref (spuv-env *b*) 2) #x7FFF (aref (spuv-counter *b*) 2) #x3000)
   ;; 4000h * (4807 + 22963 + 4871 - 1) >> 15, term by term: 2403 + 11481 + 2435 - 1 = 16318; * 7FFFh >> 15 = 16317
-  (check "four samples of 4000h through the table's taps 4807, 22963, 4871, -1; times the envelope" (spuv-sample *b* 2 0) 16317)
+  (check "four samples of 4000h through the table's taps 4807, 22963, 4871, -1; times the envelope" (sample 2 0) 16317)
   (setf (aref (spuv-counter *b*) 2) 0)
   ;; the three samples before the block are 0: only the newest tap, -1 * 4000h >> 15 = -1; * 7FFFh >> 15 = -1
-  (check "at the block's start only the newest tap holds a sample" (spuv-sample *b* 2 0) -1)
+  (check "at the block's start only the newest tap holds a sample" (sample 2 0) -1)
   (setf (aref (spuv-env *b*) 2) #x4000 (aref (spuv-counter *b*) 2) #x3000)
-  (check "half the envelope: 16318 * 4000h >> 15" (list (spuv-sample *b* 2 0) (aref (spuv-out *b*) 2)) '(8159 8159))
+  (check "half the envelope: 16318 * 4000h >> 15" (list (sample 2 0) (aref (spuv-out *b*) 2)) '(8159 8159))
   (setf (spuv-noise *b*) -32768)
-  (check "noise in place of the samples: the generator's level, times the envelope" (spuv-sample *b* 2 1) -16384)
+  (check "noise in place of the samples: the generator's level, times the envelope" (sample 2 1) -16384)
   ;; ---- the pitch counter
   (setf (aref (spuv-counter *b*) 2) 0)
   (check "pitch 1000h: the block's 28 samples last 28 steps"
-         (loop for k below 28 collect (spuv-advance *b* 2 #x1000)) (append (make-list 27 :initial-element 0) '(1)))
+         (loop for k below 28 collect (advance 2 #x1000)) (append (make-list 27 :initial-element 0) '(1)))
   (check "and the counter starts the next block at 0" (aref (spuv-counter *b*) 2) 0)
   (check "a step above 4000h is 4000h: 7 steps a block"
-         (loop for k below 7 collect (spuv-advance *b* 2 #xFFFF)) '(0 0 0 0 0 0 1))
+         (loop for k below 7 collect (advance 2 #xFFFF)) '(0 0 0 0 0 0 1))
   (check "pitch 1800h: the fraction is kept across the block" 
-         (list (loop for k below 19 sum (spuv-advance *b* 2 #x1800)) (aref (spuv-counter *b*) 2)) '(1 #x800))
+         (list (loop for k below 19 sum (advance 2 #x1800)) (aref (spuv-counter *b*) 2)) '(1 #x800))
   (setf (aref (spuv-out *b*) 1) #x4000)
   ;; 1000h * (4000h + 8000h) >> 15 = 1800h
   (check "pitch modulation: the step scaled by the voice before" (list (spuv-step *b* 2 #x1000 1) (spuv-step *b* 2 #x1000 0))
@@ -120,43 +147,43 @@
   (check "keyed on: attack from 0" (state 3) '(1 0))
   ;; linear attack, shift 0, step 0: + 7 << 11 = 3800h a sample
   (check "linear attack at its fastest: 3800h, 7000h, then 7FFFh and decay"
-         (loop for k below 3 do (spuv-envelope *b* 3 #x000F #x0000) collect (state 3)) '((1 #x3800) (1 #x7000) (2 #x7FFF)))
+         (loop for k below 3 do (envelope #x000F #x0000) collect (state 3)) '((1 #x3800) (1 #x7000) (2 #x7FFF)))
   ;; exponential decay, shift 0: -8 << 11 = -4000h, times the level >> 15: 7FFFh - 4000h = 3FFFh, at the sustain level
   ;; of register value Fh, 8000h, already
-  (spuv-envelope *b* 3 #x000F #x0000)
+  (envelope #x000F #x0000)
   (check "exponential decay: a step of the level's half; at the sustain level, sustain" (state 3) '(3 #x3FFF))
   ;; sustain, linear increase, shift 0, step 0: + 3800h
-  (spuv-envelope *b* 3 #x000F #x0000)
+  (envelope #x000F #x0000)
   (check "sustain, linear increase" (state 3) '(3 #x77FF))
   ;; sustain, linear decrease, shift 2, step 3: (3 - 8) << 9 = -A00h
-  (spuv-envelope *b* 3 #x000F #x42C0)
+  (envelope #x000F #x42C0)
   (check "sustain, linear decrease, shift 2, step 3: - A00h" (state 3) '(3 #x6DFF))
   ;; sustain, exponential increase above 6000h, shift 0: the step a quarter, 7 << 9 = E00h
-  (spuv-envelope *b* 3 #x000F #x8000)
+  (envelope #x000F #x8000)
   (check "sustain, exponential increase above 6000h: a quarter of the step" (state 3) '(3 #x7BFF))
   (spuv-key-off *b* 3)
   (check "keyed off: release" (state 3) '(4 #x7BFF))
   ;; linear release, shift 0: - 4000h a sample
   (check "linear release at its fastest: - 4000h a sample, off at 0"
-         (loop for k below 2 do (spuv-envelope *b* 3 #x000F #x0000) collect (state 3)) '((4 #x3BFF) (0 0)))
-  (spuv-envelope *b* 3 #x000F #x0000)
+         (loop for k below 2 do (envelope #x000F #x0000) collect (state 3)) '((4 #x3BFF) (0 0)))
+  (envelope #x000F #x0000)
   (check "a voice that is off has no envelope step" (state 3) '(0 0))
   (spuv-key-off *b* 3)
   (check "key off of a voice that is off: still off" (state 3) '(0 0))
   ;; a slow rate: shift 12 counts 4000h a sample, a step every second sample
   (spuv-key-on *b* 3 #x1000)
   (check "attack shift 12: the counter takes two samples a step of 7"
-         (loop for k below 4 do (spuv-envelope *b* 3 #x3000 #x0000) collect (aref (spuv-env *b*) 3)) '(0 7 7 14))
+         (loop for k below 4 do (envelope #x3000 #x0000) collect (aref (spuv-env *b*) 3)) '(0 7 7 14))
   ;; counter 4000h, then a step of 7, then 4000h again; keyed off there, a release at shift 12 counts from 0 again
   (spuv-key-on *b* 3 #x1000)
-  (dotimes (k 3) (spuv-envelope *b* 3 #x3000 #x000C))
+  (dotimes (k 3) (envelope #x3000 #x000C))
   (spuv-key-off *b* 3)
-  (spuv-envelope *b* 3 #x3000 #x000C)
+  (envelope #x3000 #x000C)
   (check "key off starts the rate counter over: no step at the first release sample" (state 3) '(4 7))
   ;; sustain, linear decrease at its fastest, - 4000h, from 100h: held at 0, still in sustain
   (spuv-key-on *b* 3 #x1000)
   (setf (aref (spuv-phase *b*) 3) 3 (aref (spuv-env *b*) 3) #x100)
-  (spuv-envelope *b* 3 #x0000 #x4000)
+  (envelope #x0000 #x4000)
   (check "a decreasing envelope stops at 0" (state 3) '(3 0))
   ;; ---- the noise generator
   (spuv-reset *b*)
