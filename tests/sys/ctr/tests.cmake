@@ -15,6 +15,8 @@ if(XSPE_MACHINE STREQUAL "ctr")
         set_tests_properties(ctr_ipclist PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
         # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
         xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
+        # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
+        xspe_eval_test(ctr_sound_out ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no
