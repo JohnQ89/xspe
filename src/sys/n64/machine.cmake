@@ -53,6 +53,7 @@ set(XSPE_MACHINE_MEM_PARTS 0x00000000+8 0x04000000+1 0x05000000+5 0x10000000+64 
 # the RSP's code for one of the Cell's SPUs, beside the CPU host's: the unit (DEFUNIT, sp.lisp; the switch rec-spu, src/rec/files.cmake)
 set(XSPE_MACHINE_REC_SPU rsp)
 # with it, room behind the RSP's memories for the way to the SPU and back: the unit's :PAGES (cmake/switch.cmake takes it over)
+# BY HAND (#4373): the 8 MiB. Wanted: from :PAGES.
 list(TRANSFORM XSPE_MACHINE_MEM_PARTS REPLACE "^0x04000000\\+1$" "0x04000000+8" OUTPUT_VARIABLE XSPE_MACHINE_REC_SPU_MEM_PARTS)
 # the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through
 # the presenter's planner, src/present/vd*.lisp); and the CPU, as its picture is one that the

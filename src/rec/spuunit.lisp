@@ -38,6 +38,7 @@
   (defun spu-unit-has (key) (unit-get (spu-unit-name) key))
   (setq *spu-guest* (spu-unit-has :isa))
 
+  ;; BY HAND (#4373): these four places. Wanted: laid out from the sizes of what lies there.
   (defconstant +spu-unit-spill+ #xC00)       ; the state's page: its slots, the values that have no register, the devices' words,
   (defconstant +spu-unit-registers+ #xF00)   ; and the caller's line
   (defconstant +spu-unit-tables+ #x2C000)    ; in the local store: the shuffle tables, behind the programs, up to
