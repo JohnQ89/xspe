@@ -62,7 +62,7 @@
          (type (simple-array u32 (256)) *grv-pk-act-g*)
          (type (simple-array u32 (4)) *grv-pk-cur-nodes* *grv-pk-best-nodes*)
          (type (simple-array u32 (8)) *grv-pk-tmp-in* *grv-pk-tmp-co*)
-         (type u32 *grv-pk-n* *grv-pk-nready* *grv-pk-nuse* *grv-pk-nact*
+         (type u32 *grv-pk-n* *grv-pk-nready* *grv-pk-nuse* *grv-pk-nact* *grv-pk-edge-overflow*
                *grv-pk-saved-ops* *grv-pk-saved-lits*
                *grv-pk-cost-op* *grv-pk-cost-move* *grv-pk-cost-lit*
                *grv-pk-max-in* *grv-pk-max-const* *grv-pk-inline-lit4*))
@@ -81,6 +81,7 @@
 (defvar *grv-pk-seed*    (make-array 65536  :element-type 'u32 :initial-element 0))
 
 (defvar *grv-pk-n*          0 "number of packed groups emitted")
+(defvar *grv-pk-edge-overflow* 0 "1 when the dependency edge table overflowed")
 (defvar *grv-pk-mask*       (make-array 65536  :element-type 'u8  :initial-element 0) "4-bit active lane mask of group G")
 (defvar *grv-pk-node*       (make-array 262144 :element-type 'u32 :initial-element +grv-none+) "node in lane C of group G (at 4G+C)")
 (defvar *grv-pk-group*      (make-array 65536  :element-type 'u32 :initial-element +grv-none+) "group index containing node X")
@@ -141,13 +142,16 @@
 (defun grv-pk-add-edge (u v)
   "Record dependency edge U -> V in the adjacency list (U must be scheduled before V)."
   (declare (type u32 u v))
-  (when (and (< u *grv-n*) (< v *grv-n*) (/= u v) (< *grv-pk-nuse* 65536))
+  (when (and (< u *grv-n*) (< v *grv-n*) (/= u v))
     ;; Avoid duplicate edges from U to V
     (let ((e (aref *grv-pk-use-head* u)))
       (declare (type u32 e))
       (loop while (/= e +grv-none+) do
         (when (= (aref *grv-pk-use-to* e) v) (return-from grv-pk-add-edge nil))
         (setq e (aref *grv-pk-use-next* e))))
+    (when (>= *grv-pk-nuse* 65536)
+      (setq *grv-pk-edge-overflow* 1)
+      (return-from grv-pk-add-edge nil))
     (let ((idx *grv-pk-nuse*))
       (declare (type u32 idx))
       (incf *grv-pk-nuse*)
@@ -182,7 +186,7 @@
 
 (defun grv-pk-build-deps ()
   "Mark schedulable region-0 nodes (*GRV-PK-WANT*) and build exact producer -> consumer DAG."
-  (setq *grv-pk-nuse* 0 *grv-pk-nready* 0)
+  (setq *grv-pk-nuse* 0 *grv-pk-nready* 0 *grv-pk-edge-overflow* 0)
   (dotimes (x *grv-n*)
     (setf (aref *grv-pk-group* x) +grv-none+
           (aref *grv-pk-lane* x) 0
@@ -232,6 +236,13 @@
                     (declare (type u32 a))
                     (when (and (< a *grv-n*) (= (aref *grv-region* a) 0) (/= (aref *grv-type* a) +grv-state+))
                       (grv-pk-dep-walk a x)))))))))))
+  ;; Two writes of one lane of one output keep the graph's order (the state edges are not walked)
+  (dotimes (y *grv-n*)
+    (when (and (= (aref *grv-pk-want* y) 1) (= (aref *grv-pk-out-reg* y) 1))
+      (dotimes (x y)
+        (when (and (= (aref *grv-pk-want* x) 1) (= (aref *grv-pk-out-reg* x) 1)
+                   (= (aref *grv-pk-op* x) (aref *grv-pk-op* y)) (= (aref *grv-pk-pin* x) (aref *grv-pk-pin* y)))
+          (grv-pk-add-edge x y)))))
   ;; Seed ready queue with all 0-indegree wanted nodes
   (dotimes (x *grv-n*)
     (when (and (= (aref *grv-pk-want* x) 1) (= (aref *grv-pk-indeg* x) 0))
@@ -770,7 +781,7 @@
 
 (defun grv-pk-pack (first-reg max-regs cost-op cost-move cost-lit max-in max-const has-inline-lit4)
   "Pack live region-0 nodes into 4-component vector groups (searched by host cost) and allocate
-   4-component registers from FIRST-REG..MAX-REGS into *GRV-RA-REG* -> 0 on success, 5 out of registers."
+   4-component registers from FIRST-REG..MAX-REGS into *GRV-RA-REG* -> 0 on success, 5 out of registers, 7 edge overflow."
   (declare (type u32 first-reg max-regs cost-op cost-move cost-lit max-in max-const has-inline-lit4))
   (setq *grv-pk-cost-op* cost-op
         *grv-pk-cost-move* cost-move
@@ -782,5 +793,6 @@
         *grv-pk-saved-ops* 0
         *grv-pk-saved-lits* 0)
   (grv-pk-build-deps)
+  (when (/= *grv-pk-edge-overflow* 0) (return-from grv-pk-pack 7))
   (grv-pk-schedule)
   (grv-pk-alloc-vregs first-reg max-regs))

@@ -1,9 +1,9 @@
 ;;;; grvrsx.lisp - the RSX back end of grv: a graph of grv.lisp lowered to a vertex or a fragment program, by the build's proved plans.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A value is one component of a temporary (R0.x is 0, R0.y 1), given by core's allocator (grvalloc.lisp); a bool is
-;;;; 1.0 or 0 there, as rsxfp.lisp's tiles have it. An instruction is one tile: its result goes to one component, so a
-;;;; word uses one of its four lanes, and a vertex program's one of its two slots (a packer is to come).
+;;;; A value is one component of a temporary (R0.x is 0, R0.y 1), given by core's allocator (grvalloc.lisp) or packed into
+;;;; 4-component groups by core's vector packer (grvpack.lisp); a bool is 1.0 or 0 there, as rsxfp.lisp's tiles have it.
+;;;; Straight-line programs pack compatible lane-by-lane operations into shared 4-lane instructions.
 ;;;;
 ;;;; An operand is read in place (*GRV-RA-DIRECT*) where the word can: an input, a word of its constant bank, a literal, a
 ;;;; value negated or made absolute. A word names one input, and a vertex program's one constant register: a second one of
@@ -370,7 +370,7 @@
   (declare (type u32 j bits from))
   (let ((i 0))
     (declare (type u32 i))
-    ;; (three sources, so never more than three words)
+    ;; (up to four unique words share one 4-component inline literal)
     (loop while (and (< i *grx-nown*) (not (and (= (aref *grx-own* i) bits) (= (aref *grx-own-from* i) from)))) do (incf i))
     (when (= i *grx-nown*)
       (setf (aref *grx-own* (logand i 3)) bits (aref *grx-own-from* (logand i 3)) from)
@@ -909,6 +909,7 @@
             (grx-node x)))
         (setq *grx-mode* 0)
         (when (= *grx-why* 0)
+          ;;; BY HAND (#3988): the packer's costs and the word's limits. Wanted: from cost.lisp and the operands' descriptions.
           (let ((why (grv-pk-pack first-reg regs 1 1 (grx-by 0 1) 1 1 (grx-by 0 1))))
             (declare (type u32 why))
             (when (= why 0)
