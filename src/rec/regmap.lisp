@@ -146,6 +146,9 @@
   ;;     names (the layer's :alias :wide: x86-64's xmm16-xmm31 with AVX-512VL). A layer whose every encoding
   ;;     names them all (:alias :top: A64) keeps its top *REGMAP-ALIAS-MOST* as the vector aliases
   ;;     (HOST-VECTOR-SPLIT); its blocks keep them for any guest (vec.lisp), so its maps name neither
+  ;;   - a host with one file for both (the layer's :one-file: the SPU) has registers for all: the scratch and the
+  ;;     context as above, the vectors' the others that vec.lisp can name, and behind those an alias for each of the
+  ;;     guest's GPRs, *REGMAP-ALIAS-MOST* or not: nothing else wants them (REGMAP-ONE-FILE)
   ;;
   ;; A pair constrains the rule's roles (REGMAP-CONSTRAIN), each constraint with its reason:
   ;;
@@ -179,13 +182,15 @@
             :vector-file (:package "ISA.PPC" :state "PPU" :file "VR" :prefix "V" :alias :pool))
       ;; one file of 128 registers for numbers and vectors; R124 to R126 spurun.lisp's own, R0 the way back
       (:spu :name "SPU" :word-bits 32 :cmake-host :spu :isel-host :spu :layer "spurun.lisp" :membase nil :bulk-mem nil :lcode-chain nil
-            :min-scratch 6 :own ("R0" "R124" "R125" "R126") :big-endian t))
+            :min-scratch 6 :own ("R0" "R124" "R125" "R126") :big-endian t :one-file 32))
     "the recompiler's host layers' own facts, by host key: :word-bits the integer register width; :cmake-host the build/file tag; :isel-host the
      isel pair suffix; :membase whether its maps keep one; :bulk-mem whether the host layer emits inline bulk
      memory plans (REC-EMIT-BULK-MEM); :lcode-chain whether local-code tables chain across per-instance cells;
      :big-endian whether a state slot's low part is at its end (REC-LOW-PART-OFF);
      :min-scratch the scratch registers its plans need
      at least; :own the GPRs (names, or :fp :link, the ABI's) its blocks keep for themselves, no role's;
+     :one-file where the general registers are the vectors too, how many of them can be one's: those whose numbers
+     vec.lisp's masks name (REGMAP-ONE-FILE);
      :vector-file the host ISA's file of vector registers (:package, :state and :file its DEFREGS, :prefix
      their names', :model the host's model where the encodings depend on one) and which of them are the
      vector aliases (:alias, HOST-VECTOR-SPLIT)")
@@ -346,8 +351,22 @@
                 (setf (cdr (assoc (car e) roles)) (cdr e))
                 (setq roles (append roles (list e)))))))))
 
-  (defun regmap-derive (host &key (gpr-alias t) stack-host vec-alias wide-vectors pins constraints keys)
-    "the register map of a guest on HOST by the rule above: GPR-ALIAS whether the guest's GPRs take aliases,
+  (defun regmap-one-file (host gprs)
+    "the rule's roles on HOST, whose general registers are its vectors too, for a guest with GPRS registers to hold.
+     The vectors' are all temporaries: a block gives those that it needs not to its hot vectors (vec.lisp,
+     REC-CHOOSE-VHOT)"
+    (let* ((abi (abi-of-host host)) (file (host-layer host :one-file)) (want *regmap-scratch-want*)
+           (low (remove-if-not (lambda (r) (< (abi-reg-number abi r) file)) (regmap-allocatable host)))
+           (high (remove-if (lambda (r) (< (abi-reg-number abi r) file)) (regmap-allocatable host))))
+      (list (list :context (nth want low))
+            (cons :gpr-alias (subseq high 0 (min gprs (length high))))
+            (cons :vec-scratch (nthcdr (1+ want) low))
+            (list :vec-alias)
+            (cons :scratch (subseq low 0 want)))))
+
+  (defun regmap-derive (host &key (gpr-alias t) (gprs 32) stack-host vec-alias wide-vectors pins constraints keys)
+    "the register map of a guest on HOST by the rule above: GPR-ALIAS whether the guest's GPRs take aliases, GPRS
+     how many it has,
      STACK-HOST the register (a name) of :stack-host or nil, VEC-ALIAS whether its GPRs are vectors,
      WIDE-VECTORS whether the host has the wide vector registers; CONSTRAINTS ((:hard role (register ...)
      reason) (:prefer role (register ...) weight reason) ...) on the rule's roles (REGMAP-CONSTRAIN); PINS
@@ -380,6 +399,8 @@
            ;; a layer whose maps name the vector roles: one whose every encoding does not name all its vectors
            (vfile (let ((v (host-layer host :vector-file))) (and v (eq (getf v :alias) :wide) v)))
            (roles
+            (if (host-layer host :one-file)
+             (regmap-one-file host (if gpr-alias gprs 0))
              (append
               (mapcar #'list bases base-regs)
               (and stack-host (list (list :stack-host stack-host)))
@@ -391,7 +412,7 @@
                               (getf vfile :file) (getf vfile :package)))
                      (list (cons :vec-scratch (host-vector-names host every))
                            (cons :vec-alias (and vec-alias wide-vectors (host-vector-names host wide))))))
-              (list (cons :scratch (regmap-without stack-host scratch)))))
+              (list (cons :scratch (regmap-without stack-host scratch))))))
            (roles (mapcar (lambda (e) (cons (car e) (regmap-symbols (cdr e)))) roles)))
       (dolist (pin pins)
         (destructuring-bind (role regs &optional reason) pin
@@ -691,7 +712,7 @@
            (use-alias (if (eq gpr-alias :auto) (and gpr (not (> bits 64))) gpr-alias))
            (use-stack (if (eq stack-host :auto) (regmap-stack-host hkey) (and stack-host (regmap-stack-host hkey))))
            (dkeys (or keys (rec-derived-keys isa state hkey)))
-           (table (regmap-derive hkey :gpr-alias use-alias
+           (table (regmap-derive hkey :gpr-alias use-alias :gprs (if gpr (rf-count gpr) 0)
                                       :stack-host use-stack
                                       :vec-alias (eql bits 128)
                                       :wide-vectors (host-wide-vectors-p hkey)

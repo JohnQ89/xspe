@@ -275,6 +275,9 @@ they belong to.
   as mirrored at http://www.ece.stonybrook.edu/~midor/ESE545/). The SPU's
   instructions (src/isa/spu); section 9 (p. 195-201: the extended-range
   single precision, double precision, the FPSCR) is src/isa/spu/float.lisp.
+- **[SPUABI]** IBM, Sony, Toshiba. *SPU Application Binary Interface
+  Specification* *(unverified: from memory, no copy read; which registers a
+  call takes, gives back and keeps)*. src/isa/spu/abi.lisp's cell-spu.
 - **[PPC64ELF]** *64-bit PowerPC ELF Application Binary Interface Supplement*,
   version 1.9. 2004. Function descriptors (OPDs), the TOC, calling convention
   (src/sys/ps3/lv2/abi.lisp).

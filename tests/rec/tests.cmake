@@ -794,7 +794,7 @@ set(rec_spukit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_SPU} ${
 foreach(f package emitspu spujobs spuguest genspu regmap)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-foreach(f rspspum hosts emit spurun vec space gen spurungen)
+foreach(f ../isa/spu/abi spumap hosts emit spurun vec space gen spurungen)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
@@ -984,7 +984,7 @@ xspe_eval_test(rec_regmapvec ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
 # the register maps derived from the hosts' descriptions (regmap.lisp, REGMAP-DERIVE): each CPU host's, RV64's from
 # its ABI alone; every x86-64 pair's against the table it wrote by hand; a pin without a reason refused
 xspe_eval_test(rec_regmapderive ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_t}/regmapderive.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${rec_t}/regmapderive.lisp)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share

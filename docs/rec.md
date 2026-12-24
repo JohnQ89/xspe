@@ -56,7 +56,8 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
 | `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
-| `spuunit.lisp` | the unit that a machine declares (`defunit`, `src/core/unit.lisp`) written for the Cell's SPU by a kit while it runs (the switch `rec-spu`). What of it is the unit's is derived: its instructions from their plans, its code's and its memory's sizes, the slots of its state, the devices' words |
+| `spuunit.lisp` | the unit that a machine declares (`defunit`, `src/core/unit.lisp`) written for the Cell's SPU by a kit while it runs (the switch `rec-spu`). What of it is the unit's is derived: its instructions from their plans, its code's and its memory's sizes, the slots of its state, the devices' words, and from these sizes where each lies in the local store |
+| `spumap.lisp` | the register map of that unit on the SPU, derived (`define-auto-regmap`) |
 | `spulink.lisp` | that unit run by an SPU, in a kit on LV2: its pages, its jobs, its programs, the account that gives work back where jobs do not pay, the comparison with the machine's own steps. It names no unit; the thread itself is [src/os/lv2](../src/os/lv2/README.md)'s |
 | `guest.lisp` | `define-rec-guest`, `define-rec-auto-guest`, `define-rec-block-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
 | `a32.lisp` | the AArch32 guest's host-neutral glue (below, "AArch32"; its map is derived by `define-auto-regmap`): it gives block.lisp's hooks and is translated by `rec-translate-key` |
@@ -347,7 +348,9 @@ aliases. The vector lists come from the host ISA's description, not from the lay
 (`regs-units`, `src/core/regs.lisp`), the width of each encoding's register field (`defreach`: x86's REX and VEX 4
 bits, EVEX 5, with AVX-512VL in the host's model; A64's 5) and the ABI's `:callee-saved-bits` (AAPCS64's D8-D15),
 in `host-vector-split`. On A64 the same facts give `vec.lisp`'s V0-V7 and V16-V23 scratch and V24-V31
-aliases. On x86-64 this is the table above. A pair constrains a role with its reason: `(:hard role (register ...)
+aliases. On x86-64 this is the table above. The SPU has one file of 128 registers for numbers and vectors (the layer's
+`:one-file`): scratch and context as above, the vector scratch the others below 32, which is as far as `vec.lisp`'s masks
+name one, and from there on an alias for each of the guest's GPRs. A pair constrains a role with its reason: `(:hard role (register ...)
 reason)` gives its registers (a pin, written `(role (register ...) reason)` in `:pins` before), and `(:prefer
 role (register ...) weight reason)` adds a finite weight to a register in a role of several registers, the rule's
 role worth 1, so that without a preference the rule's map stands; the test

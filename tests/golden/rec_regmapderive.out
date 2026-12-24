@@ -59,6 +59,13 @@ a32 (a32x86m), its pins:
     same
 m68k (m68kx86m):
     same
+rsp on the SPU (rspspum):
+    :context: hand r2, derived r10
+    :scratch: hand r3 r4 r5 r6 r7 r8 r9 r10, derived r2 r3 r4 r5 r6 r7 r8 r9
+    :vec-scratch: hand r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25, derived r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31
+    :vec-alias: hand r26 r27 r28 r29 r30 r31, derived 
+    :gpr-bits: hand , derived 32
+a guest of 8 registers there: r32 r33 r34 r35 r36 r37 r38 r39
 ppu on a64 (ppca64m), not derived:
     :membase: hand x20, derived x19
     :context: hand x19, derived x20

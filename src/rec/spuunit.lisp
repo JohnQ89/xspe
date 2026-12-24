@@ -10,7 +10,7 @@
 ;;;;   the registers' words   :REGISTERS and their DEFDEVREGs (UNIT-WORDS), at +SPU-UNIT-REGISTERS+ of the state's page
 ;;;;   the state of a job     what the instructions name, and the places of DEFCONTROL (SPU-UNIT-SLOTS)
 ;;;;
-;;;; Which register of the SPU's holds what is <unit>spum.lisp's. The unit has branches with one delay slot, and a code and a memory
+;;;; Which register of the SPU's holds what is spumap.lisp's. The unit has branches with one delay slot, and a code and a memory
 ;;;; that the local store has whole.
 ;;;;
 ;;;; (spu-unit-write pc to room) -> bytes, entry, words: the block of the WORDS words of the code at PC, written in guest memory
@@ -63,17 +63,20 @@
             ((> (+ +spu-unit-registers+ (* 4 (+ last 1))) (- +spu-line+ +spu-state+)) (format nil "its register ~D has no room before the caller's line" last)))))
   (let ((why (spu-unit-misfit))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why)))
 
-  (defun spu-unit-file (name)
-    "-> where the state has the file or register NAME, the bytes from one element to the next, and an element's bits"
-    (multiple-value-bind (at bytes) (spu-slot (core::rf-slot (spu-guest-file (list name)))) (list (- at +spu-state+) bytes (spu-guest-bits (list name))))))
+  (defun spu-unit-place (name)
+    "-> where the state has the file or register NAME, and the bytes from one element to the next. One narrower than its slot
+     is the slot's last bytes, the state's machine being big-endian, as many as an access to it takes (REC-SLOT-BYTES)"
+    (multiple-value-bind (at wide) (spu-slot (core::rf-slot (spu-guest-file (list name))))
+      (values (- (+ at wide) (find (ceiling (spu-guest-bits (list name)) 8) '(1 2 4 8 16) :test #'<=) +spu-state+) wide))))
 
 ;; the guest's glue, as far as a straight block asks for it
-(defmacro rec-state-off (slot) (- (spu-guest-place (list slot)) +spu-state+))
+(defmacro rec-state-off (slot) (values (spu-unit-place slot)))
 (defmacro rec-state-width (slot) (spu-guest-bits (list slot)))
-(defmacro rec-file-off (file n) (let ((f (spu-unit-file file))) `(+ ,(first f) (* ,(second f) ,n))))
+(defmacro rec-file-off (file n) (multiple-value-bind (at step) (spu-unit-place file) `(+ ,at (* ,step ,n))))
 (defmacro rec-file-width (file) (spu-guest-bits (list file)))
 (defmacro spu-unit-pc (key) (- (spu-slot (car (getf (find-control *spu-guest*) key))) +spu-state+))
-(defmacro spu-unit-gpr-base () (first (spu-unit-file (spu-guest-gprs))))
+(defmacro spu-unit-gpr-base () (values (spu-unit-place (spu-guest-gprs))))
+(defmacro spu-unit-gpr-stride () (nth-value 1 (spu-unit-place (spu-guest-gprs))))
 (defmacro code-pc (pc) "the guest's PC as the code has it: a word's place" `(logand ,pc +spu-unit-code-mask+))
 (defmacro spu-unit-code-at () (first (spu-unit-has :code)))
 (defmacro code-word (pc) "and the word's number" `(ash (code-pc ,pc) -2))
@@ -199,7 +202,7 @@
 (defconstant +spu-unit-most+ 48 "the instructions of a block")
 
 (defun spu-unit-start ()
-  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
+  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
         *rec-spu-at* +spu-program+)
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
   (rec-vbegin-block)

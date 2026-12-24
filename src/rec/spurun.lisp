@@ -152,7 +152,7 @@
 ;;; ---- vec.lisp's hooks --------------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-vec-host-tables () (values (regmap-numbers :vec-scratch) (regmap-numbers :vec-alias)))
+  (defun rec-vec-host-tables () (values (regmap-numbers :vec-scratch) (regmap-numbers-opt :vec-alias)))
   (defun rec-vec-pool-insn-loads () 96)
   (defun rec-vec-prefer-extra-p () t)
   (defun rec-vec-host-extra-forms ()
