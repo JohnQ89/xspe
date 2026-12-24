@@ -74,12 +74,12 @@
   a64  extr64-right: cost=501 op=(:dshift :right isa.a64::extr-64 64) sat=proved
   a64  extr64-left: cost=501 op=(:dshift :left isa.a64::extr-64 64) sat=proved
 === 4. flagfuse & Wide-Limb Carry/Double-Shift Fusion (SAT) ===
-  x86 ADD32; ADC32 -> i386: 20->2 insns, derived=(isa.i386::add.r/m32.r32 isa.i386::adc.r/m32.r32)
-  x86 SUB32; SBB32 -> i386: 20->2 insns, derived=(isa.i386::sub.r/m32.r32 isa.i386::sbb.r/m32.r32)
-  x86 ADD64; ADC64 -> a64: 36->2 insns, derived=(isa.a64::adds-addsub-shift-64 isa.a64::adcs-64)
-  x86 SUB64; SBB64 -> a64: 36->2 insns, derived=(isa.a64::subs-addsub-shift-64 isa.a64::sbcs-64)
-  x86 ADD64; ADC64 -> ppu: 42->2 insns, derived=(isa.ppc::addc isa.ppc::adde)
-  x86 SUB64; SBB64 -> ppu: 42->2 insns, derived=(isa.ppc::subfc isa.ppc::subfe)
+  x86 ADD32; ADC32 -> i386: 78->2 insns, derived=(isa.i386::add.r/m32.r32 isa.i386::adc.r/m32.r32)
+  x86 SUB32; SBB32 -> i386: 78->2 insns, derived=(isa.i386::sub.r/m32.r32 isa.i386::sbb.r/m32.r32)
+  x86 ADD64; ADC64 -> a64: 60->2 insns, derived=(isa.a64::adds-addsub-shift-64 isa.a64::adcs-64)
+  x86 SUB64; SBB64 -> a64: 60->2 insns, derived=(isa.a64::subs-addsub-shift-64 isa.a64::sbcs-64)
+  x86 ADD64; ADC64 -> ppu: 56->2 insns, derived=(isa.ppc::addc isa.ppc::adde)
+  x86 SUB64; SBB64 -> ppu: 56->2 insns, derived=(isa.ppc::subfc isa.ppc::subfe)
   64b add -> i386 (2x32): wide-hw-carry-chain 5->2 insns ops=(isa.i386::add.r/m32.r32 isa.i386::adc.r/m32.r32)
   64b sub -> i386 (2x32): wide-hw-carry-chain 5->2 insns ops=(isa.i386::sub.r/m32.r32 isa.i386::sbb.r/m32.r32)
   64b shl13 -> i386 (2x32): wide-dshift 4->2 insns ops=(:shl-limb isa.i386::shld.r/m32.r32.imm8)

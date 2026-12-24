@@ -865,24 +865,4 @@
   (define-isel-host-entry :x86 :control-forms 'x86-64-control-forms)
   (define-isel-host-entry :x86 :abi-host 'x86-64-abi-host)
   (define-isel-host-entry :i386 :control-forms 'i386-control-forms)
-  (define-isel-host-entry :i386 :abi-host 'i386-abi-host)
-
-  ;; what flagfuse.lisp needs and no description gives yet (HOST-FLAG-MODEL): instruction counts and op names
-  (define-isel-host-entry :x86 :flag-costs
-    '(:eager ((zf . 0) (z . 1) (sf . 0) (n . 1) (cf . 0) (c . 1) (of . 0) (v . 1)
-              (pf . 0) (af . 0) (:default . 1))
-      :fused ((:test-self-branch . 2) (:test-and-branch . 2) (:alu-z-branch . 1) (:cmp-branch . 2)
-              (:cmp-setcc . 2) (:cmp-cmov . 2) (:hw-carry-extra . 0) (:sw-carry-extra . 2)
-              (:const-carry-extra . 0))
-      :lazy ((:save-res . 0) (:save-operand . 1) (:exit-store-state . 3) (:reuse-hw-cc . 1))
-      :lower (:cmp-s ((64 . cmp)) :cmp-u ((64 . cmp)) :cmp-z ((64 . test)) :branch-cc jcc :test-and test :setcc setcc
-              :cmov cmovcc :sw-carry (add setc add) :add-plain add :sub-plain sub)))
-  (define-isel-host-entry :i386 :flag-costs
-    '(:eager ((zf . 1) (z . 1) (sf . 1) (n . 1) (cf . 2) (c . 2) (of . 2) (v . 2)
-              (pf . 1) (af . 1) (:default . 2))
-      :fused ((:test-self-branch . 2) (:test-and-branch . 2) (:alu-z-branch . 1) (:cmp-branch . 2)
-              (:cmp-setcc . 2) (:cmp-cmov . 3) (:hw-carry-extra . 0) (:sw-carry-extra . 2)
-              (:const-carry-extra . 0))
-      :lazy ((:save-res . 0) (:save-operand . 1) (:exit-store-state . 3) (:reuse-hw-cc . 1))
-      :lower (:cmp-s ((32 . cmp)) :cmp-u ((32 . cmp)) :cmp-z ((32 . test)) :branch-cc jcc :test-and test :setcc setcc
-              :cmov jcc+mov :sw-carry (add setc add) :add-plain add :sub-plain sub))))
+  (define-isel-host-entry :i386 :abi-host 'i386-abi-host))

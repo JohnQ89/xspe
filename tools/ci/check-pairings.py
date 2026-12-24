@@ -68,7 +68,7 @@ SINGLE_ISA_SUFFIXES = (
 )
 
 GENERIC_SOLVER_STEMS = frozenset({
-    'a64flag', 'aot', 'autopair', 'block', 'branchsel', 'carrysh', 'cellvec', 'coffout', 'd3d8',
+    'aot', 'autopair', 'block', 'branchsel', 'carrysh', 'cellvec', 'coffout', 'd3d8',
     'devirt', 'egcore', 'egraph', 'elfexe', 'elfout', 'emit', 'explore',
     'feg', 'fegcore', 'fexact', 'ffnan', 'flagarith', 'flagfuse', 'flagview',
     'flagx86',
