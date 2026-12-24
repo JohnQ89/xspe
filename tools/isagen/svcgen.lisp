@@ -20,6 +20,8 @@
 ;;;; It writes a DEFSVC-DECL form for each SVC (src/os/horizon/svc.lisp reads them): its number, its name, its
 ;;;; flags, its return type and registers, and each argument with its type, its direction and its registers in each
 ;;;; ABI.
+;;;; Where the console's kernel has moved on from hos.svc, *SVC-AMENDED* says the line that is read in place of its
+;;;; own, and a hos.svc that no longer has that line stops the run.
 
 (in-package :isagen)
 
@@ -28,6 +30,17 @@
 (defstruct svc-decl id line flags ret name args (ret-regs (vector nil nil)))
 
 (defvar *svc-line* 0)
+
+(defparameter *svc-amended*
+  ;; the value of WaitForAddress has 64 bits since the type WaitIfEqual64: X2, and R2 in the 32-bit ABI, where its
+  ;; upper half is R5, which no declaration gives (the handler reads it, src/os/horizon/kernel/sync.lisp). [AMS]
+  ;; libmesosphere, kern_svc_address_arbiter_asm.s
+  '(("type ThreadFunc 4 8 u64"
+     "type ThreadFunc 4 8 u64"
+     "type AddressArbiterValue 4 8 u64")
+    ("0x34 Result WaitForAddress(Address address, ArbitrationType arb_type, int32_t value, int64_t timeout_ns);"
+     "0x34 Result WaitForAddress(Address address, ArbitrationType arb_type, AddressArbiterValue value, int64_t timeout_ns);"))
+  "((line of hos.svc, the lines read in its place...) ...)")
 
 (defun svc-fail (fmt &rest args)
   (die "~A:~D: ~?" (need-setting "in") *svc-line* fmt args))
@@ -257,17 +270,26 @@
               (setq sep t)))
           (emit " ~A~A~%" (svc-decl-name d) (if (member :stub (svc-decl-flags d)) " (stub)" "")))))))
 
+(defun svc-read-line (line types svcs)
+  "one line of hos.svc: TYPES, with its type when it declares one; an SVC goes into SVCS"
+  (let ((p (svc-skip line 0)))
+    (cond ((or (= p (length line)) (char= (char line p) #\#)) types)
+          ((and (<= (+ p 5) (length line)) (string= "type " line :start2 p :end2 (+ p 5)))
+           (append types (list (svc-parse-type line (+ p 5) types))))
+          ((digit-char-p (char line p)) (svc-parse line p types svcs) types)
+          (t (svc-fail "expected a type, an SVC or a comment")))))
+
 (defun svcgen ()
-  (let ((types nil) (svcs (make-array 256 :initial-element nil)) (*svc-line* 0))
+  (let ((types nil) (svcs (make-array 256 :initial-element nil)) (*svc-line* 0) (left *svc-amended*))
     (dolist (raw (split (file-string (need-setting "in")) (string #\Newline) :keep-empty t))
       (incf *svc-line*)
       (let* ((line (string-right-trim '(#\Return) raw))
-             (p (svc-skip line 0)))
-        (cond ((or (= p (length line)) (char= (char line p) #\#)))
-              ((and (<= (+ p 5) (length line)) (string= "type " line :start2 p :end2 (+ p 5)))
-               (setq types (append types (list (svc-parse-type line (+ p 5) types)))))
-              ((digit-char-p (char line p)) (svc-parse line p types svcs))
-              (t (svc-fail "expected a type, an SVC or a comment")))))
+             (amended (find line left :key #'first :test #'string=)))
+        (when amended (setq left (remove amended left)))
+        (dolist (l (if amended (rest amended) (list line)))
+          (setq types (svc-read-line l types svcs)))))
+    (when left
+      (die "~A: no line '~A', which svcgen.lisp amends (*svc-amended*)" (need-setting "in") (first (first left))))
     (dotimes (id 256)
       (let ((d (aref svcs id)))
         (when d

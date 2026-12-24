@@ -2007,7 +2007,8 @@ they belong to.
   `sm86.decode` (its encodings are [NAK]'s); `src/nx/hle/svc/hos.svc`, which
   tools/isagen/svcgen.lisp reads (cmake/horizon.cmake: src/os/horizon/gen/svc.lisp as
   committed is what it writes from commit
-  `9ef32632dafe236dc06939e93b9ac1e3a4e366fd`, as is src/sys/vita/gen/nid.lisp
+  `9ef32632dafe236dc06939e93b9ac1e3a4e366fd`, with the lines that its
+  *SVC-AMENDED* reads in place of that file's own, as is src/sys/vita/gen/nid.lisp
   from that commit's `src/vita/hle/*.hook`, by tools/isagen/vnidgen.lisp), and `tools/svcgen/svcgen.c`, which
   xspe's tools/isagen/svcgen.lisp ports: both carry Eden's `tools/svc_generator.py`
   (its declarations and register allocation, GPL-3.0-or-later and
@@ -8391,7 +8392,13 @@ code is never translated or copied. Cite the file and the commit.
   the slots that it goes on using): src/dev/soc/tegra/se.lisp and
   src/sys/nx/soc. Also tegra_mc.hpp (the memory controller's
   carve-outs and their REG_CTRLs, SECURITY_BOM_HI):
-  src/dev/soc/tegra/mc.lisp.
+  src/dev/soc/tegra/mc.lisp. Read 2026-12-24 at the same commit, for facts
+  only: libraries/libmesosphere, source/svc/kern_svc_address_arbiter.cpp,
+  source/arch/arm64/svc/kern_svc_address_arbiter_asm.s and
+  include/mesosphere/kern_k_address_arbiter.hpp (WaitForAddress's value has
+  64 bits, in a 32-bit program R2 and R5; WaitIfEqual64 compares them all,
+  the other types the low 32, signed): src/os/horizon/kernel/sync.lisp and
+  tools/isagen/svcgen.lisp.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch
   bootloader, and its BDK, https://github.com/CTCaer/hekate, GPL-2.0-only,
