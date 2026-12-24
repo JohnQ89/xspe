@@ -11,5 +11,6 @@ case 9 (#4430: sequential NV0039/depth, first-stage mid-state, RTT alias, single
 case 10 (#4470: completeness, 146-method sweep, trailing state, LOAD/PROG, GET_REPORT, B/cover/vtex RTT, caller L2, cost): ok
 case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok
 case 12 (#4515: colour/depth same-address overlap, consistent fresh GET_REPORT): ok
+case 13 (#4547: unknown surface overlap, NV0039 local writes, unbound depth copy, coherent depth draws, tex WAR, dual copy): ok
 rsx_effects: ok
 [exit 0]

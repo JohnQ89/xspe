@@ -7,5 +7,6 @@ joint cover (80 vs 100, >16 barriers), mid-stage state, unknown refusal: ok
 issue #4470 core regressions (trailing state, interleaved cursor, caller inv): ok
 issue #4492 core regressions (fresh reader before sink, consecutive caller barriers): ok
 issue #4515 core regressions (multi-writer fresh counter, per-resource ignore-unknown): ok
+issue #4547 core regressions (:cache-uses coherent write-back cache reads): ok
 core_cmdplan: ok
 [exit 0]

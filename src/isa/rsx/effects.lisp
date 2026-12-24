@@ -655,8 +655,8 @@
           (out-main  (eql dma-out #xFEED0001)))
       (cond
         ((and in-local out-main)  (values '(:color-mem) '(:host-mem)))
-        ((and in-main out-local)  (values '(:host-mem) '(:texture-mem :vertex-mem :fp-mem)))
-        ((and in-local out-local) (values '(:color-mem :texture-mem) '(:color-mem :texture-mem)))
+        ((and in-main out-local)  (values '(:host-mem) '(:color-mem :depth-mem :texture-mem :vertex-mem :fp-mem)))
+        ((and in-local out-local) (values '(:color-mem :texture-mem) '(:color-mem :depth-mem :texture-mem)))
         ((and in-main out-main)   (values '(:host-mem) '(:host-mem)))
         (t (values nil nil)))))
 
@@ -698,6 +698,18 @@
   (defun rsx-range-overlaps-p (a b)
     "T when byte ranges A and B are proven to overlap."
     (eq (rsx-range-overlap-state a b) :overlap))
+
+  (defun rsx-range-may-overlap-p (a b)
+    "T when byte ranges A and B cannot be proven disjoint (:overlap or :unknown)."
+    (not (eq (rsx-range-overlap-state a b) :disjoint)))
+
+  (defun rsx-nv0039-byte-span (pitch line-len line-cnt)
+    "Conservative byte span of an NV0039 DMA transfer from PITCH, LINE_LENGTH_IN, and LINE_COUNT, or NIL."
+    (when (and (integerp line-len) (> line-len 0) (integerp line-cnt) (> line-cnt 0))
+      (if (= line-cnt 1)
+          line-len
+          (when (and (integerp pitch) (> pitch 0))
+            (+ (* pitch (- line-cnt 1)) line-len)))))
 
   (defun rsx-texture-byte-span (rect ctrl3 fmt)
     "Conservative byte size of a fragment or vertex texture from IMAGE_RECT, CONTROL3, and FORMAT
@@ -811,6 +823,9 @@
            (dma-in (getf props :dma-0039-in-val))
            (dma-out (getf props :dma-0039-out-val))
            (nv0039-off-in (getf props :nv0039-off-in))
+           (nv0039-pitch-in (getf props :nv0039-pitch-in))
+           (nv0039-line-len (getf props :nv0039-line-len))
+           (nv0039-line-cnt (getf props :nv0039-line-cnt))
            (surf-target (or (getf props :surf-target) 1))
            (surf-color (mapcar (lambda (p) (cons (car p) (cdr p))) (getf props :surf-color)))
            (surf-zeta (getf props :surf-zeta))
@@ -822,9 +837,13 @@
            (dirty-color (copy-list (getf props :dirty-color)))
            (dirty-depth (copy-list (getf props :dirty-depth)))
            (rt-tex-stale (copy-list (getf props :rt-tex-stale)))
+           (sampled-tex (copy-list (getf props :sampled-tex)))
+           (copied-in-local (copy-list (getf props :copied-in-local)))
+           (assumptions nil)
            (vtx-attr-seen nil)
            ;; Stage-level counts ONLY for single-op scrambled fallback (planner mode) & optional raster reads
            (n-notify 0) (n-dma-in 0) (n-dma-out 0) (only-dma-in nil) (only-dma-out nil)
+           (n-off-in 0) (only-off-in nil)
            (n-draws 0) (only-vtx-attr nil) (only-surf-a nil) (n-surf-a 0)
            (stage-opt-reads nil)
            (pre-draw-tex-units nil)
@@ -846,6 +865,8 @@
                  (incf n-dma-in) (when (integerp (first a)) (setq only-dma-in (first a))))
                 ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_OUT")
                  (incf n-dma-out) (when (integerp (first a)) (setq only-dma-out (first a))))
+                ((string= nm "NV0039_OFFSET_IN")
+                 (incf n-off-in) (when (integerp (first a)) (setq only-off-in (first a))))
                 ((string= nm "NV4097_SET_SURFACE_COLOR_AOFFSET")
                  (incf n-surf-a) (when (integerp (first a)) (setq only-surf-a (first a))))
                 ((and (not verify-p) (search "SET_VERTEX_TEXTURE_" nm))
@@ -901,6 +922,12 @@
                    (setq dma-out (if (integerp (first a)) (first a) :unknown)))
                   ((string= nm "NV0039_OFFSET_IN")
                    (setq nv0039-off-in (if (integerp (first a)) (first a) :unknown)))
+                  ((string= nm "NV0039_PITCH_IN")
+                   (when (integerp (first a)) (setq nv0039-pitch-in (first a))))
+                  ((string= nm "NV0039_LINE_LENGTH_IN")
+                   (when (integerp (first a)) (setq nv0039-line-len (first a))))
+                  ((string= nm "NV0039_LINE_COUNT")
+                   (when (integerp (first a)) (setq nv0039-line-cnt (first a))))
                   ((string= nm "NV4097_SET_DEPTH_TEST_ENABLE")
                    (when (integerp (first a))
                      (setq depth-test (if (/= (first a) 0) :on :off))))
@@ -1024,12 +1051,14 @@
                          stencil-test :unset two-sided-stencil nil
                          stencil-mask :unset back-stencil-mask :unset has-blend nil
                          surf-target 1 surf-color nil surf-zeta nil surf-pitches nil surf-pitch-z nil surf-clip-v nil
-                         drawn-color nil drawn-depth nil dirty-color nil dirty-depth nil rt-tex-stale nil))))
+                         drawn-color nil drawn-depth nil dirty-color nil dirty-depth nil rt-tex-stale nil
+                         sampled-tex nil copied-in-local nil))))
               ;; Annotate active ops (NV0039_BUFFER_NOTIFY, CLEAR_SURFACE, draws) at their exact position
               (cond
                 ((and nm (not (cmd-tagged-p it)) (string= nm "NV0039_BUFFER_NOTIFY"))
                  (let* ((cur-in (or dma-in (and (not verify-p) (= n-notify 1) (= n-dma-in 1) only-dma-in)))
-                        (cur-out (or dma-out (and (not verify-p) (= n-notify 1) (= n-dma-out 1) only-dma-out))))
+                        (cur-out (or dma-out (and (not verify-p) (= n-notify 1) (= n-dma-out 1) only-dma-out)))
+                        (cur-off-in (or nv0039-off-in (and (not verify-p) (= n-notify 1) (= n-off-in 1) only-off-in))))
                    (multiple-value-bind (mr mw) (rsx-nv0039-domains cur-in cur-out)
                      (cond
                        ((and (null mr) (null mw))
@@ -1038,14 +1067,29 @@
                             (cmdplan-refuse "rsx-plan: untagged NV0039_BUFFER_NOTIFY with unknown DMA handles (in=~S out=~S); bind NV0039_SET_CONTEXT_DMA_BUFFER_IN/OUT or tag with cmd-tagged"
                                             cur-in cur-out)))
                        (t
-                        ;; If reading from local GDDR3 at an offset matching zeta (and not colour), read :depth-mem
-                        (let ((mr2 (copy-list mr))
-                              (ze (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
-                          (when (and (eql cur-in #xFEED0000) (integerp nv0039-off-in)
-                                     (rsx-range-overlaps-p nv0039-off-in ze)
-                                     (not (some (lambda (e) (rsx-range-overlaps-p nv0039-off-in e))
-                                                (rsx-active-color-entries surf-target surf-color surf-pitches surf-clip-v))))
-                            (setq mr2 (cons :depth-mem (remove :color-mem mr2))))
+                        ;; Check local GDDR3 source against both currently bound and previously drawn colour/depth surfaces.
+                        ;; Everything except :disjoint is treated conservatively as overlapping; keep :color-mem whenever
+                        ;; colour aliasing cannot be disproved so copies from a surface that is both colour and zeta read both.
+                        (let* ((mr2 (copy-list mr))
+                               (in-span (rsx-nv0039-byte-span nv0039-pitch-in nv0039-line-len nv0039-line-cnt))
+                               (in-range (if (integerp cur-off-in) (cons cur-off-in in-span) :unknown))
+                               (active-cs (and surf-color (rsx-active-color-entries surf-target surf-color surf-pitches surf-clip-v)))
+                               (all-cs (or drawn-color active-cs))
+                               (ze (and surf-zeta (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
+                               (all-ds (or drawn-depth
+                                           (and ze (member :rop-depth (cmd-ctx-dirty ctx)) (list ze)))))
+                          (when (eql cur-in #xFEED0000)
+                            (let ((hits-c (some (lambda (e) (rsx-range-may-overlap-p in-range e)) all-cs))
+                                  (hits-d (some (lambda (e) (rsx-range-may-overlap-p in-range e)) all-ds)))
+                              (when (some (lambda (e) (eq (rsx-range-overlap-state in-range e) :unknown)) all-cs)
+                                (pushnew '(:nv0039-color-overlap :unknown-span) assumptions :test #'equal))
+                              (when (some (lambda (e) (eq (rsx-range-overlap-state in-range e) :unknown)) all-ds)
+                                (pushnew '(:nv0039-depth-overlap :unknown-span) assumptions :test #'equal))
+                              (when hits-d
+                                (pushnew :depth-mem mr2)
+                                (when (and all-cs (not hits-c))
+                                  (setq mr2 (remove :color-mem mr2))))
+                              (pushnew (cons in-range (copy-list mr2)) copied-in-local :test #'equal)))
                           (push (cmd-tagged it :mem-reads mr2 :mem-writes mw) out)))))))
 
                 ((and nm (string= nm "NV4097_CLEAR_SURFACE"))
@@ -1054,18 +1098,47 @@
                         (has-z (and (integerp mask) (/= (logand mask #x03) 0)))
                         (ces (and has-c (rsx-active-color-entries surf-target surf-color surf-pitches surf-clip-v)))
                         (ze (and has-z (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
-                        (alias-z (and ces drawn-depth
-                                      (some (lambda (e) (some (lambda (d) (rsx-range-overlaps-p e d)) drawn-depth)) ces)))
-                        (alias-c (and ze drawn-color
-                                      (some (lambda (c) (rsx-range-overlaps-p ze c)) drawn-color))))
-                   (if (and (not (cmd-tagged-p it)) (or alias-z alias-c))
+                        (alias-z-drawn (and ces drawn-depth
+                                            (some (lambda (e) (some (lambda (d) (rsx-range-may-overlap-p e d)) drawn-depth)) ces)))
+                        (alias-z-dirty (and ces dirty-depth
+                                            (some (lambda (e) (some (lambda (d) (rsx-range-may-overlap-p e d)) dirty-depth)) ces)))
+                        (alias-c-drawn (and ze drawn-color
+                                            (some (lambda (c) (rsx-range-may-overlap-p ze c)) drawn-color)))
+                        (alias-c-dirty (and ze dirty-color
+                                            (some (lambda (c) (rsx-range-may-overlap-p ze c)) dirty-color)))
+                        (alias-tex (and sampled-tex
+                                        (or (and ces (some (lambda (e) (some (lambda (st) (rsx-range-may-overlap-p e st)) sampled-tex)) ces))
+                                            (and ze (some (lambda (st) (rsx-range-may-overlap-p ze st)) sampled-tex)))))
+                        (alias-copy-mrs nil))
+                   (dolist (cp copied-in-local)
+                     (let ((crng (car cp)))
+                       (when (or (and ces (some (lambda (e) (rsx-range-may-overlap-p e crng)) ces))
+                                 (and ze (rsx-range-may-overlap-p ze crng)))
+                         (when (or (and ces (some (lambda (e) (eq (rsx-range-overlap-state e crng) :unknown)) ces))
+                                   (and ze (eq (rsx-range-overlap-state ze crng) :unknown)))
+                           (pushnew '(:clear-nv0039-war :unknown-span) assumptions :test #'equal))
+                         (dolist (d (cdr cp)) (pushnew d alias-copy-mrs)))))
+                   (when (and ces drawn-depth
+                              (some (lambda (e) (some (lambda (d) (eq (rsx-range-overlap-state e d) :unknown)) drawn-depth)) ces))
+                     (pushnew '(:clear-color-depth-alias :unknown-surface-span) assumptions :test #'equal))
+                   (when (and ze drawn-color
+                              (some (lambda (c) (eq (rsx-range-overlap-state ze c) :unknown)) drawn-color))
+                     (pushnew '(:clear-depth-color-alias :unknown-surface-span) assumptions :test #'equal))
+                   (if (and (not (cmd-tagged-p it)) (or alias-z-drawn alias-c-drawn alias-tex alias-copy-mrs))
                        (let* ((eff (core::cmd-resolve-item isa it :errorp (not verify-p)))
                               (mr (copy-list (getf eff :mem-reads)))
                               (mw (copy-list (getf eff :mem-writes))))
-                         (when alias-z (pushnew :depth-mem mr) (pushnew :depth-mem mw))
-                         (when alias-c (pushnew :color-mem mr) (pushnew :color-mem mw))
+                         (when alias-z-drawn (pushnew :depth-mem mw))
+                         (when alias-z-dirty (pushnew :depth-mem mr))
+                         (when alias-c-drawn (pushnew :color-mem mw))
+                         (when alias-c-dirty (pushnew :color-mem mr))
+                         (when alias-tex (pushnew :texture-mem mw))
+                         (dolist (d alias-copy-mrs) (pushnew d mw))
                          (push (cmd-tagged it :mem-reads mr :mem-writes mw) out))
                        (push it out))
+                   (when (and (not verify-p) insert-barriers)
+                     (when alias-z-dirty (setq dirty-depth nil))
+                     (when alias-c-dirty (setq dirty-color nil)))
                    (when ces
                      (dolist (e ces)
                        (pushnew e drawn-color :test #'equal)
@@ -1083,6 +1156,10 @@
                         (mw (copy-list (getf eff :mem-writes)))
                         (cr (copy-list (getf eff :cache-reads)))
                         (cd (copy-list (getf eff :cache-dirties)))
+                        (cu nil)
+                        (tex-hits-dirty-color nil)
+                        (tex-hits-dirty-depth nil)
+                        (color-aliases-depth nil)
                         (force-stale nil)
                         (ver-err nil)
                         (depth-reads (eq depth-test :on))
@@ -1102,34 +1179,40 @@
                    (dolist (tu tex-units) (pushnew tu rds))
                    (when tex-units (pushnew :texture-mem mr) (pushnew :tex-l2 cr))
                    ;; Render-to-texture byte-range overlap check against previously drawn colour (A..D) & depth targets
-                   (when (and tex-units (or drawn-color drawn-depth))
+                   (when tex-units
                      (dolist (tu tex-units)
                        (let* ((t-off (cdr (assoc tu tex-offsets)))
                               (t-sz (and (integerp t-off)
                                          (rsx-texture-byte-span (cdr (assoc tu tex-rects))
                                                                 (cdr (assoc tu tex-ctrl3))
                                                                 (cdr (assoc tu tex-formats)))))
-                              (t-range (if (integerp t-off) (cons t-off t-sz) t-off)))
-                         (cond
-                           ((or (null t-off) (eq t-off :unknown)
-                                (member :unknown drawn-color) (member :unknown drawn-depth))
-                            (if verify-p
-                                (setq ver-err (list :unknown-rtt-offset tu t-off))
-                                (cmdplan-refuse "rsx-plan: textured draw on unit ~S has unknown offset (~S) with drawn render target; bind SET_TEXTURE_OFFSET and SET_SURFACE_*_OFFSET or tag with cmd-tagged"
-                                                tu t-off)))
-                           ((or (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-color)
-                                (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-depth))
-                            (if verify-p
-                                (setq ver-err (list :unknown-rtt-size tu t-off t-sz))
-                                (cmdplan-refuse "rsx-plan: textured draw on unit ~S at offset ~S cannot prove disjointness from drawn render target (missing texture IMAGE_RECT or surface pitch/clip); bind SET_TEXTURE_IMAGE_RECT and SET_SURFACE_PITCH_*/SET_SURFACE_CLIP_VERTICAL or tag with cmd-tagged"
-                                                tu t-off)))
-                           (t
-                            (when (some (lambda (e) (rsx-range-overlaps-p t-range e)) drawn-color)
-                              (pushnew :color-mem mr))
-                            (when (some (lambda (e) (rsx-range-overlaps-p t-range e)) drawn-depth)
-                              (pushnew :depth-mem mr))
-                            (when (some (lambda (e) (rsx-range-overlaps-p t-range e)) rt-tex-stale)
-                              (pushnew :tex-l2 force-stale)))))))
+                              (t-range (if (integerp t-off) (cons t-off t-sz) :unknown)))
+                         (pushnew t-range sampled-tex :test #'equal)
+                         (when (or drawn-color drawn-depth)
+                           (cond
+                             ((or (null t-off) (eq t-off :unknown)
+                                  (member :unknown drawn-color) (member :unknown drawn-depth))
+                              (if verify-p
+                                  (setq ver-err (list :unknown-rtt-offset tu t-off))
+                                  (cmdplan-refuse "rsx-plan: textured draw on unit ~S has unknown offset (~S) with drawn render target; bind SET_TEXTURE_OFFSET and SET_SURFACE_*_OFFSET or tag with cmd-tagged"
+                                                  tu t-off)))
+                             ((or (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-color)
+                                  (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-depth))
+                              (if verify-p
+                                  (setq ver-err (list :unknown-rtt-size tu t-off t-sz))
+                                  (cmdplan-refuse "rsx-plan: textured draw on unit ~S at offset ~S cannot prove disjointness from drawn render target (missing texture IMAGE_RECT or surface pitch/clip); bind SET_TEXTURE_IMAGE_RECT and SET_SURFACE_PITCH_*/SET_SURFACE_CLIP_VERTICAL or tag with cmd-tagged"
+                                                  tu t-off)))
+                             (t
+                              (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-color)
+                                (pushnew :color-mem mr))
+                              (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) dirty-color)
+                                (setq tex-hits-dirty-color t))
+                              (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-depth)
+                                (pushnew :depth-mem mr))
+                              (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) dirty-depth)
+                                (setq tex-hits-dirty-depth t))
+                              (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) rt-tex-stale)
+                                (pushnew :tex-l2 force-stale))))))))
                    ;; In planner mode with barrier insertion, an aliasing draw will get flush + INVALIDATE_L2 before it;
                    ;; surfaces still sitting in unflushed ROP write caches remain stale until flushed & invalidated later.
                    (when (and force-stale (not verify-p) insert-barriers)
@@ -1152,19 +1235,59 @@
                    (dolist (er stage-opt-reads) (pushnew er rds))
                    (when (and use-vtx-attr (search "SET_VERTEX_DATA" nm))
                      (pushnew :vtx-attr rds))
-                   ;; Cross-kind colour/depth aliasing: if this draw's colour targets overlap a previously
-                   ;; drawn/cleared depth range (or its depth target overlaps a colour range), touch both
-                   ;; :color-mem and :depth-mem so ordering and ROP write-cache flushes stay intact.
-                   (let ((ces (rsx-active-color-entries surf-target eff-surf-color surf-pitches surf-clip-v))
-                         (ze (and (or zeta-reads zeta-writes) (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v))))
-                     (when (and ces drawn-depth
-                                (some (lambda (e) (some (lambda (d) (rsx-range-overlaps-p e d)) drawn-depth)) ces))
-                       (pushnew :depth-mem mr)
+                   ;; Cross-kind colour/depth aliasing & sampled-texture WAR:
+                   ;; everything except :disjoint is treated conservatively as overlapping.
+                   ;; Drawn ranges preserve WAW/RAW ordering; only STILL-DIRTY ranges force a ROP write-cache flush
+                   ;; (avoiding false :dirty-cache-read on a second draw word after a pre-BEGIN flush).
+                   (let* ((ces (rsx-active-color-entries surf-target eff-surf-color surf-pitches surf-clip-v))
+                          (ze (and (or zeta-reads zeta-writes) (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
+                          (c-hits-d-drawn (and ces drawn-depth
+                                               (some (lambda (e) (some (lambda (d) (rsx-range-may-overlap-p e d)) drawn-depth)) ces)))
+                          (c-hits-d-dirty (and ces dirty-depth
+                                               (some (lambda (e) (some (lambda (d) (rsx-range-may-overlap-p e d)) dirty-depth)) ces)))
+                          (z-hits-c-drawn (and ze drawn-color
+                                               (some (lambda (c) (rsx-range-may-overlap-p ze c)) drawn-color)))
+                          (z-hits-c-dirty (and ze dirty-color
+                                               (some (lambda (c) (rsx-range-may-overlap-p ze c)) dirty-color))))
+                     (when c-hits-d-drawn
+                       (when (some (lambda (e) (some (lambda (d) (eq (rsx-range-overlap-state e d) :unknown)) drawn-depth)) ces)
+                         (pushnew '(:draw-color-depth-alias :unknown-surface-span) assumptions :test #'equal))
                        (pushnew :depth-mem mw))
-                     (when (and ze drawn-color
-                                (some (lambda (c) (rsx-range-overlaps-p ze c)) drawn-color))
-                       (pushnew :color-mem mr)
-                       (when zeta-writes (pushnew :color-mem mw)))
+                     (when c-hits-d-dirty
+                       (setq color-aliases-depth t)
+                       (pushnew :depth-mem mr))
+                     (when z-hits-c-drawn
+                       (when (some (lambda (c) (eq (rsx-range-overlap-state ze c) :unknown)) drawn-color)
+                         (pushnew '(:draw-depth-color-alias :unknown-surface-span) assumptions :test #'equal))
+                       (pushnew :color-mem mw))
+                     (when z-hits-c-dirty
+                       (pushnew :color-mem mr))
+                     ;; Writing to a surface previously sampled as a texture preserves WAR order (:texture-mem)
+                     (when (and sampled-tex
+                                (or (and ces (some (lambda (e) (some (lambda (st) (rsx-range-may-overlap-p e st)) sampled-tex)) ces))
+                                    (and zeta-writes ze (some (lambda (st) (rsx-range-may-overlap-p ze st)) sampled-tex))))
+                       (pushnew :texture-mem mw))
+                     ;; Writing to a surface previously copied out of local GDDR3 preserves cross-queue WAR order
+                     (dolist (cp copied-in-local)
+                       (let ((crng (car cp)))
+                         (when (or (and ces (some (lambda (e) (rsx-range-may-overlap-p e crng)) ces))
+                                   (and zeta-writes ze (rsx-range-may-overlap-p ze crng)))
+                           (when (or (and ces (some (lambda (e) (eq (rsx-range-overlap-state e crng) :unknown)) ces))
+                                     (and zeta-writes ze (eq (rsx-range-overlap-state ze crng) :unknown)))
+                             (pushnew '(:draw-nv0039-war :unknown-span) assumptions :test #'equal))
+                           (dolist (d (cdr cp)) (pushnew d mw)))))
+                     ;; The depth/stencil ROP accesses :depth-mem coherently through :rop-depth itself,
+                     ;; so consecutive depth-tested/depth-masked draws need no ZCULL_SYNC unless this draw
+                     ;; also accesses a still-dirty depth buffer outside :rop-depth (as a texture or colour target).
+                     ;; Likewise, an RTT read that only overlaps already-flushed drawn surfaces needs no extra ROP flush.
+                     (when (and (member :depth-mem mr) (not tex-hits-dirty-depth) (not color-aliases-depth))
+                       (pushnew :rop-depth cu))
+                     (when (and (member :color-mem mr) (not tex-hits-dirty-color) (not z-hits-c-dirty))
+                       (pushnew :rop-color cu))
+                     ;; Planner-mode flush prediction: a dirty cross-kind alias forces a ROP flush before this draw.
+                     (when (and (not verify-p) insert-barriers)
+                       (when c-hits-d-dirty (setq dirty-depth nil))
+                       (when z-hits-c-dirty (setq dirty-color nil)))
                      ;; Record surfaces written by this draw for subsequent render-to-texture & alias checks
                      (dolist (e ces)
                        (pushnew e drawn-color :test #'equal)
@@ -1175,7 +1298,7 @@
                        (pushnew ze dirty-depth :test #'equal)
                        (pushnew ze rt-tex-stale :test #'equal)))
                    (let ((args (list :reads rds :mem-reads mr :mem-writes mw
-                                     :cache-reads cr :cache-dirties cd)))
+                                     :cache-reads cr :cache-dirties cd :cache-uses cu)))
                      (when force-stale (setq args (append args (list :force-stale force-stale))))
                      (when ver-err (setq args (append args (list :verify-error ver-err))))
                      (push (apply #'cmd-tagged it args) out))))
@@ -1184,6 +1307,9 @@
       (setf (getf props :dma-0039-in-val) dma-in
             (getf props :dma-0039-out-val) dma-out
             (getf props :nv0039-off-in) nv0039-off-in
+            (getf props :nv0039-pitch-in) nv0039-pitch-in
+            (getf props :nv0039-line-len) nv0039-line-len
+            (getf props :nv0039-line-cnt) nv0039-line-cnt
             (getf props :tex-units) tex-units
             (getf props :tex-offsets) tex-offsets
             (getf props :tex-rects) tex-rects
@@ -1207,7 +1333,10 @@
             (getf props :drawn-depth) drawn-depth
             (getf props :dirty-color) dirty-color
             (getf props :dirty-depth) dirty-depth
-            (getf props :rt-tex-stale) rt-tex-stale)
+            (getf props :rt-tex-stale) rt-tex-stale
+            (getf props :sampled-tex) sampled-tex
+            (getf props :copied-in-local) copied-in-local
+            (getf props :assumptions) (nreverse assumptions))
       (values (nreverse out) props)))
 
   (defun rsx-initial-state-plan (wanted-items &key context)
@@ -1220,9 +1349,8 @@
      Independently verifies the emitted stream with RSX-VERIFY-ORDER when INSERT-BARRIERS is true.
      -> (values ordered-items final-context report)"
     (let ((ctx (if context (copy-cmd-context context) (make-cmd-context))))
-      (multiple-value-bind (exp _)
+      (multiple-value-bind (exp ann-props)
           (rsx-annotate-stage-draws (rsx-expand-items items) ctx :verify-p nil :insert-barriers insert-barriers)
-        (declare (ignore _))
         (multiple-value-bind (ordered final-ctx rep)
             (cmdplan-solve :rsx exp :context ctx :complete-context complete-context
                            :insert-barriers insert-barriers :allow-barrier allow-barrier)
@@ -1237,8 +1365,11 @@
             (multiple-value-bind (_a next-props)
                 (rsx-annotate-stage-draws filled ctx :verify-p t :insert-barriers nil)
               (declare (ignore _a))
-              (setf (core::cmd-ctx-props final-ctx) next-props)
-              (values filled final-ctx (append rep (list :last-fp fp-out)))))))))
+              (let ((assumptions (getf ann-props :assumptions)))
+                (setf (core::cmd-ctx-props final-ctx) next-props)
+                (values filled final-ctx
+                        (append rep (list :last-fp fp-out)
+                                (when assumptions (list :assumptions assumptions)))))))))))
 
   (defun rsx-plan-stages (stages &key context (complete-context nil) (insert-barriers t) allow-barrier last-fp)
     "Solve a multi-stage RSX command sequence (each stage a list of items, or (:external-write mem ...)),

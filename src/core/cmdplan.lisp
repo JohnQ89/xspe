@@ -470,10 +470,12 @@
         (when (or (member cr (cmd-ctx-stale ctx) :test #'equal)
                   (member cr (getf eff :force-stale) :test #'equal))
           (pushnew cr ni :test #'equal)))
-      ;; 2. Reading memory backed by a dirty :write cache requires flushing that write cache
+      ;; 2. Reading memory backed by a dirty write-back cache requires flushing that cache,
+      ;;    unless the op accesses that memory coherently through the same write-back cache (:cache-uses).
       (dolist (mr (getf eff :mem-reads))
         (dolist (wc (cmd-caches-for-mem isa mr :write))
-          (when (member wc (cmd-ctx-dirty ctx) :test #'equal)
+          (when (and (member wc (cmd-ctx-dirty ctx) :test #'equal)
+                     (not (member wc (getf eff :cache-uses) :test #'equal)))
             (pushnew wc nf :test #'equal))))
       ;; 3. Writing memory that has an active in-flight read on ANOTHER queue requires draining that queue
       (dolist (mw (getf eff :mem-writes))
@@ -803,7 +805,9 @@
               (when (member cr live-stale :test #'equal) (pushnew cr ni :test #'equal)))
             (dolist (mr (getf eff :mem-reads))
               (dolist (wc (cmd-caches-for-mem isa mr :write))
-                (when (member wc live-dirty :test #'equal) (pushnew wc nf :test #'equal))))
+                (when (and (member wc live-dirty :test #'equal)
+                           (not (member wc (getf eff :cache-uses) :test #'equal)))
+                  (pushnew wc nf :test #'equal))))
             (dolist (mw (getf eff :mem-writes))
               (dolist (pair live-in-flight)
                 (when (and (equal (car pair) mw) (not (equal (cdr pair) q)))
