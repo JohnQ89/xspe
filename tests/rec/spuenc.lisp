@@ -13,7 +13,8 @@
 (defvar *moves* (append '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
                           isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32
                           isa.x86::mov.r32.imm32 isa.x86::movzx.r32.r/m8 isa.x86::mov.r/m8.r8)
-                        (loop for tier in *rec-vmove-forms*
+                        ;; and those of a 256-bit value, which a plan of lanes twice as wide has (core/laneplan.lisp)
+                        (loop for tier in (append *rec-vmove-forms* (list (cons :wide *rec-wide-move-forms*)))
                               append (loop for k in (cdr tier)
                                            collect (x86f-name (or (x86-form-named (cdr k))
                                                                   (error "rec_spuenc: the move ~S is no x86 form"
