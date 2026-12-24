@@ -85,17 +85,19 @@ What rests on what:
 | the AIF header; the 3DO header's stack size, flags and name | [ARMAIF]; [3DOAIF] |
 | the folios' names, the vectors' offsets and names, the offsets in a node, list, semaphore, task and KernelBase, the memory flags, the item tags, the error values, the 3DO header's node type | [3DOKIT] alone |
 | the Opera filesystem | [3DOKIT] alone, from discs |
-| the behaviour below | [3DOKIT] alone, from its reading of the disassembled kernel |
+| the four groups below | [3DOKIT] alone, from its reading of the disassembled kernel |
 
-Behaviour that has no second source. A program can see each by making the call; nobody here has done it on a console:
+One source, not seen on a console. A program can see each of these by making the call; what a console answers is asked
+for in issue #4527:
 
-- `AllocSignal` gives the highest free bit from 30 down; bits 0 to 7 are taken from the start, and they and bit 31 are
-  refused. `WaitSignal` waits for bit 2 (abort) as well. `SendSignal` of a bit that is not allocated answers 0.
-- `LockItem` answers `$D57B9117` to a flag other than `SEM_WAIT`. A semaphore that nobody holds has owner -1.
-- `DeleteItem` by another than the owner is `NOTPRIV`, `UnlockItem` by another than the holder `NOTOWNER`.
-  `ItemOpened` answers 0, `NOTFOUND` or, for a first argument that is no task, `BADITEM`.
-- `InsertNodeFromTail` puts a node behind those of its own priority. `RemNode` clears the node's next link, and leaves
-  a node alone whose next link is 0. `memcpy` copies overlapping ranges right.
-- `GetPageSize` is 32768 for DRAM, 2048 for VRAM and 16384 for VRAM with the system's flag.
-- At the entry r5 is argc, r6 argv and r7 KernelBase. Kernel -120 is what a program's startup calls before `main`, and a
-  0 at the stack's top says that there is no command line. Kernel -148 ends the program.
+- **Signals.** `AllocSignal` gives the highest free bit from 30 down; bits 0 to 7 are taken from the start, and they and
+  bit 31 are refused. `WaitSignal` waits for bit 2 (abort) as well. `SendSignal` of a bit that is not allocated
+  answers 0.
+- **Items and semaphores.** `LockItem` answers `$D57B9117` to a flag other than `SEM_WAIT`. A semaphore that nobody
+  holds has owner -1. `DeleteItem` by another than the owner is `NOTPRIV`, `UnlockItem` by another than the holder
+  `NOTOWNER`. `ItemOpened` answers 0, `NOTFOUND` or, for a first argument that is no task, `BADITEM`.
+- **Lists and memory.** `InsertNodeFromTail` puts a node behind those of its own priority. `RemNode` clears the node's
+  next link, and leaves a node alone whose next link is 0. `memcpy` copies overlapping ranges right. `GetPageSize` is
+  32768 for DRAM, 2048 for VRAM and 16384 for VRAM with the system's flag.
+- **Start and end.** At the entry r5 is argc, r6 argv and r7 KernelBase. Kernel -120 is what a program's startup calls
+  before `main`, and a 0 at the stack's top says that there is no command line. Kernel -148 ends the program.
