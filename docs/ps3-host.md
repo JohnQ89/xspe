@@ -32,6 +32,7 @@ The long-term goal is **zero hand-written glue and zero external SDK/compiler lo
   * [Audio](#audio)
   * [Input](#input)
   * [Files and threads](#files-and-threads)
+  * [What the consoles share](#what-the-consoles-share)
   * [The program's folder](#the-programs-folder)
   * [What the core asks of LV2](#what-the-core-asks-of-lv2)
 * [Verification and bring-up gate](#verification-and-bring-up-gate)
@@ -248,6 +249,16 @@ are not documented.
 `XSPE_FILE_HOST=lv2_fs` reads images and saves from `/dev_hdd0/` and `/dev_usb000/` via direct `sys_fs_*` syscalls.
 Threading uses `sys_ppu_thread_*` and LV2 mutex/cond syscalls (single-threaded deterministic scheduler first in
 Phase 1).
+
+### What the consoles share
+
+A console with no C library needs the same host layer whatever its system: the log and the options file, the guest
+memory calls, the files and saves, the screen, and the recompiler's blocks and links. That is in
+`tools/ctil/resolute/console/`, included by the system's own file, which gives it the primitives:
+[conhost.h](../tools/ctil/resolute/console/conhost.h) stands on `gfs_*` (files), `con_tty`, `con_usec`, `con_dir`
+and `con_fatal`, whose errors are the `CON_FS_E*` codes of `concodes.h`;
+[concode.h](../tools/ctil/resolute/console/concode.h) on `con_code_base` and `con_code_put`. `lv2.c`, `scrlv2.c`,
+`mathlv2.c` and `codelv2.c` have what is LV2's: its calls, its threads and locks, its start and end.
 
 ### The program's folder
 
