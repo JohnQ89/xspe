@@ -56,7 +56,8 @@ plan calls the interpreter. So coverage only changes speed, never results.
 | `gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `block.lisp` | the block table, keyed by address and mode; the translator of a guest that gives block.lisp's hooks |
 | `lcode.lisp` | `define-local-code`: the block table of a guest whose code lives in a writable memory of its own (the SPU's local store), blocks found by their words |
-| `spulink.lisp` | a guest whose code an SPU runs, in a kit on LV2 (the switch `rec-spu`): its jobs, its programs, the account that gives work back where jobs do not pay, the comparison with the machine's own steps. It names no guest; the thread itself is [src/os/lv2](../src/os/lv2/README.md)'s |
+| `spuunit.lisp` | the unit that a machine declares (`defunit`, `src/core/unit.lisp`) written for the Cell's SPU by a kit while it runs (the switch `rec-spu`). What of it is the unit's is derived: its instructions from their plans, its code's and its memory's sizes, the slots of its state, the devices' words |
+| `spulink.lisp` | that unit run by an SPU, in a kit on LV2: its pages, its jobs, its programs, the account that gives work back where jobs do not pay, the comparison with the machine's own steps. It names no unit; the thread itself is [src/os/lv2](../src/os/lv2/README.md)'s |
 | `guest.lisp` | `define-rec-guest`, `define-rec-auto-guest`, `define-rec-block-guest`: a guest's interface (its emitters, block ends and hooks, interpreter entries, translator and lookup) made from its declarations, one form a guest |
 | `a32.lisp` | the AArch32 guest's host-neutral glue (below, "AArch32"; its map is derived by `define-auto-regmap`): it gives block.lisp's hooks and is translated by `rec-translate-key` |
 | `a64.lisp` | the A64 guest's host-neutral glue (below, "A64"): its register map is derived via `define-auto-regmap`, its memory the wide space |

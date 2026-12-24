@@ -178,10 +178,11 @@ address; the registers are the machine's (Lisp variables).
   has the RSP take turns with the CPU: the same windows on one thread, the
   same run each time, an interrupt at most one window late. Save states need
   the RSP on the CPU's thread, in step or in turns.
-- The RSP on an SPU, in a PS3 kit that writes code for them (`rspspu.lisp`,
-  the `rec-spu` switch, `docs/ps3-host.md`): an SPU thread takes each run of
-  the RSP in its turn, up to an instruction that is the PPU's, on by itself.
-  What of it is not the N64's is `src/rec/spulink.lisp`.
+- The RSP on an SPU, in a PS3 kit that writes code for them (the `rec-spu`
+  switch, `docs/ps3-host.md`): an SPU thread takes each run of the RSP in
+  its turn, up to an instruction that is the PPU's, on by itself. `sp.lisp`
+  declares what the RSP is (`defunit`); the way to the SPU and back is
+  derived from that (`src/rec/spulink.lisp`).
 
 ### `src/sys/n64/gfx` (the graphics microcode in HLE, an HLE area)
 

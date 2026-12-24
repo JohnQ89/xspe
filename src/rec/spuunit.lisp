@@ -1,14 +1,25 @@
-;;;; spuunit.lisp - straight blocks of the N64's RSP written for one of the Cell's SPUs, by a kit while it runs.
+;;;; spuunit.lisp - a machine's unit (core/unit.lisp) written for one of the Cell's SPUs, by a kit while it runs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4373): the RSP's programs on an SPU. Wanted: DEFUNIT.
 ;;;;
-;;;; (spu-unit-write pc to room) -> bytes, entry, words: the block of the WORDS words of IMEM at PC, its code in guest memory
+;;;; The unit is the one that the machine declares (DEFUNIT); a kit has one. What is of the unit here is derived:
+;;;;
+;;;;   its instructions       each DEFINSN's plans and the forms of its accesses; what ends a job is one with neither, or whose
+;;;;                          effect is no plain word of a device's
+;;;;   where they are         :CODE, whose first word is the one at pc 0: how many there are, and the program's own sizes with them
+;;;;   the memory of a job    :MEMORY, the local store's first bytes
+;;;;   the registers' words   :REGISTERS and their DEFDEVREGs (UNIT-WORDS), at +SPU-UNIT-REGISTERS+ of the state's page
+;;;;   the state of a job     what the instructions name, and the places of DEFCONTROL (SPU-UNIT-SLOTS)
+;;;;
+;;;; Which register of the SPU's holds what is <unit>spum.lisp's. The unit has branches with one delay slot, and a code and a memory
+;;;; that the local store has whole.
+;;;;
+;;;; (spu-unit-write pc to room) -> bytes, entry, words: the block of the WORDS words of the code at PC, written in guest memory
 ;;;; from TO on and at most ROOM bytes. Without a block bytes and entry are 0, and so are words when none starts there that
-;;;; this file can write; with words, it was ROOM that was too little. It ends before a branch, an access to COP0 that does
-;;;; more than read or keep a word (*SPU-UNIT-COP0*), and any instruction with no form here. What is in IMEM is read when it is written: a caller that keeps a
+;;;; this file can write; with words, it was ROOM that was too little. It ends before a branch, an access to a device that does
+;;;; more than read or keep a word, and any instruction with no form here. The code is read when it is written: a caller that keeps a
 ;;;; block keeps it by its words, and only those of the block count. PC is no delay slot's.
 ;;;;
-;;;; The code is for +SPU-PROGRAM+ of the local store, to be entered at ENTRY, and keeps to genspu.lisp's contract: DMEM
+;;;; What is written is for +SPU-PROGRAM+ of the local store, to be entered at ENTRY, and keeps to genspu.lisp's contract: the memory
 ;;;; at 0, the state from +SPU-STATE+, the caller's line at +SPU-LINE+ with `left` in its first word, the way back in r0,
 ;;;; r1 a multiple of 16 and kept. Where `left` is less than the block's instructions nothing runs: reason
 ;;;; +SPU-STOP-LEFT+, count 0. Else the state is written back, its pc behind the block: reason +SPU-STOP-CALLER+, and
@@ -21,7 +32,36 @@
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (setq *spu-guest* 'isa.mips::rsp)
+  (defun spu-unit-name ()
+    "the unit that is written here: the one declared"
+    (if *units* (first (first *units*)) (error "an SPU runs a unit of the machine's, and none is declared (DEFUNIT)")))
+  (defun spu-unit-has (key) (unit-get (spu-unit-name) key))
+  (setq *spu-guest* (spu-unit-has :isa))
+
+  (defconstant +spu-unit-spill+ #xC00)       ; the state's page: its slots, the values that have no register, the devices' words,
+  (defconstant +spu-unit-registers+ #xF00)   ; and the caller's line
+  (defconstant +spu-unit-tables+ #x2C000)    ; in the local store: the shuffle tables, behind the programs, up to
+  (defconstant +spu-unit-jobs+ #x3F000)      ; the program that takes the jobs
+  (defconstant +spu-unit-code-bytes+ (second (spu-unit-has :code)))
+  (defconstant +spu-unit-code-words+ (floor +spu-unit-code-bytes+ 4))
+  (defconstant +spu-unit-code-mask+ (- +spu-unit-code-bytes+ 4))
+  (defparameter *spu-unit-registers* (unit-words (spu-unit-name)) "((function (number [mask]) ...) ...): UNIT-WORDS")
+
+  (defun spu-unit-model-p (form) "a form over the models of the unit's ISA, T or none" (or (null form) (let ((core::*isa-context* *spu-guest*)) (core::static-value form nil))))
+  (defun spu-unit-misfit ()
+    "why the unit declared cannot be written here, nil when it can: what the code below takes for granted of it"
+    (let ((c (find-control (spu-unit-has :isa))) (code (second (spu-unit-has :code))) (memory (spu-unit-has :memory)) (window (+ +spu-window-mask+ 1))
+          (last (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) (unit-words (spu-unit-name))) :initial-value -1)))
+      (cond ((rest *units*) (format nil "an SPU runs one unit of a kit's, and declared are ~{~A~^, ~}" (mapcar #'first *units*)))
+            ((not (and (eql (getf c :delay) 1) (eql (getf c :insn-bytes) 4))) "its branches have not one delay slot, or its instructions not 4 bytes")
+            ((and (getf c :load-delay) (spu-unit-model-p (getf (getf c :load-delay) :when))) "its loads have a delay slot")
+            ((or (rest memory) (/= (second (first memory)) window))
+             (format nil "its :memory is ~{~D~^ and ~} bytes, and its accesses are written for one of ~D (+SPU-WINDOW-MASK+)" (mapcar #'second memory) window))
+            ;; the table of the code's addresses, and at least 64 KiB for what is written of it
+            ((> (+ +spu-program+ code 65536) +spu-unit-tables+) (format nil "its :code of ~D bytes leaves less than 64 KiB of the local store for what is written of it" code))
+            ((> (+ +spu-unit-registers+ (* 4 (+ last 1))) (- +spu-line+ +spu-state+)) (format nil "its register ~D has no room before the caller's line" last)))))
+  (let ((why (spu-unit-misfit))) (when why (error "the unit ~A cannot be written for an SPU: ~A" (spu-unit-name) why)))
+
   (defun spu-unit-file (name)
     "-> where the state has the file or register NAME, the bytes from one element to the next, and an element's bits"
     (multiple-value-bind (at bytes) (spu-slot (core::rf-slot (spu-guest-file (list name)))) (list (- at +spu-state+) bytes (spu-guest-bits (list name))))))
@@ -31,8 +71,11 @@
 (defmacro rec-state-width (slot) (spu-guest-bits (list slot)))
 (defmacro rec-file-off (file n) (let ((f (spu-unit-file file))) `(+ ,(first f) (* ,(second f) ,n))))
 (defmacro rec-file-width (file) (spu-guest-bits (list file)))
-(defmacro spu-unit-pc (key) (- (spu-slot (car (getf (find-control 'isa.mips::rsp) key))) +spu-state+))
-(defmacro spu-unit-gpr-base () (first (spu-unit-file 'gpr)))
+(defmacro spu-unit-pc (key) (- (spu-slot (car (getf (find-control *spu-guest*) key))) +spu-state+))
+(defmacro spu-unit-gpr-base () (first (spu-unit-file (spu-guest-gprs))))
+(defmacro code-pc (pc) "the guest's PC as the code has it: a word's place" `(logand ,pc +spu-unit-code-mask+))
+(defmacro spu-unit-code-at () (first (spu-unit-has :code)))
+(defmacro code-word (pc) "and the word's number" `(ash (code-pc ,pc) -2))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *spu-unit-pair* nil "SPU-UNIT-PAIR's answer")
@@ -48,9 +91,9 @@
                                       :failed (lambda (name why) (list name :refused why)))))))
   (defvar *spu-unit-plain* nil "the instructions of plans alone that have an emitter"))
 
-(defmacro define-spu-unit-plans (isa)
+(defmacro define-spu-unit-plans (&aux (isa *spu-guest*))
   "an emitter for each instruction of ISA that is no branch, has a plan that fits, and writes something or by its
-   description nothing at all (VNOP): what only calls a function of the machine is the caller's (COP0)"
+   description nothing at all (VNOP): what only calls a function of the machine is the caller's"
   (let ((out nil))
     (dolist (r (spu-unit-pair isa))
       (let ((vs (and (not (eq (second r) :refused)) (remove-if-not #'consp (rest r)))) (isel::*prove-isa* isa))
@@ -59,9 +102,9 @@
           (push (first r) *spu-unit-plain*)
           (push (gen-emitter (intern (format nil "SPU-UNIT/~A" (symbol-name (first r))) :rec) (find-insn isa (first r)) vs) out))))
     `(progn ,@(reverse out))))
-(define-spu-unit-plans isa.mips::rsp)
+(define-spu-unit-plans)
 
-(defmacro define-spu-unit-branches (isa)
+(defmacro define-spu-unit-branches (&aux (isa *spu-guest*))
   "the branches of ISA, whose plans have a goal: (spu-unit-branch insn emit), their emitter, which leaves the condition or
    a register's target in a register that is kept over the delay slot; (spu-unit-branch-kind insn), 0 no branch, 1 always
    to (spu-unit-branch-target insn), 2 on the condition, 3 to where the register says; (spu-unit-links-p insn), does it
@@ -81,33 +124,25 @@
             (when (eq (car (car goal)) :branch)
               (push `(,is (let ((isel::pc *rec-insn-pc*) ,@(loop for (f pos width) in (insn-fields insn) collect `(,f (ldb (byte ,width ,pos) insn))))
                             (declare (type u64 isel::pc) (ignorable isel::pc ,@(mapcar #'first (insn-fields insn))))
-                            (logand (wrap 32 ,(second (car goal))) #xFFC)))
+                            (code-pc (wrap 32 ,(second (car goal))))))
                     targets))))))
     `(progn ,@(reverse defs)
             (defun spu-unit-branch (insn emit) (declare (type u32 insn)) (cond ,@emits (t nil)))
             (defun spu-unit-branch-kind (insn) (declare (type u32 insn)) (cond ,@kinds (t 0)))
             (defun spu-unit-branch-target (insn) (declare (type u32 insn)) (cond ,@targets (t 0)))
             (defun spu-unit-links-p (insn) (declare (type u32 insn)) (or ,@links nil)))))
-(define-spu-unit-branches isa.mips::rsp)
-(define-rec-spu-steps spu-unit isa.mips::rsp)
+(define-spu-unit-branches)
+(defmacro define-spu-unit-steps () `(define-rec-spu-steps spu-unit ,*spu-guest*))
+(define-spu-unit-steps)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defconstant +spu-unit-cop0+ #xF00)
-  (defparameter *spu-unit-cop0*
-    '((isa.mips:rsp-cop0-read (0) (1) (2) (3) (4) (5) (6) (8) (9) (10) (11) (13) (14) (15))
-      (isa.mips:rsp-cop0-write (0 #x1FF8) (1 #xFFFFF8)))
-    "((function (number [mask]) ...) ...): the COP0 registers that are only words while the RSP runs, at +SPU-UNIT-COP0+ + 4 n
-     of the state's page: the caller fills all of them before a run, and takes those that are written back after it, of
-     which a write keeps the bits of MASK. Every other access does something, or changes by itself as the clock, 12, and is
-     the caller's. Which do is the devices' fact and moves to their registers' description (#4210, DEVREG-READ-CHANGES-P and
-     DEVREG-PLAIN-STORE)"))
-
-(defmacro define-spu-unit-cop0 (isa)
-  "the emitters of ISA's instructions that call a function of *SPU-UNIT-COP0*, for its numbers alone"
+;; the caller fills the words of *SPU-UNIT-REGISTERS* before a run, and takes those that are written back after it, of which a write
+;; keeps the bits of MASK. Every other access does something, or changes by itself as a clock, and is the caller's
+(defmacro define-spu-unit-registers (&aux (isa *spu-guest*))
+  "the emitters of ISA's instructions that call a function of *SPU-UNIT-REGISTERS*, for its numbers alone"
   (let ((defs nil))
     (dolist (i (isa-insn-list isa))
       (let ((writes (isel::guest-writes i (isel::guest-assumptions i))))
-        (loop for (f . numbers) in *spu-unit-cop0*
+        (loop for (f . numbers) in *spu-unit-registers*
               do (let ((call (cdr (assoc (list :effect f) writes :test #'equal))) (to (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :reg))) writes)) (fn (intern (format nil "SPU-UNIT/~A" (symbol-name (insn-name i))) :rec)))
                    (when call
                      (push (insn-name i) *spu-unit-plain*)
@@ -125,20 +160,20 @@
                                                  (let ((r (rec-gpr-want g)))
                                                    (declare (type u8 r))
                                                    (when (= r +no-reg+) (setq r (rec-temp)))
-                                                   (rec-spu-ctx 4 1 r (+ +spu-unit-cop0+ (* 4 n)))
+                                                   (rec-spu-ctx 4 1 r (+ +spu-unit-registers+ (* 4 n)))
                                                    (rec-gpr-out g r)))
                                               `(let ((r (rec-temp)))
                                                  (declare (type u8 r))
                                                  (rec-mov-imm r (case n ,@(loop for (k mask) in numbers collect (list k mask)) (t 0)))
                                                  (rec-spu (spuw and :rt r :ra r :rb (rec-gpr-in g)))
-                                                 (rec-spu-ctx 4 0 r (+ +spu-unit-cop0+ (* 4 n)))))
+                                                 (rec-spu-ctx 4 0 r (+ +spu-unit-registers+ (* 4 n)))))
                                          t)
                                         (t (rec-need-temps 2) (rec-count g) t)))))
                            defs))))))
     `(progn ,@(reverse defs))))
-(define-spu-unit-cop0 isa.mips::rsp)
+(define-spu-unit-registers)
 
-(defmacro define-spu-unit-native (isa)
+(defmacro define-spu-unit-native (&aux (isa *spu-guest*))
   "(spu-unit-native insn emit): the emitter of the word INSN, nil when it has none or that takes it not"
   `(defun spu-unit-native (insn emit)
      (declare (type u32 insn))
@@ -146,9 +181,9 @@
                                                                :key #'symbol-name :test #'string=)
                    when fn collect `((= (logand insn ,(insn-mask i)) ,(insn-match i)) (,fn insn emit)))
            (t nil))))
-(define-spu-unit-native isa.mips::rsp)
+(define-spu-unit-native)
 
-(defmacro define-spu-unit-goes-on (isa)
+(defmacro define-spu-unit-goes-on (&aux (isa *spu-guest*))
   "(spu-unit-goes-on-p insn): does the instruction after INSN run next, whoever runs INSN: it is no branch and raises nothing"
   `(defun spu-unit-goes-on-p (insn)
      (declare (type u32 insn))
@@ -156,14 +191,14 @@
           (not (or ,@(loop for i in (isa-insn-list isa)
                            when (assoc '(:effect raise) (isel::guest-writes i (isel::guest-assumptions i)) :test #'equal)
                              collect `(= (logand insn ,(insn-mask i)) ,(insn-match i))))))))
-(define-spu-unit-goes-on isa.mips::rsp)
+(define-spu-unit-goes-on)
 
 ;;; ---- a block ------------------------------------------------------------------------------------------------
 
 (defconstant +spu-unit-most+ 48 "the instructions of a block")
 
 (defun spu-unit-start ()
-  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-spill-base* #xC00 *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
+  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
         *rec-spu-at* +spu-program+)
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
   (rec-vbegin-block)
@@ -172,9 +207,9 @@
 (defmacro spu-unit-line (word) `(+ (- +spu-line+ +spu-state+) (* 4 ,word)))
 
 (defun spu-unit-word (pc)
-  "IMEM's word at PC"
+  "the code's word at PC"
   (declare (type u32 pc))
-  (mem-read 32 (+ isa.mips:+rsp-imem+ (logand pc #xFFC))))
+  (mem-read 32 (+ (spu-unit-code-at) (code-pc pc))))
 
 (defun spu-unit-put (off v)
   "the state's or the line's word at OFF = V, through a temporary: no value of the guest is in one here"
@@ -194,13 +229,13 @@
   nil)
 
 (defun spu-unit-write (pc to room)
-  "-> the bytes written at TO, the address to start at, and the words of IMEM that it is made of (the head of this file)"
+  "-> the bytes written at TO, the address to start at, and the words of the code that it is made of (the head of this file)"
   (declare (type u32 pc to room))
-  (let ((n 0) (first (logand pc #xFFC)) (short 0))
+  (let ((n 0) (first (code-pc pc)) (short 0))
     (declare (type u32 n first short))
     (spu-unit-start)
     (loop
-      (when (or (>= n +spu-unit-most+) (>= (+ first (* 4 n)) #x1000)) (return))
+      (when (or (>= n +spu-unit-most+) (>= (+ first (* 4 n)) +spu-unit-code-bytes+)) (return))
       (setq *rec-insn-pc* (+ first (* 4 n)) *rec-insn-index* n)
       (unless (spu-unit-native (spu-unit-word (+ first (* 4 n))) nil) (return))
       (setq n (+ n 1)))
@@ -219,11 +254,11 @@
       (spu-unit-native (spu-unit-word (+ first (* 4 i))) t))
     (rec-flush-dirty)
     ;; as a step leaves them: the two after the pc are the instruction after it
-    (let ((next (logand (+ first (* 4 n)) #xFFC)))
+    (let ((next (code-pc (+ first (* 4 n)))))
       (declare (type u32 next))
       (spu-unit-put (spu-unit-pc :pc) next)
-      (spu-unit-put (spu-unit-pc :npc) (logand (+ next 4) #xFFC))
-      (spu-unit-put (spu-unit-pc :nnpc) (logand (+ next 4) #xFFC)))
+      (spu-unit-put (spu-unit-pc :npc) (code-pc (+ next 4)))
+      (spu-unit-put (spu-unit-pc :nnpc) (code-pc (+ next 4))))
     (spu-unit-answer +spu-stop-caller+ n)
     ;; too little: the branch at SHORT comes here
     (rec-pool-patch short *rec-pos* 0)
@@ -241,16 +276,16 @@
 
 ;;; ---- a program --------------------------------------------------------------------------------------------------
 ;;;
-;;; One content of IMEM as one program, which grows where the RSP goes. It is a piece of guest memory that the caller
+;;; One content of the code as one program, which grows where the unit goes. It is a piece of guest memory that the caller
 ;;; gives, at least +SPU-UNIT-HEAD+ bytes and what follows:
 ;;;
-;;;   0      the words of the head: +SPU-UNIT-USED+ ... below; then a bit for each word of IMEM that the program was made
+;;;   0      the words of the head: +SPU-UNIT-USED+ ... below; then a bit for each word of the code that the program was made
 ;;;          from, and one for each 8 bytes of the state that it reaches
-;;;   256    IMEM's words, right where that bit is set
-;;;   4352   the image of the local store from +SPU-PROGRAM+ on: the table of the code's address for each word of IMEM,
+;;;   +SPU-UNIT-WORDS+  the code's words, right where that bit is set
+;;;   +SPU-UNIT-HEAD+   the image of the local store from +SPU-PROGRAM+ on: the table of where each word of the guest's code is written,
 ;;;          0 for none, then the code, up to the address that the word +SPU-UNIT-USED+ has
 ;;;
-;;; The program holds as long as each of its words is in IMEM (SPU-UNIT-HOLDS-P). It runs with all shuffle tables at
+;;; The program holds as long as each of its words is in the code (SPU-UNIT-HOLDS-P). It runs with all shuffle tables at
 ;;; +SPU-UNIT-TABLES+ of the local store (SPU-UNIT-TABLES), which are the same for every program, and is entered at
 ;;; +SPU-UNIT-ENTRY+ wherever the state's pc is. It returns as a block does, for one reason more: +SPU-STOP-NO-CODE+,
 ;;; nothing is written for the pc yet, and SPU-UNIT-PIECE writes it.
@@ -259,7 +294,7 @@
 ;;; is run. A caller has only to be done with the transfer before it enters; that is no one's habit to keep.
 ;;;
 ;;; Each block takes its instructions off what is left before it does anything, and where that is too few puts them back
-;;; and stops at its begin: so the RSP stops at the same instruction whoever runs it, the caller doing the rest.
+;;; and stops at its begin: so the unit stops at the same instruction whoever runs it, the caller doing the rest.
 ;;; A branch and its slot are one unit. What runs is what was given less what is left.
 ;;;
 ;;; Where the program is full, a pc may stay without code: the caller then makes its steps until there is some again
@@ -270,20 +305,20 @@
 ;;; that block once more, for each instruction where a turn may end. Only where the program itself has jumped into the
 ;;; middle of a block, reason +SPU-STOP-NO-CODE+ after some instructions, is a piece from there one that comes back.
 
-(defconstant +spu-unit-head+ 4352)
 (defconstant +spu-unit-used+ 0)      ; the local store address behind the code
 (defconstant +spu-unit-room+ 4)      ; the local store address that it may reach
 (defconstant +spu-unit-pieces+ 8)    ; how often it grew
 (defconstant +spu-unit-blocks+ 12)
-(defconstant +spu-unit-insns+ 16)    ; the RSP's instructions in its blocks
+(defconstant +spu-unit-insns+ 16)    ; the guest's instructions in its blocks
 (defconstant +spu-unit-loads+ 20)    ; quadwords of the state that its code loads, and stores: registers kept over blocks
 (defconstant +spu-unit-stores+ 24)   ; would take one load and one store for each that is reached (+SPU-UNIT-REACHED+)
 (defconstant +spu-unit-full+ 28)     ; blocks left out for want of room
-(defconstant +spu-unit-made-of+ 64)
-(defconstant +spu-unit-reached+ 192)
-(defconstant +spu-unit-words+ 256)
-(defconstant +spu-unit-entry+ #x4000)
-(defconstant +spu-unit-tables+ #x2C000)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +spu-unit-made-of+ 64)
+  (defconstant +spu-unit-reached+ (+ +spu-unit-made-of+ (* 4 (ceiling +spu-unit-code-words+ 32))))
+  (defconstant +spu-unit-words+ (+ +spu-unit-reached+ 64))
+  (defconstant +spu-unit-head+ (* 16 (ceiling (+ +spu-unit-words+ +spu-unit-code-bytes+) 16)))
+  (defconstant +spu-unit-entry+ (+ +spu-program+ +spu-unit-code-bytes+)))
 
 ;; registers of the SPU's that the program holds from its way in on; no map gives them a role
 (defconstant +spu-unit-left+ 100)
@@ -293,11 +328,15 @@
 (defconstant +spu-unit-t0+ 104)
 (defconstant +spu-unit-t1+ 105)
 
-(declaim (type (simple-array u8 (1024)) *spu-unit-leader*) (type (simple-array u32 (4096)) *spu-unit-fix*) (type u32 *spu-unit-nfix* *spu-unit-p* *spu-unit-dispatch* *spu-unit-stop*))
-(defparameter *spu-unit-leader* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)
-  "of each word of IMEM in the piece being written: 1 a block begins here, 2 and what follows it is known")
-(defparameter *spu-unit-fix* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
-  "the piece's branches to places of the RSP's: the branch's local store address, the place")
+(declaim (type u32 *spu-unit-nfix* *spu-unit-p* *spu-unit-dispatch* *spu-unit-stop*))
+(defmacro define-spu-unit-lists ()
+  `(progn
+     (declaim (type (simple-array u8 (,+spu-unit-code-words+)) *spu-unit-leader*) (type (simple-array u32 (,(* 4 +spu-unit-code-words+))) *spu-unit-fix*))
+     (defparameter *spu-unit-leader* (make-array ,+spu-unit-code-words+ :element-type '(unsigned-byte 8) :initial-element 0)
+       "of each word of the code in the piece being written: 1 a block begins here, 2 and what follows it is known")
+     (defparameter *spu-unit-fix* (make-array ,(* 4 +spu-unit-code-words+) :element-type '(unsigned-byte 32) :initial-element 0)
+       "the piece's branches to places of the guest's: the branch's local store address, the place; two at most for a word")))
+(define-spu-unit-lists)
 (defparameter *spu-unit-nfix* 0)
 (defparameter *spu-unit-p* 0 "the program being written")
 (defparameter *spu-unit-dispatch* 0 "the local store address of the way to the code for the pc in its register")
@@ -307,12 +346,12 @@
 (defun spu-unit-head-set (at v) (declare (type u32 at v)) (mem-write 32 (+ *spu-unit-p* at) v) nil)
 (defun spu-unit-head-add (at v) (declare (type u32 at v)) (spu-unit-head-set at (wrap 32 (+ (spu-unit-head at) v))))
 (defun spu-unit-image (ls) "where the program has the local store's address LS" (declare (type u32 ls)) (wrap 32 (+ *spu-unit-p* +spu-unit-head+ (- ls +spu-program+))))
-(defun spu-unit-code (pc) "the address of the code for IMEM's word at PC, 0: none" (declare (type u32 pc)) (mem-read 32 (spu-unit-image (+ +spu-program+ (logand pc #xFFC)))))
+(defun spu-unit-code (pc) "the address of what is written for the code's word at PC, 0: none" (declare (type u32 pc)) (mem-read 32 (spu-unit-image (+ +spu-program+ (code-pc pc)))))
 
 (defun spu-unit-made-of (pc)
-  "the program is made of IMEM's word at PC"
+  "the program is made of the code's word at PC"
   (declare (type u32 pc))
-  (let* ((k (ash (logand pc #xFFC) -2)) (at (+ +spu-unit-made-of+ (* 4 (ash k -5)))))
+  (let* ((k (code-word pc)) (at (+ +spu-unit-made-of+ (* 4 (ash k -5)))))
     (declare (type u32 k at))
     (spu-unit-head-set at (logior (spu-unit-head at) (wrap 32 (ash 1 (logand k 31)))))
     (spu-unit-head-set (+ +spu-unit-words+ (* 4 k)) (spu-unit-word pc)))
@@ -322,14 +361,14 @@
   "is PC in PROGRAM only as a part of a block that begins before it, or the caller's instruction at its end"
   (declare (type u32 program pc))
   (setq *spu-unit-p* program)
-  (let ((i (ash (logand pc #xFFC) -2)))
+  (let ((i (code-word pc)))
     (and (= (spu-unit-code pc) 0) (logbitp (logand i 31) (spu-unit-head (+ +spu-unit-made-of+ (* 4 (ash i -5))))))))
 
 (defun spu-unit-holds-p (program)
-  "is each word that PROGRAM was made of in IMEM as it was"
+  "is each word that PROGRAM was made of in the code as it was"
   (declare (type u32 program))
   (setq *spu-unit-p* program)
-  (dotimes (i 32 t)
+  (dotimes (i (ceiling +spu-unit-code-words+ 32) t)
     (let ((bits (spu-unit-head (+ +spu-unit-made-of+ (* 4 i)))))
       (declare (type u32 bits))
       (when (/= bits 0)
@@ -373,15 +412,15 @@
   (declare (type u32 pc))
   (let ((r (ash pc -16)))
     (declare (type u32 r))
-    (setf (aref *spu-unit-fix* (* 2 *spu-unit-nfix*)) (spu-unit-here) (aref *spu-unit-fix* (+ (* 2 *spu-unit-nfix*) 1)) (logand pc #xFFC))
+    (setf (aref *spu-unit-fix* (* 2 *spu-unit-nfix*)) (spu-unit-here) (aref *spu-unit-fix* (+ (* 2 *spu-unit-nfix*) 1)) (code-pc pc))
     (setq *spu-unit-nfix* (+ *spu-unit-nfix* 1))
     (rec-spu (if (= r 0) (spuw br :i16 0) (spuw brnz :rt r :i16 0))))
   nil)
 
 (defun spu-unit-leave-at (pc reason)
-  "out, the RSP's next instruction at PC, for REASON"
+  "out, the guest's next instruction at PC, for REASON"
   (declare (type u32 pc reason))
-  (rec-spu (spuw ila :rt +spu-unit-pc+ :i18 (logand pc #xFFC)))
+  (rec-spu (spuw ila :rt +spu-unit-pc+ :i18 (code-pc pc)))
   (rec-spu (spuw il :rt +spu-unit-reason+ :i16 reason))
   (rec-spu (spuw br :i16 (spu-unit-to *spu-unit-stop*)))
   nil)
@@ -405,7 +444,7 @@
     (rec-spu-ctx 4 0 +spu-unit-pc+ (spu-unit-pc :pc))
     ;; as a step leaves them: the two after the pc are the instruction after it
     (rec-spu (spuw ai :rt +spu-unit-t0+ :ra +spu-unit-pc+ :i10 4))
-    (rec-mov-imm +spu-unit-t1+ #xFFC)
+    (rec-mov-imm +spu-unit-t1+ +spu-unit-code-mask+)
     (rec-spu (spuw and :rt +spu-unit-t0+ :ra +spu-unit-t0+ :rb +spu-unit-t1+))
     (rec-spu-ctx 4 0 +spu-unit-t0+ (spu-unit-pc :npc))
     (rec-spu-ctx 4 0 +spu-unit-t0+ (spu-unit-pc :nnpc))
@@ -422,7 +461,7 @@
     (rec-spu-ctx 4 1 +spu-unit-pc+ (spu-unit-pc :pc))
     ;; to the code for the pc
     (setq *spu-unit-dispatch* (spu-unit-here))
-    (rec-mov-imm +spu-unit-t1+ #xFFC)
+    (rec-mov-imm +spu-unit-t1+ +spu-unit-code-mask+)
     (rec-spu (spuw and :rt +spu-unit-pc+ :ra +spu-unit-pc+ :rb +spu-unit-t1+))
     (rec-mov-imm +spu-unit-t0+ +spu-program+)
     (rec-spu (spuw lqx :rt +spu-unit-t1+ :ra +spu-unit-t0+ :rb +spu-unit-pc+))
@@ -440,7 +479,7 @@
   (declare (type u32 at room))
   (when (< room (+ +spu-unit-head+ 8192)) (return-from spu-unit-program 0))
   (spu-unit-begin at)
-  (dotimes (i (ash (+ +spu-unit-head+ 4096) -2)) (mem-write 32 (+ at (* 4 i)) 0))
+  (dotimes (i (ash (+ +spu-unit-head+ +spu-unit-code-bytes+) -2)) (mem-write 32 (+ at (* 4 i)) 0))
   (spu-unit-head-set +spu-unit-used+ +spu-unit-entry+)
   (spu-unit-head-set +spu-unit-room+ (min +spu-unit-tables+ (+ +spu-program+ (- room +spu-unit-head+))))
   (spu-unit-start)
@@ -457,23 +496,23 @@
   (declare (type u32 pc))
   (let* ((w (spu-unit-word pc)) (kind 0))
     (declare (type u32 w kind))
-    (setq *rec-insn-pc* (logand pc #xFFC) kind (spu-unit-branch-kind w))
+    (setq *rec-insn-pc* (code-pc pc) kind (spu-unit-branch-kind w))
     (cond ((= kind 0) (if (spu-unit-native w nil) 1 0))
           ((not (spu-unit-branch w nil)) 0)
           (t (let ((slot (spu-unit-word (+ pc 4))))
                (declare (type u32 slot))
-               (setq *rec-insn-pc* (logand (+ pc 4) #xFFC))
+               (setq *rec-insn-pc* (code-pc (+ pc 4)))
                (if (and (= (spu-unit-branch-kind slot) 0) (spu-unit-native slot nil)) (+ kind 1) 0))))))
 
 (defun spu-unit-scan (pc)
   "the piece from PC on: where blocks begin, along what runs next and along the branches"
   (declare (type u32 pc))
-  (dotimes (i 1024) (setf (aref *spu-unit-leader* i) 0))
-  (setf (aref *spu-unit-leader* (ash (logand pc #xFFC) -2)) 1)
+  (dotimes (i +spu-unit-code-words+) (setf (aref *spu-unit-leader* i) 0))
+  (setf (aref *spu-unit-leader* (code-word pc)) 1)
   (let ((again t))
     (loop
       (setq again nil)
-      (dotimes (i 1024)
+      (dotimes (i +spu-unit-code-words+)
         (when (= (aref *spu-unit-leader* i) 1)
           (setf (aref *spu-unit-leader* i) 2)
           (when (= (spu-unit-code (* 4 i)) 0)
@@ -495,7 +534,7 @@
                       ;; behind it: where a condition does not hold, and where a call comes back to
                       (when (or (= u 3) (spu-unit-links-p w)) (spu-unit-leads (+ at 8))))
                     (return))
-                  (setq at (logand (+ at 4) #xFFC) n (+ n 1))
+                  (setq at (code-pc (+ at 4)) n (+ n 1))
                   (when (spu-unit-begins-p at) (return))
                   ;; one that is long is two
                   (when (>= n (- +spu-unit-most+ 2)) (spu-unit-leads at) (return))))))))
@@ -505,11 +544,11 @@
 (defun spu-unit-begins-p (pc)
   "does a block begin at PC, in this piece or in the program so far"
   (declare (type u32 pc))
-  (or (/= (aref *spu-unit-leader* (ash (logand pc #xFFC) -2)) 0) (/= (spu-unit-code pc) 0)))
+  (or (/= (aref *spu-unit-leader* (code-word pc)) 0) (/= (spu-unit-code pc) 0)))
 
 (defun spu-unit-leads (pc)
   (declare (type u32 pc))
-  (let ((i (ash (logand pc #xFFC) -2))) (when (= (aref *spu-unit-leader* i) 0) (setf (aref *spu-unit-leader* i) 1)))
+  (let ((i (code-word pc))) (when (= (aref *spu-unit-leader* i) 0) (setf (aref *spu-unit-leader* i) 1)))
   nil)
 
 (defun spu-unit-block (pc)
@@ -522,7 +561,7 @@
     (loop
       (setq *rec-insn-index* n unit (spu-unit-at at))
       (when (/= unit 1) (return))
-      (setq n (+ n 1) at (logand (+ at 4) #xFFC))
+      (setq n (+ n 1) at (code-pc (+ at 4)))
       (when (or (spu-unit-begins-p at) (>= n (- +spu-unit-most+ 2))) (return)))
     (setq plain n)
     (when (> unit 1) (setq n (+ n 2)))
@@ -535,12 +574,12 @@
       (rec-choose-hot)
       (rec-load-hot-entry)
       (dotimes (i plain)
-        (setq *rec-insn-pc* (logand (+ pc (* 4 i)) #xFFC) *rec-insn-index* i)
+        (setq *rec-insn-pc* (code-pc (+ pc (* 4 i))) *rec-insn-index* i)
         (spu-unit-native (spu-unit-word *rec-insn-pc*) t))
       (when (> unit 1)
         (setq *rec-insn-pc* at *rec-insn-index* plain)
         (spu-unit-branch (spu-unit-word at) t)
-        (setq kept (aref *rec-kept* 0) *rec-insn-pc* (logand (+ at 4) #xFFC) *rec-insn-index* (+ plain 1))
+        (setq kept (aref *rec-kept* 0) *rec-insn-pc* (code-pc (+ at 4)) *rec-insn-index* (+ plain 1))
         (spu-unit-native (spu-unit-word *rec-insn-pc*) t))
       (setq *rec-reserved* 0)
       (rec-flush-dirty))
@@ -550,7 +589,7 @@
       (2 (setq *rec-insn-pc* at) (spu-unit-go (spu-unit-branch-target (spu-unit-word at))))
       (3 (setq *rec-insn-pc* at)
          (spu-unit-go (logior (ash kept 16) (spu-unit-branch-target (spu-unit-word at))))
-         (spu-unit-go (logand (+ at 8) #xFFC)))
+         (spu-unit-go (code-pc (+ at 8))))
       (t (rec-mov +spu-unit-pc+ kept)
          (rec-spu (spuw br :i16 (spu-unit-to *spu-unit-dispatch*)))))
     (when (> n 0)
@@ -588,7 +627,7 @@
   nil)
 
 (defun spu-unit-piece (program pc)
-  "write what the RSP reaches from PC on and PROGRAM does not have yet, behind what it has -> the local store addresses
+  "write what the guest reaches from PC on and PROGRAM does not have yet, behind what it has -> the local store addresses
    that are new, first and past the last; the table before them has changed too. 0 and 0: there was no room, or it is there"
   (declare (type u32 program pc))
   (spu-unit-begin program)
@@ -599,8 +638,8 @@
     (spu-unit-start)
     (spu-unit-scan pc)
     ;; the one asked for before the others: it is the one that runs, whatever room there is
-    (when (= (spu-unit-code pc) 0) (when (= (spu-unit-block (logand pc #xFFC)) 0) (spu-unit-head-add +spu-unit-full+ 1)))
-    (dotimes (i 1024)
+    (when (= (spu-unit-code pc) 0) (when (= (spu-unit-block (code-pc pc)) 0) (spu-unit-head-add +spu-unit-full+ 1)))
+    (dotimes (i +spu-unit-code-words+)
       (when (and (/= (aref *spu-unit-leader* i) 0) (= (spu-unit-code (* 4 i)) 0))
         (when (= (spu-unit-block (* 4 i)) 0) (spu-unit-head-add +spu-unit-full+ 1))))
     (spu-unit-tie)
@@ -614,34 +653,73 @@
         (values 0 0)
         (progn (spu-unit-head-add +spu-unit-pieces+ 1) (values first (spu-unit-head +spu-unit-used+))))))
 
-;;; ---- who runs them ----------------------------------------------------------------------------------------------
+;;; ---- the state of a job ------------------------------------------------------------------------------------------
+;;; Each register file that an instruction names, and what DEFCONTROL has between two instructions. A file
+;;; that an instruction names which goes to a device or ends the unit's run goes with every job; the others stay on the state's
+;;; page until an instruction of the caller's names one of them (SPU-UNIT-KEPT-P), or the run ends.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun spu-unit-reached ()
-    "((from . to) ...): what of the state's page an instruction of the RSP reads or writes, COP0's words, and the caller's line"
-    (let ((names nil) (files (core::find-regs 'isa.mips::rsp)))
-      (labels ((note (f) (when f (pushnew f names)))
-               (walk (x)
-                 (cond ((consp x)
-                        (case (car x)
-                          (:reg (note (core::regs-file 'isa.mips::rsp 'gpr)))
-                          (:rf (note (core::regs-file 'isa.mips::rsp (second x)))))
-                        (walk (car x)) (walk (cdr x)))
-                       ((and x (symbolp x)) (note (find x files :key #'core::rf-slot))))))
-        (dolist (i (isa-insn-list 'isa.mips::rsp)) (walk (isel::guest-writes i (isel::guest-assumptions i)))))
-      (append (loop for f in names
-                    collect (multiple-value-bind (at bytes) (spu-slot (core::rf-slot f)) (cons (- at +spu-state+) (+ (- at +spu-state+) (* bytes (or (core::rf-count f) 1))))))
-              (loop for key in '(:pc :npc :nnpc)
-                    collect (multiple-value-bind (at bytes) (spu-slot (car (getf (find-control 'isa.mips::rsp) key))) (cons (- at +spu-state+) (+ (- at +spu-state+) bytes))))
-              (list (cons +spu-unit-cop0+ (+ +spu-unit-cop0+ 64)) (cons (- +spu-line+ +spu-state+) (+ (- +spu-line+ +spu-state+) 16)))))))
+  (defun spu-unit-names (insn)
+    "the register files that INSN names, and whether it goes with every job"
+    (let ((names nil) (files (core::find-regs *spu-guest*)) (writes (isel::guest-writes insn (isel::guest-assumptions insn))))
+      (if (eq writes :unknown)
+          (values files t)
+          (labels ((note (f) (when f (pushnew f names)))
+                   (walk (x)
+                     (cond ((consp x)
+                            (case (car x)
+                              (:reg (note (find :gpr files :key #'core::rf-role)))
+                              (:rf (note (core::regs-file *spu-guest* (second x)))))
+                            (walk (car x)) (walk (cdr x)))
+                           ((and x (symbolp x)) (note (find x files :key #'core::rf-slot))))))
+            (walk writes)
+            (values names (find-if (lambda (w) (and (consp (car w)) (eq (caar w) :effect) (or (eq (cadar w) 'raise) (member (cadar w) (first (spu-unit-has :registers))))))
+                                   writes))))))
 
-;; COPY brings code or tables to the local store: from, how many bytes, to. RUN brings DMEM and the state, enters the
-;; program, says that it begins to write, and takes them back
-(defmacro define-spu-unit-jobs (enter)
+  (defun spu-unit-slots ()
+    "((accessor offset bytes elements kind) ...) in the state's order, ELEMENTS nil for a single one; KIND :job goes with every job, :kept
+     stays on the page until it is named, :flag is the caller's alone, which no program reads or writes, and :next goes with a job but
+     is nobody's between two instructions"
+    (let ((all nil) (job nil) (c (find-control *spu-guest*)) (out nil))
+      (dolist (i (isa-insn-list *spu-guest*))
+        (multiple-value-bind (names own) (spu-unit-names i) (setq all (union names all)) (when own (setq job (union names job)))))
+      (flet ((slot (accessor n kind)
+               (multiple-value-bind (at bytes) (spu-slot accessor) (push (list accessor (- at +spu-state+) bytes n kind) out)))
+             (accessor (place) (car place)))
+        (dolist (f all) (slot (core::rf-slot f) (core::rf-count f) (if (member f job) :job :kept)))
+        (loop for (key kind) in '((:pc :job) (:npc :job) (:nnpc :next) (:taken :flag))
+              do (when (getf c key) (slot (accessor (getf c key)) nil kind)))
+        (destructuring-bind (&key flag taken-only taken kind target ((:when kinds)) &allow-other-keys) (getf c :delay-state)
+          (when flag (slot (accessor flag) nil :flag))
+          (when (and taken taken-only (spu-unit-model-p taken-only)) (slot (accessor taken) nil :flag))
+          (when (and kind kinds (spu-unit-model-p kinds)) (slot (accessor kind) nil :flag) (slot (accessor target) nil :flag))))
+      (sort out #'< :key #'second)))
+  (defparameter *spu-unit-slots* (spu-unit-slots))
+  (let ((end (loop for (nil at bytes n) in *spu-unit-slots* maximize (+ at (* bytes (or n 1))))))
+    (when (> end +spu-unit-spill+) (error "the unit ~A cannot be written for an SPU: its state has ~D bytes, more than ~D" (spu-unit-name) end +spu-unit-spill+)))
+
+  (defun spu-unit-reached ()
+    "((from . to) ...): what of the state's page the instructions read or write, the registers' words, and the caller's line"
+    (append (loop for (nil at bytes n kind) in *spu-unit-slots* unless (eq kind :flag) collect (cons at (+ at (* bytes (or n 1)))))
+            (list (cons +spu-unit-registers+ (+ +spu-unit-registers+ (* 4 (+ 1 (reduce #'max (mapcan (lambda (f) (mapcar #'first (rest f))) *spu-unit-registers*) :initial-value -1)))))
+                  (cons (- +spu-line+ +spu-state+) (+ (- +spu-line+ +spu-state+) 16))))))
+
+(defmacro spu-unit-kept-p (word)
+  "may the instruction WORD name a register file that stays on the state's page? By the bits that every instruction of the unit is told by"
+  (let* ((insns (isa-insn-list *spu-guest*)) (mask (reduce #'logand (mapcar #'insn-mask insns))) (kept (loop for (accessor nil nil nil kind) in *spu-unit-slots* when (eq kind :kept) collect accessor)))
+    `(case (logand ,word ,mask)
+       (,(sort (remove-duplicates (loop for i in insns when (some (lambda (f) (member (core::rf-slot f) kept)) (spu-unit-names i)) collect (logand (insn-match i) mask))) #'<) t)
+       (t nil))))
+
+;;; ---- who runs them ----------------------------------------------------------------------------------------------
+
+;; COPY brings code or tables to the local store: from, how many bytes, to. RUN brings the memory and the state,
+;; enters the program, says that it begins to write, and takes back the state and, where the unit writes it, the memory
+(defmacro define-spu-unit-jobs (enter &aux (memory (first (spu-unit-has :memory))))
   `(define-spu-jobs spu-unit-jobs
-     :at #x3F000 :own #x3F800 :given (data state line) :wait :line :queue line :mark (line 128)
+     :at ,+spu-unit-jobs+ :own ,(+ +spu-unit-jobs+ #x800) :given (data state line) :wait :line :queue line :mark (line 128)
      :kinds ((copy (:get (:word 3) (:word 1) (:word 2)))
-             (run (:get 0 data #x1000) (:get ,+spu-state+ state (:ranges ,@(spu-unit-reached))) (:enter ,(eval enter))
-                  (:begin (line 256)) (:put 0 data #x1000) (:put ,+spu-state+ state (:ranges ,@(spu-unit-reached))))
+             (run ,@(when (member :read (cddr memory)) `((:get 0 data ,(second memory)))) (:get ,+spu-state+ state (:ranges ,@(spu-unit-reached))) (:enter ,(eval enter))
+                  (:begin (line 256)) ,@(when (member :write (cddr memory)) `((:put 0 data ,(second memory)))) (:put ,+spu-state+ state (:ranges ,@(spu-unit-reached))))
              (end (:leave #x102)))))
 (define-spu-unit-jobs +spu-unit-entry+)

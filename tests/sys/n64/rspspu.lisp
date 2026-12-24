@@ -1,12 +1,15 @@
-;;;; rspspu.lisp - the RSP on an SPU as the machine of the N64 uses it (src/sys/n64/rspspu.lisp), against the RSP's own steps.
+;;;; rspspu.lisp - the RSP on an SPU as the machine of the N64 declares it (DEFUNIT, src/sys/n64/sp.lisp), against the RSP's own steps.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; First what is derived from the declaration: the devices' words, the state of a job, the pages.
 ;;;;
 ;;;; LV2 is here: seven of its calls, an SPU's thread being this repository's executor of the SPU, which runs while the PPU
 ;;;; asks for the time. The RSP's program fetches one of two overlays by DMA in each turn, reads the DMA registers back, calls
 ;;;; the overlay, which works on vectors, two of its instructions the PPU's, and stores DMEM's results to RDRAM. It runs in windows of odd lengths: after each
 ;;;; one the registers, DMEM, COP0 and the count are what they are with the RSP's own steps, or the window is named.
 ;;;;
-;;;; Then the same with --rsp-spu-check; and what a user sees where LV2 gives no SPU, at the first call and at a later one.
+;;;; Then the same with --rsp-spu-check; and what a user sees where LV2 gives no SPU, at the first call and at a later one, where
+;;;; there is nothing to compare, and in a kit with no code for an SPU.
 ;;;;
 ;;;; And a program that only waits, in a small loop, while the CPU asks for its state every few instructions: hardly a job may
 ;;;; go out for it, none in which nothing runs, and the SPU has to be back when a program works again.
@@ -16,6 +19,28 @@
 ;;;; of it, or a part, where nobody can say what the RSP's memory is and the run ends.
 
 (in-package :sys.n64)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (import (mapcar (lambda (n) (intern n :spulink))
+                  '("+LINE+" "SPU-WHILE-OVER" "*SPU-SEQ*" "*SPU-RUNS*" "*SPU-RAN*" "*SPU-NO-RUN*" "*SPU-WHILES*" "*SPU-WHILE-RAN*" "*SPU-CHECKED*" "*SPU-BAD*"))))
+(run:define-unit-options rsp)
+(defun run:machine-frames () *frames*)
+
+(let ((*print-pretty* nil) (*package* (find-package :isa.mips)))
+  (format t "words of the devices' registers: ~{~S~^~%  ~}~%" rec-spu::*spu-unit-registers*)
+  (format t "a job's state, by accessor, offset, bytes, elements: ~{~%  ~S~}~%" rec-spu::*spu-unit-slots*)
+  (format t "an instruction may name what stays on the page when its ~S~%" (cdr (macroexpand-1 '(rec-spu::spu-unit-kept-p word))))
+  (format t "the pages: ~{~{~(~A~) ~X~}~^, ~}~%" (spulink::pages)))
+(flet ((say-with (key value)
+         (let ((*units* (list (copy-list (first *units*))))) (setf (getf (cdr (first *units*)) key) value) (format t "refused: ~A~%" (rec-spu::spu-unit-misfit)))))
+  (say-with :memory '((#x04000000 #x2000 :read :write)))
+  (say-with :memory '((#x04000000 #x1000 :read) (#x04001000 #x1000 :read :write)))
+  (say-with :code '(#x04000000 #x20000 :read))
+  (let ((*units* (list (first *units*) (cons 'other (rest (first *units*)))))) (format t "refused: ~A~%" (rec-spu::spu-unit-misfit)))
+  (format t "and for the RSP as it is: ~A~%" (rec-spu::spu-unit-misfit))
+  (let ((*units* (list (copy-list (first *units*)))))
+    (setf (getf (cdr (first *units*)) :pages) '(#x04010000 #x04060000))
+    (format t "pages from 4010000 to 4060000 have room for ~D programs, and as they are for ~D~%" (second (assoc 'spulink::+most+ (spulink::pages))) spulink::+most+)))
 
 (defvar *link-spu* nil "the SPU's executor while its thread runs")
 (defvar *link-image* 0)
@@ -31,7 +56,7 @@
 
 (defun link-at (p) "guest memory's address of a pointer that LV2 is given" (ldb (byte 32 0) p))
 
-(defun link-word (at) "the job's word at AT behind the line" (mem-read 32 (+ +spu-line+ at)))
+(defun link-word (at) "the job's word at AT behind the line" (mem-read 32 (+ +line+ at)))
 (defun link-ends ()
   "the thread's last steps, and it is gone"
   (when *link-last*
@@ -196,7 +221,13 @@
     (format t "LV2 refuses ~D: open ~D, its calls ~A~%" refused (rsp-unit-open 0) (reverse *link-calls*))
     (link-say "and then" steps (link-run))
     (link-close))
-  (format t "with a comparison asked for: open ~D~%" (rsp-unit-open 5))
+  (setq *rsp-unit-check* 5)
+  (format t "with a comparison asked for: ~D~%" (run:unit-begin rsp))
+  (setq *rsp-unit-off* 1)
+  (format t "and without an SPU by the command line: ~D~%" (run:unit-begin rsp))
+  (setq *rsp-unit-check* 0)
+  (format t "and without either: ~D~%" (run:unit-begin rsp))
+  (setq *rsp-unit-off* 0)
   (setq *link-refused* 0)
   (link-close)
   ;; the thread's end: LV2 ends it, with nothing, all or a part of its job written; it had ended by itself; and LV2
@@ -218,3 +249,9 @@
       (when (= *n64-stop* 0) (link-say (if (eq last :copy) "an SPU that LV2 holds back in a copy" "an SPU that LV2 holds back from the seventh window to the tenth") steps on)))
     (setq *link-refused* 0 *link-why* #x8001000A)
     (link-close)))
+
+;; a kit that writes no code for an SPU has DEFUNIT's own function
+(defun rsp-unit-open (check) (declare (ignore check)) 2)
+(format t "without code for an SPU: ~D~%" (run:unit-begin rsp))
+(setq *rsp-unit-check* 5)
+(format t "and with a comparison asked for: ~D~%" (run:unit-begin rsp))

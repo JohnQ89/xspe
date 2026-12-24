@@ -1,7 +1,7 @@
 ;;;; spujobs.lisp - the program that takes jobs on an SPU (src/rec/spujobs.lisp) in the SPU's own executor, this file its caller.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Main memory is guest memory. A job is written as src/sys/n64/rspspu.lisp writes it, the SPU runs until its mark is
+;;;; Main memory is guest memory. A job is written as src/rec/spulink.lisp writes it, the SPU runs until its mark is
 ;;;; there, and every byte of the local store and of main memory that the job does not name has to be as before. Our MFC
 ;;;; does each command at once, so what only another order would break is not seen here: the commands of a job are printed.
 

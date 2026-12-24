@@ -51,7 +51,7 @@
 
 (defun sg-check (cpu word rounds)
   "how many of ROUNDS states WORD's list gives another end state for than the RSP; nil with no list"
-  (let ((fns (sg-functions (spu-guest-vector-writes word))) (bad 0))
+  (let ((fns (sg-functions (spu-guest-writes 'isa.mips::rsp word))) (bad 0))
     (when fns
       (dotimes (r rounds bad)
         (sg-fill cpu)

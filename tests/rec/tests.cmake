@@ -789,7 +789,8 @@ xspe_eval_test(rec_spumem ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 # the RSP's blocks written for the SPU by the kit's own recompiler (spukit.lisp): the bytes, and each block run against
 # the RSP's own step and against genspu.lisp's program of the same words; then the writer lowered to C, whose bytes are
 # the evaluator's
-set(rec_spukit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
+set(rec_spukit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/rspunit.lisp)
 foreach(f package emitspu spujobs spuguest genspu regmap)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()

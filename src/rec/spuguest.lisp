@@ -14,7 +14,7 @@
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(spu-guest-writes spu-guest-vector-writes))
+  (export 'spu-guest-writes)
 
   (defun word-insn (isa word)
     "the instruction of ISA that WORD is, nil for none"
@@ -95,8 +95,4 @@
                          collect (let* ((word (and (consp v) (eq (car v) :word))) (x (if word (second v) v))
                                         (x (walk (if (reads-table-p x) (isel::lane-normal x) x))))
                                    (cons r (isel::simp (if word (spu-guest-word x) x)))))))
-          (append (reverse steps) out)))))
-
-  (defun spu-guest-vector-writes (word)
-    "SPU-GUEST-WRITES of WORD, an instruction of the N64's RSP"
-    (spu-guest-writes 'isa.mips::rsp word)))
+          (append (reverse steps) out))))))

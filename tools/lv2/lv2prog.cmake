@@ -40,7 +40,7 @@ function(xspe_lv2_lisp_host out src)
         ${src}/src/os/lv2/struct.lisp ${src}/src/hostisa/body.lisp ${src}/src/os/lv2/host.lisp PARENT_SCOPE)
 endfunction()
 
-# appended to LIST: LV2's thread, and what of the link to it is no machine's own
+# appended to LIST: LV2's thread, and the link to it, which the machine's DEFUNIT says all of
 function(xspe_lv2_spu_link list src)
     set(${list} ${${list}} ${src}/src/os/lv2/sputhread.lisp ${src}/src/rec/spulink.lisp PARENT_SCOPE)
 endfunction()

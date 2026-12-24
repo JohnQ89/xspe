@@ -8,6 +8,10 @@
 
 (in-package :rec)
 
+;; asked by spuunit.lisp, before which a test's file may set them
+(defvar *spu-unit-names* nil "the instructions to search a plan for, nil for all")
+(defvar *spu-unit-prove* t "T: only plans that are proved. A test that runs every block may do without")
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *spu-host-tiles* nil "operation -> tile")
 
