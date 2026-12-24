@@ -17,7 +17,7 @@ endif()
 if(TEST_SYS STREQUAL \"Windows\")
     set(WIN32 TRUE)
     set(APPLE FALSE)
-elseif(TEST_SYS STREQUAL \"Darwin\")
+elseif(TEST_SYS MATCHES \"^(Darwin|iOS)$\")
     set(WIN32 FALSE)
     set(APPLE TRUE)
 else()
@@ -42,6 +42,7 @@ if(DEFINED TEST_KIT_CC)
 endif()
 include(\"\${XSPE_SRC}/cmake/switch.cmake\")
 message(STATUS \"HOSTS: win=\${XSPE_WINDOW_HOST_IS} in=\${XSPE_INPUT_HOST_IS} aud=\${XSPE_AUDIO_HOST_IS} med=\${XSPE_MEDIA_HOST_IS} net=\${XSPE_NET_HOST_IS} file=\${XSPE_FILE_HOST_IS} wait=\${XSPE_WAIT_HOST_IS}\")
+message(STATUS \"SHM_ALIAS: \${XSPE_SHM_ALIAS}\")
 message(STATUS \"CACHE: win=\${XSPE_WINDOW_HOST} in=\${XSPE_INPUT_HOST} aud=\${XSPE_AUDIO_HOST} med=\${XSPE_MEDIA_HOST} net=\${XSPE_NET_HOST} file=\${XSPE_FILE_HOST} wait=\${XSPE_WAIT_HOST}\")
 ")
 
@@ -160,6 +161,13 @@ check_hosts(mac-native-mtl
 check_hosts(mac-native-nosdl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
     "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
+
+# arm64 Apple has 16 KiB pages: no shared-memory alias by default, on iOS as on macOS
+foreach(s Darwin iOS)
+    check_hosts(shm-${s}-a64
+        "-DTEST_SYS=${s};-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
+        "SHM_ALIAS: OFF")
+endforeach()
 
 # MS-DOS: direct display, dos input, pcm audio, no media/net, int21 file, native wait
 check_hosts(dos-native
