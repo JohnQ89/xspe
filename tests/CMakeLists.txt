@@ -2417,6 +2417,8 @@ if(Python3_Interpreter_FOUND)
     # trees; then the build's own binary, each option and setting its --help lists
     add_test(NAME docs_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-docs.py)
     add_test(NAME ci_check_docs COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-docs.py)
+    # what a change's plan searches found against those before it (tools/ci/plan-compare.py), on small plan sets
+    add_test(NAME ci_plan_compare COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-plan-compare.py)
     # the sys/ boundary guard (tools/ci/check-sys.py): keeps GPU/CPU host backend specifics out of src/sys/
     add_test(NAME sys_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-sys.py)
     add_test(NAME ci_check_sys COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-sys.py)

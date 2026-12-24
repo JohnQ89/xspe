@@ -812,6 +812,11 @@ and says how many of each. An instruction that the set says has no plan has
 none here: it runs in the interpreter, which is right whoever says so. The solver's own answers are in no set: a false "no
 counterexample" would make each proof empty.
 
+What a change makes dearer or loses, only a search of the kits shows:
+`tools/ci/plan-compare.py NEW OLD` compares the plan files of two runs of
+xspe-ci's `plans.yml`, by instruction and by the conditions of its variants,
+and exits 1 when something is dearer or lost.
+
 A set's plan holds, but it may not be the cheapest: only a search finds what
 a new tile or a new price makes cheaper. So `auto` looks at the tree's own
 work, which is what differs from the nearest commit of a remote's main:
