@@ -20,6 +20,9 @@
   ;; by residue, class and pass: the book, or -1
   (books (make-array #.(* +vb-configs+ 64 8) :element-type '(signed-byte 16) :initial-element 0)
    :type (simple-array (signed-byte 16) (#.(* +vb-configs+ 64 8))))
+  ;; the residue being set up: by class, the passes that have a book
+  (cascade (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
   ;; a packet's classes of the partitions, of each vector
   (class (make-array #.(* +vb-channels+ +vb-half+) :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (#.(* +vb-channels+ +vb-half+))))
@@ -40,9 +43,8 @@
          (end (br-read br 24))
          (psize (+ (br-read br 24) 1))
          (classes (+ (br-read br 6) 1))
-         (classbook (br-read br 8))
-         (cascades (stage-alloc 64)))
-    (declare (type u32 begin end psize classes classbook cascades))
+         (classbook (br-read br 8)))
+    (declare (type u32 begin end psize classes classbook))
     (when (or (= (br-eop br) 1) (>= classbook (bk-count bk))) (return-from vb-residue-setup +vorbis-e-residue+))
     (when (= (vb-power-fits classes (aref (bk-dim bk) classbook) (aref (bk-entries bk) classbook)) 0)
       (return-from vb-residue-setup +vorbis-e-residue+))
@@ -52,9 +54,9 @@
       (let ((low (br-read br 3)) (high 0))
         (declare (type u32 low high))
         (when (= (br-flag br) 1) (setq high (br-read br 5)))
-        (mem-write 8 (+ cascades i) (+ (* high 8) low))))
+        (setf (aref (rs-cascade rs) i) (+ (* high 8) low))))
     (dotimes (i classes)
-      (let ((cascade (mem-read 8 (+ cascades i))))
+      (let ((cascade (aref (rs-cascade rs) i)))
         (declare (type u32 cascade))
         (dotimes (j 8)
           (let ((book -1))

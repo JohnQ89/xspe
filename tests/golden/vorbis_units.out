@@ -63,6 +63,7 @@ no framing bit: -3
 comments first: -3
 identification cut short: -3
 three headers: 0
+  they take no staging memory ok
 a fourth: -2
 setup fault 1: -6
 setup fault 2: -6
