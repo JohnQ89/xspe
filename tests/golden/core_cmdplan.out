@@ -3,5 +3,6 @@ scrambled solve: 11 cmds ordered, verified ok
 cache cover: surgical costs verified (50, 80, 120, 5000)
 multi-stage: 30 total cmds across 7 stages, verified ok
 negative verify: all 7 violation classes caught
+joint cover (80 vs 100, >16 barriers), mid-stage state, unknown refusal: ok
 core_cmdplan: ok
 [exit 0]

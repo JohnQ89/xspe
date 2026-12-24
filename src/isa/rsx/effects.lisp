@@ -8,7 +8,7 @@
 ;;;;   - memory  : memory domains read or written (:color-mem :depth-mem :vertex-mem :index-mem
 ;;;;               :texture-mem :fp-mem :host-mem :label-mem :report-mem :notify-mem);
 ;;;;   - caches  : read caches (:vertex-cache :tex-l2 :fp-cache) and write-back caches
-;;;;               (:rop-color :rop-depth), priced from RSX-NV47 (:est clocks in cost.lisp);
+;;;;               (:rop-color :rop-depth), priced from *RSX-BARRIER-SPECS* (RSX-NV47 in cost.lisp);
 ;;;;   - queue   : engine queue (:3d :channel :dma :2d :display), scoped batches (SET_BEGIN_END),
 ;;;;               and scope-forbidden waits/invalidations.
 ;;;;
@@ -21,26 +21,22 @@
 ;;;;      invalidations are likewise kept outside SET_BEGIN_END.
 ;;;;   3. A flip (GCM_FLIP_COMMAND / GCM_FLIP_HEAD) clobbers 3D state on console hardware, so the
 ;;;;      next draw must re-emit its required 3D context state.
-;;;;   4. NV0039 / NV3089 reading a drawn surface flushes :rop-color first (xspe model fix c99189e82;
-;;;;      console probes sent WAIT_FOR_IDLE before copies).
+;;;;   4. NV0039 / NV3089 reading a drawn surface flushes :rop-color (or :rop-depth when reading zeta)
+;;;;      first (xspe model fix c99189e82; console probes sent WAIT_FOR_IDLE before copies).
 ;;;;   5. Patching fragment program memory (NV308A_COLOR) between 3D draws drains :3d (WAIT_FOR_IDLE)
 ;;;;      before writing :fp-mem and reloads :fp-cache (SET_SHADER_PROGRAM) after ([PSL1GHT]).
-;;;;   6. Updating :vertex-mem or :texture-mem invalidates :vertex-cache / :tex-l2 at :est clock costs
-;;;;      from RSX-NV47 (cost.lisp). Cache-cover cost is exact per hazard (not globally across hazards).
+;;;;   6. Updating :vertex-mem or :texture-mem (or sampling a drawn colour/depth surface offset)
+;;;;      flushes dirty ROPs and invalidates :vertex-cache / :tex-l2 using the single canonical
+;;;;      *RSX-BARRIER-SPECS* table from cost.lisp and core's shared WEIGHTED-SET-COVER.
+;;;;   7. Unmodelled RSX methods are refused by name by cmdplan rather than accepted silently.
 ;;;;
 ;;;; BY HAND (#3422): the method effect table below is written beside DEFMETHOD-RSX and RSX-REG-READS
-;;;; rather than derived automatically from the method bodies and pass-host barrier table in cost.lisp.
-;;;; Wanted: derive method register reads/writes from DEFMETHOD-RSX and share barrier costs with cost.lisp.
+;;;; rather than derived automatically from the method bodies. Wanted: derive register reads/writes
+;;;; automatically from DEFMETHOD-RSX.
 
 (in-package :isa.rsx)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-
-  ;;; ---- Costs read directly from declarative RSX-NV47 cost model (cost.lisp) --------------------------
-
-  (defun rsx-clock-cost (class &optional (fallback 1))
-    (let ((e (cost-class-entry 'rsx-nv47 class)))
-      (if e (round (cost-rtp e)) fallback)))
 
   ;;; ---- State resource groups ------------------------------------------------------------------------
 
@@ -52,7 +48,7 @@
 
   (defparameter *rsx-3d-neutral-state-resources*
     '(:window-offset :window-clip :clip-depth :color-mask :color-mask-mrt
-      :depth-test :depth-mask :stencil-test :blend-enable :alpha-test :logic-op
+      :depth-test :depth-mask :stencil-test :blend-enable :alpha-test :logic-op-enable
       :cull-enable :front-face :dither :user-clip :shade-mode :zmin-max
       :vp-timeout :tex-coord-control :vertex-arrays)
     "3D state resources that have safe neutral hardware defaults on a fresh or post-flip context.")
@@ -65,15 +61,31 @@
       :fp-program :fp-control)
     "3D state resources that a draw reads (surface, viewport, scissor, VP, FP).")
 
+  (defparameter *rsx-optional-raster-state-resources*
+    '(:depth-func :depth-bounds-enable :depth-bounds-min :depth-bounds-max
+      :blend-sfactor :blend-dfactor :blend-eq :blend-color :blend-color2 :blend-enable-mrt
+      :alpha-func :alpha-ref :logic-op :cull-face
+      :stencil-func :stencil-ref :stencil-func-mask :stencil-mask
+      :stencil-op-fail :stencil-op-zfail :stencil-op-zpass
+      :two-sided-stencil :back-stencil-mask :back-stencil-func :back-stencil-ref
+      :back-stencil-func-mask :back-stencil-op-fail :back-stencil-op-zfail :back-stencil-op-zpass
+      :poly-offset-fill :poly-offset-point :poly-offset-line :poly-offset-scale :poly-offset-bias
+      :msaa-control :poly-mode-front :poly-mode-back :line-width :line-stipple
+      :line-stipple-pattern :point-size :restart-enable :restart-index :vtx-freq-div)
+    "Optional 3D raster/depth/stencil/blend state resources with neutral defaults; when written in a stage,
+     draws read them so mid-stage changes stay strictly between draws.")
+
   (defparameter *rsx-3d-state-resources*
     (append (list :object-3d)
             *rsx-dma-3d-resources*
             *rsx-3d-neutral-state-resources*
             *rsx-3d-draw-goal-resources*
+            *rsx-optional-raster-state-resources*
             '(:vp-load :vp-const-load :vp-consts :vtx-attr :vertex-arrays-offset :index-array
               :clear-color :clear-zstencil :clear-rect :batch-topology
-              :depth-func :blend-func :blend-eq :alpha-func :cull-face
-              :tex-0 :tex-1 :tex-2 :tex-3 :tex-4 :tex-5 :tex-6 :tex-7))
+              :tex-0 :tex-1 :tex-2 :tex-3 :tex-4 :tex-5 :tex-6 :tex-7
+              :tex-8 :tex-9 :tex-10 :tex-11 :tex-12 :tex-13 :tex-14 :tex-15
+              :vtex-0 :vtex-1 :vtex-2 :vtex-3))
     "All 3D state resources clobbered by a display flip on real PS3 hardware [README.md].")
 
   (defparameter *rsx-draw-base-reads*
@@ -98,7 +110,12 @@
   (defun rsx-tex-unit-key (idx)
     (let ((u (logand (or idx 0) 15)))
       (case u (0 :tex-0) (1 :tex-1) (2 :tex-2) (3 :tex-3) (4 :tex-4) (5 :tex-5) (6 :tex-6) (7 :tex-7)
+        (8 :tex-8) (9 :tex-9) (10 :tex-10) (11 :tex-11) (12 :tex-12) (13 :tex-13) (14 :tex-14) (15 :tex-15)
         (otherwise (intern (format nil "TEX-~D" u) :keyword)))))
+
+  (defun rsx-vtex-unit-key (idx)
+    (case (logand (or idx 0) 3)
+      (0 :vtex-0) (1 :vtex-1) (2 :vtex-2) (otherwise :vtex-3)))
 
   (defun rsx-resolve-method-effect (isa item base)
     "Refine BASE effect plist for RSX methods whose semantics depend on their argument or element index."
@@ -156,11 +173,15 @@
            (when has-z (pushnew :clear-zstencil reads) (pushnew :depth-mem mw) (pushnew :rop-depth cd))
            (setf (getf e :reads) reads (getf e :mem-writes) mw (getf e :cache-dirties) cd)
            e))
+        ;; Vertex texture unit registers write their per-unit resource (:vtex-0 .. :vtex-3)
+        ((and (> (length s) 25) (string= (subseq s 0 25) "NV4097_SET_VERTEX_TEXTURE"))
+         (let ((e (copy-list base)))
+           (setf (getf e :writes) (list (rsx-vtex-unit-key idx)))
+           e))
         ;; Fragment texture unit registers write their per-unit resource (:tex-0 .. :tex-15)
         ((and (> (length s) 18) (string= (subseq s 0 18) "NV4097_SET_TEXTURE"))
-         (let ((e (copy-list base))
-               (uk (rsx-tex-unit-key idx)))
-           (setf (getf e :writes) (list uk))
+         (let ((e (copy-list base)))
+           (setf (getf e :writes) (list (rsx-tex-unit-key idx)))
            e))
         (t base))))
 
@@ -181,6 +202,10 @@
     "Validate NAME exists in *RSX-METHODS* and register its effects in core's :rsx command ISA."
     (rsx-find-method name)
     (apply #'core::register-cmd-effect :rsx name props))
+
+  ;; 0. Explicitly declared hardware no-ops (known to have no state/memory/cache effect)
+  (dolist (m '(NV4097_NO_OPERATION NV4097_PIPE_NOP NV4097_PM_TRIGGER))
+    (rsx-register-effect m :queue :3d :reads '(:object-3d) :cost 0 :no-effect t :role-rank 50))
 
   ;; 1. 3D Object & DMA context bindings (must precede all 3D memory/program/surface use)
   (rsx-register-effect 'NV4097_SET_OBJECT
@@ -259,42 +284,67 @@
   (rsx-register-effect 'NV4097_SET_WINDOW_CLIP_VERTICAL
     :queue :3d :reads '(:object-3d) :writes '(:window-clip) :forbids '(:batch) :cost 1 :role-rank 26)
 
-  ;; 4. Fixed-function raster, depth, stencil, blend, alpha, logic-op, colour mask (with neutral defaults)
-  (dolist (entry '((NV4097_SET_COLOR_MASK              :color-mask      #x01010101)
-                   (NV4097_SET_COLOR_MASK_MRT          :color-mask-mrt  0)
-                   (NV4097_SET_DEPTH_TEST_ENABLE       :depth-test      0)
-                   (NV4097_SET_DEPTH_MASK              :depth-mask      0)
-                   (NV4097_SET_DEPTH_FUNC              :depth-func      #x201)
-                   (NV4097_SET_STENCIL_TEST_ENABLE     :stencil-test    0)
-                   (NV4097_SET_STENCIL_FUNC            :stencil-func    #x207)
-                   (NV4097_SET_STENCIL_FUNC_REF        :stencil-func    0)
-                   (NV4097_SET_STENCIL_FUNC_MASK       :stencil-func    #xFF)
-                   (NV4097_SET_STENCIL_MASK            :stencil-func    #xFF)
-                   (NV4097_SET_STENCIL_OP_FAIL         :stencil-func    #x1E00)
-                   (NV4097_SET_STENCIL_OP_ZFAIL        :stencil-func    #x1E00)
-                   (NV4097_SET_STENCIL_OP_ZPASS        :stencil-func    #x1E00)
-                   (NV4097_SET_POLY_OFFSET_FILL_ENABLE :poly-offset     0)
-                   (NV4097_SET_POLYGON_OFFSET_SCALE_FACTOR :poly-offset 0)
-                   (NV4097_SET_POLYGON_OFFSET_BIAS     :poly-offset     0)
-                   (NV4097_SET_BLEND_ENABLE            :blend-enable    0)
-                   (NV4097_SET_BLEND_FUNC_SFACTOR      :blend-func      #x00010001)
-                   (NV4097_SET_BLEND_FUNC_DFACTOR      :blend-func      0)
-                   (NV4097_SET_BLEND_EQUATION          :blend-eq        #x80068006)
-                   (NV4097_SET_BLEND_COLOR             :blend-color     0)
-                   (NV4097_SET_ALPHA_TEST_ENABLE       :alpha-test      0)
-                   (NV4097_SET_ALPHA_FUNC              :alpha-func      #x207)
-                   (NV4097_SET_ALPHA_REF               :alpha-func      0)
-                   (NV4097_SET_LOGIC_OP_ENABLE         :logic-op        0)
-                   (NV4097_SET_LOGIC_OP                :logic-op        #x1503)
-                   (NV4097_SET_CULL_FACE_ENABLE        :cull-enable     0)
-                   (NV4097_SET_CULL_FACE               :cull-face       #x405)
-                   (NV4097_SET_FRONT_FACE              :front-face      #x901)
-                   (NV4097_SET_DITHER_ENABLE           :dither          0)
-                   (NV4097_SET_USER_CLIP_PLANE_CONTROL :user-clip       0)
-                   (NV4097_SET_SHADE_MODE              :shade-mode      #x1D01)
-                   (NV4097_SET_ZMIN_MAX_CONTROL        :zmin-max        #x10)
-                   (NV4097_SET_TRANSFORM_TIMEOUT       :vp-timeout      #x0020FFFF)
-                   (NV4097_SET_TEX_COORD_CONTROL       :tex-coord-control 0)))
+  ;; 4. Fixed-function raster, depth, stencil, blend, alpha, logic-op, colour mask (distinct register keys + defaults)
+  (dolist (entry '((NV4097_SET_COLOR_MASK                  :color-mask            #x01010101)
+                   (NV4097_SET_COLOR_MASK_MRT              :color-mask-mrt        0)
+                   (NV4097_SET_DEPTH_TEST_ENABLE           :depth-test            0)
+                   (NV4097_SET_DEPTH_MASK                  :depth-mask            0)
+                   (NV4097_SET_DEPTH_FUNC                  :depth-func            #x201)
+                   (NV4097_SET_DEPTH_BOUNDS_TEST_ENABLE    :depth-bounds-enable   0)
+                   (NV4097_SET_DEPTH_BOUNDS_MIN            :depth-bounds-min      0)
+                   (NV4097_SET_DEPTH_BOUNDS_MAX            :depth-bounds-max      #x3F800000)
+                   (NV4097_SET_STENCIL_TEST_ENABLE         :stencil-test          0)
+                   (NV4097_SET_STENCIL_FUNC                :stencil-func          #x207)
+                   (NV4097_SET_STENCIL_FUNC_REF            :stencil-ref           0)
+                   (NV4097_SET_STENCIL_FUNC_MASK           :stencil-func-mask     #xFF)
+                   (NV4097_SET_STENCIL_MASK                :stencil-mask          #xFF)
+                   (NV4097_SET_STENCIL_OP_FAIL             :stencil-op-fail       #x1E00)
+                   (NV4097_SET_STENCIL_OP_ZFAIL            :stencil-op-zfail      #x1E00)
+                   (NV4097_SET_STENCIL_OP_ZPASS            :stencil-op-zpass      #x1E00)
+                   (NV4097_SET_TWO_SIDED_STENCIL_TEST_ENABLE :two-sided-stencil   0)
+                   (NV4097_SET_BACK_STENCIL_MASK           :back-stencil-mask     #xFF)
+                   (NV4097_SET_BACK_STENCIL_FUNC           :back-stencil-func     #x207)
+                   (NV4097_SET_BACK_STENCIL_FUNC_REF       :back-stencil-ref      0)
+                   (NV4097_SET_BACK_STENCIL_FUNC_MASK      :back-stencil-func-mask #xFF)
+                   (NV4097_SET_BACK_STENCIL_OP_FAIL        :back-stencil-op-fail  #x1E00)
+                   (NV4097_SET_BACK_STENCIL_OP_ZFAIL       :back-stencil-op-zfail #x1E00)
+                   (NV4097_SET_BACK_STENCIL_OP_ZPASS       :back-stencil-op-zpass #x1E00)
+                   (NV4097_SET_POLY_OFFSET_FILL_ENABLE     :poly-offset-fill      0)
+                   (NV4097_SET_POLY_OFFSET_POINT_ENABLE    :poly-offset-point     0)
+                   (NV4097_SET_POLY_OFFSET_LINE_ENABLE     :poly-offset-line      0)
+                   (NV4097_SET_POLYGON_OFFSET_SCALE_FACTOR :poly-offset-scale     0)
+                   (NV4097_SET_POLYGON_OFFSET_BIAS         :poly-offset-bias      0)
+                   (NV4097_SET_BLEND_ENABLE                :blend-enable          0)
+                   (NV4097_SET_BLEND_ENABLE_MRT            :blend-enable-mrt      0)
+                   (NV4097_SET_BLEND_FUNC_SFACTOR          :blend-sfactor         #x00010001)
+                   (NV4097_SET_BLEND_FUNC_DFACTOR          :blend-dfactor         0)
+                   (NV4097_SET_BLEND_EQUATION              :blend-eq              #x80068006)
+                   (NV4097_SET_BLEND_COLOR                 :blend-color           0)
+                   (NV4097_SET_BLEND_COLOR2                :blend-color2          0)
+                   (NV4097_SET_ALPHA_TEST_ENABLE           :alpha-test            0)
+                   (NV4097_SET_ALPHA_FUNC                  :alpha-func            #x207)
+                   (NV4097_SET_ALPHA_REF                   :alpha-ref             0)
+                   (NV4097_SET_LOGIC_OP_ENABLE             :logic-op-enable       0)
+                   (NV4097_SET_LOGIC_OP                    :logic-op              #x1503)
+                   (NV4097_SET_CULL_FACE_ENABLE            :cull-enable           0)
+                   (NV4097_SET_CULL_FACE                   :cull-face             #x405)
+                   (NV4097_SET_FRONT_FACE                  :front-face            #x901)
+                   (NV4097_SET_DITHER_ENABLE               :dither                0)
+                   (NV4097_SET_USER_CLIP_PLANE_CONTROL     :user-clip             0)
+                   (NV4097_SET_SHADE_MODE                  :shade-mode            #x1D01)
+                   (NV4097_SET_ZMIN_MAX_CONTROL            :zmin-max              #x10)
+                   (NV4097_SET_TRANSFORM_TIMEOUT           :vp-timeout            #x0020FFFF)
+                   (NV4097_SET_TEX_COORD_CONTROL           :tex-coord-control     0)
+                   (NV4097_SET_ANTI_ALIASING_CONTROL       :msaa-control          #xFFFF0000)
+                   (NV4097_SET_FRONT_POLYGON_MODE          :poly-mode-front       #x1B02)
+                   (NV4097_SET_BACK_POLYGON_MODE           :poly-mode-back        #x1B02)
+                   (NV4097_SET_LINE_WIDTH                  :line-width            #x8)
+                   (NV4097_SET_LINE_STIPPLE                :line-stipple          0)
+                   (NV4097_SET_LINE_STIPPLE_PATTERN        :line-stipple-pattern  #xFFFF)
+                   (NV4097_SET_POINT_SIZE                  :point-size            #x3F800000)
+                   (NV4097_SET_RESTART_INDEX_ENABLE        :restart-enable        0)
+                   (NV4097_SET_RESTART_INDEX               :restart-index         #xFFFFFFFF)
+                   (NV4097_SET_FREQUENCY_DIVIDER_OPERATION :vtx-freq-div          0)))
     (destructuring-bind (m res init) entry
       (rsx-register-effect m
         :queue :3d :reads '(:object-3d) :writes (list res) :forbids '(:batch)
@@ -330,7 +380,7 @@
   (rsx-register-effect 'NV4097_SET_SHADER_PACKER
     :queue :3d :reads '(:object-3d) :writes '(:fp-packer) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 42)
 
-  ;; 6. Vertex arrays, index arrays, and textures
+  ;; 6. Vertex arrays, index arrays, fragment textures, and vertex textures
   (rsx-register-effect 'NV4097_SET_VERTEX_DATA_ARRAY_FORMAT
     :queue :3d :reads '(:object-3d) :writes '(:vertex-arrays) :forbids '(:batch) :cost 1
     :initial-items (loop for i below 16 collect (list (list 'NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i) 2))
@@ -355,34 +405,55 @@
       :queue :3d :reads '(:object-3d :dma-a :dma-b) :writes '(:tex-0) :forbids '(:batch)
       :cost (rsx-method-cost m) :role-rank 46))
 
-  ;; 7. Cache invalidations, pipeline flushes, and barriers (priced from RSX-NV47!)
-  (rsx-register-effect 'NV4097_INVALIDATE_VERTEX_CACHE_FILE
-    :queue :3d :reads '(:object-3d) :cache-invalidates '(:vertex-cache) :forbids '(:batch)
-    :cost (rsx-clock-cost :vtx-inv 40) :barrier-args '(0) :barrier-p t :role-rank 52)
+  (dolist (m '(NV4097_SET_VERTEX_TEXTURE_OFFSET NV4097_SET_VERTEX_TEXTURE_FORMAT
+               NV4097_SET_VERTEX_TEXTURE_ADDRESS NV4097_SET_VERTEX_TEXTURE_CONTROL0
+               NV4097_SET_VERTEX_TEXTURE_CONTROL3 NV4097_SET_VERTEX_TEXTURE_FILTER
+               NV4097_SET_VERTEX_TEXTURE_IMAGE_RECT NV4097_SET_VERTEX_TEXTURE_BORDER_COLOR))
+    (rsx-register-effect m
+      :queue :3d :reads '(:object-3d :dma-a :dma-b) :writes '(:vtex-0) :forbids '(:batch)
+      :cost (rsx-method-cost m) :role-rank 46))
+
+  ;; 7. Cache invalidations, pipeline flushes, and barriers (single canonical table *RSX-BARRIER-SPECS* in cost.lisp!)
+  (dolist (b *rsx-barrier-specs*)
+    (let ((m (getf b :method)))
+      (unless (eq m 'NV0039_BUFFER_NOTIFY)
+        (rsx-register-effect m
+          :queue :3d
+          :reads (or (getf b :reads) '(:object-3d))
+          :mem-writes (getf b :mem-writes)
+          :cache-flushes (getf b :cache-flushes)
+          :cache-invalidates (getf b :cache-invalidates)
+          :drains (getf b :drains)
+          :forbids '(:batch)
+          :cost (rsx-clock-cost (getf b :cost-class))
+          :barrier-args (or (getf b :barrier-args) '(0))
+          :barrier-p (and (getf b :barrier-p) t)
+          :post-op (and (getf b :post-op) t)
+          :role-rank (or (getf b :role-rank) 52)))))
+
   (rsx-register-effect 'NV4097_INVALIDATE_VERTEX_FILE
     :queue :3d :reads '(:object-3d) :cache-invalidates '(:vertex-cache) :forbids '(:batch)
     :cost (rsx-clock-cost :vtx-inv 40) :barrier-args '(0) :barrier-p nil :role-rank 52)
-  (rsx-register-effect 'NV4097_INVALIDATE_L2
-    :queue :3d :reads '(:object-3d) :cache-invalidates '(:tex-l2) :forbids '(:batch)
-    :cost (rsx-clock-cost :tex-inv 60) :barrier-args '(1) :barrier-p t :role-rank 52)
   (rsx-register-effect 'NV4097_INVALIDATE_ZCULL
     :queue :3d :reads '(:object-3d) :forbids '(:batch)
     :cost (rsx-clock-cost :zcull-inv 80) :barrier-p nil :role-rank 52)
-  (rsx-register-effect 'NV4097_ZCULL_SYNC
-    :queue :3d :reads '(:object-3d) :cache-flushes '(:rop-depth) :forbids '(:batch)
-    :cost (rsx-clock-cost :zcull-inv 80) :barrier-args '(0) :barrier-p t :role-rank 52)
-  (rsx-register-effect 'NV4097_TEXTURE_READ_SEMAPHORE_RELEASE
-    :queue :3d :reads '(:object-3d :dma-semaphore :sem-4097-offset) :mem-writes '(:label-mem)
-    :forbids '(:batch) :post-op t
-    :cost (rsx-clock-cost :sem-release 200) :barrier-p nil :role-rank 85)
-  (rsx-register-effect 'NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE
-    :queue :3d :reads '(:object-3d :dma-semaphore :sem-4097-offset) :mem-writes '(:label-mem)
-    :cache-flushes '(:rop-color :rop-depth) :forbids '(:batch) :post-op t
-    :cost (rsx-clock-cost :sem-release 200) :barrier-p nil :role-rank 85)
-  (rsx-register-effect 'NV4097_WAIT_FOR_IDLE
-    :queue :3d :reads '(:object-3d)
-    :cache-flushes '(:rop-color :rop-depth) :drains '(:3d :2d :dma)
-    :forbids '(:batch) :cost (rsx-clock-cost :wait-idle 6000) :barrier-args '(0) :barrier-p t :role-rank 86)
+
+  ;; Reports & notifies
+  (rsx-register-effect 'NV4097_NOTIFY
+    :queue :3d :reads '(:object-3d :dma-notifies) :mem-writes '(:notify-mem)
+    :forbids '(:batch) :post-op t :cost 2 :role-rank 84)
+  (rsx-register-effect 'NV4097_CLEAR_REPORT_VALUE
+    :queue :3d :reads '(:object-3d) :writes '(:report-counter) :forbids '(:batch) :cost 1 :role-rank 48)
+  (rsx-register-effect 'NV4097_SET_ZPASS_PIXEL_COUNT_ENABLE
+    :queue :3d :reads '(:object-3d) :writes '(:zpass-enable) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 30)
+  (rsx-register-effect 'NV4097_SET_ZCULL_STATS_ENABLE
+    :queue :3d :reads '(:object-3d) :writes '(:zcull-stats-enable) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 30)
+  (rsx-register-effect 'NV4097_GET_REPORT
+    :queue :3d :reads '(:object-3d :dma-report) :mem-writes '(:report-mem)
+    :forbids '(:batch) :post-op t :cost 4 :role-rank 84)
+  (rsx-register-effect 'NV4097_SET_RENDER_ENABLE
+    :queue :3d :reads '(:object-3d :dma-report) :writes '(:render-enable) :mem-reads '(:report-mem)
+    :forbids '(:batch) :cost 2 :role-rank 32)
 
   ;; 8. Clears, draws, and immediate vertex methods
   (rsx-register-effect 'NV4097_SET_COLOR_CLEAR_VALUE
@@ -438,6 +509,8 @@
   ;; 9. NV0039 memory-to-memory DMA engine
   (rsx-register-effect 'NV0039_SET_OBJECT
     :queue :dma :writes '(:object-0039) :forbids '(:batch) :cost 1 :initial '(#x31337303) :role-rank 6)
+  (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_NOTIFIES
+    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-notifies) :forbids '(:batch) :cost 2 :role-rank 12)
   (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_BUFFER_IN
     :queue :dma :reads '(:object-0039) :writes '(:dma-0039-in) :forbids '(:batch) :cost 2 :role-rank 12)
   (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_BUFFER_OUT
@@ -455,20 +528,27 @@
   ;; 10. NV3062 / NV309E / NV308A / NV3089 2D surface & CPU-to-VRAM upload / blit engines
   (rsx-register-effect 'NV3062_SET_OBJECT
     :queue :2d :writes '(:object-3062) :forbids '(:batch) :cost 1 :initial '(#x313371C3) :role-rank 6)
-  (dolist (m '(NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN NV3062_SET_OFFSET_DESTIN
-               NV3062_SET_COLOR_FORMAT NV3062_SET_PITCH NV309E_SET_CONTEXT_DMA_IMAGE
-               NV309E_SET_FORMAT NV309E_SET_OFFSET))
+  (rsx-register-effect 'NV309E_SET_OBJECT
+    :queue :2d :writes '(:object-309e) :forbids '(:batch) :cost 1 :initial '(#x31337A73) :role-rank 6)
+  (rsx-register-effect 'NV308A_SET_OBJECT
+    :queue :2d :writes '(:object-308a) :forbids '(:batch) :cost 1 :initial '(#x31337808) :role-rank 6)
+  (rsx-register-effect 'NV3089_SET_OBJECT
+    :queue :2d :writes '(:object-3089) :forbids '(:batch) :cost 1 :initial '(#x313371C4) :role-rank 6)
+  (dolist (m '(NV3062_SET_CONTEXT_DMA_NOTIFIES NV3062_SET_CONTEXT_DMA_IMAGE_SOURCE
+               NV3062_SET_OFFSET_SOURCE NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN NV3062_SET_OFFSET_DESTIN
+               NV3062_SET_COLOR_FORMAT NV3062_SET_PITCH NV309E_SET_CONTEXT_DMA_NOTIFIES
+               NV309E_SET_CONTEXT_DMA_IMAGE NV309E_SET_FORMAT NV309E_SET_OFFSET))
     (rsx-register-effect m :queue :2d :writes '(:surf-2d-dst) :forbids '(:batch) :cost 1 :role-rank 46))
-  (dolist (m '(NV308A_POINT NV308A_SIZE_OUT NV308A_SIZE_IN NV308A_SET_COLOR_FORMAT NV308A_SET_OPERATION
-               NV308A_SET_CONTEXT_SURFACE))
+  (dolist (m '(NV308A_SET_CONTEXT_DMA_NOTIFIES NV308A_POINT NV308A_SIZE_OUT NV308A_SIZE_IN
+               NV308A_SET_COLOR_FORMAT NV308A_SET_OPERATION NV308A_SET_CONTEXT_SURFACE))
     (rsx-register-effect m :queue :2d :writes '(:cpu-img-cfg) :forbids '(:batch) :cost 1 :role-rank 48))
   (rsx-register-effect 'NV308A_COLOR
     :queue :2d :reads '(:surf-2d-dst :cpu-img-cfg) :mem-writes '(:fp-mem)
     :forbids '(:batch) :cost 3 :role-rank 58)
-  (dolist (m '(NV3089_SET_CONTEXT_DMA_IMAGE NV3089_SET_CONTEXT_SURFACE NV3089_SET_COLOR_FORMAT
-               NV3089_SET_OPERATION NV3089_CLIP_POINT NV3089_CLIP_SIZE NV3089_IMAGE_OUT_POINT
-               NV3089_IMAGE_OUT_SIZE NV3089_DS_DX NV3089_DT_DY NV3089_IMAGE_IN_SIZE
-               NV3089_IMAGE_IN_FORMAT NV3089_IMAGE_IN_OFFSET))
+  (dolist (m '(NV3089_SET_CONTEXT_DMA_NOTIFIES NV3089_SET_CONTEXT_DMA_IMAGE NV3089_SET_CONTEXT_SURFACE
+               NV3089_SET_COLOR_FORMAT NV3089_SET_OPERATION NV3089_CLIP_POINT NV3089_CLIP_SIZE
+               NV3089_IMAGE_OUT_POINT NV3089_IMAGE_OUT_SIZE NV3089_DS_DX NV3089_DT_DY
+               NV3089_IMAGE_IN_SIZE NV3089_IMAGE_IN_FORMAT NV3089_IMAGE_IN_OFFSET))
     (rsx-register-effect m :queue :2d :writes '(:blit-2d-cfg) :forbids '(:batch) :cost 1 :role-rank 48))
   (rsx-register-effect 'NV3089_IMAGE_IN
     :queue :2d :reads '(:surf-2d-dst :blit-2d-cfg) :mem-reads '(:color-mem) :mem-writes '(:texture-mem)
@@ -509,7 +589,8 @@
   (defun rsx-expand-packed-item (item)
     "Expand an incrementing multi-argument RSX-ASSEMBLE item (e.g. (NV4097_SET_CONTEXT_DMA_A v0 v1 ...))
      into individual per-method items so the effect solver can inspect and order each register write.
-     Leaves single-word items, arrayed multi-word writes (like SET_TRANSFORM_PROGRAM), :ni, and tagged ops intact."
+     Leaves single-word items, arrayed multi-word writes (like SET_TRANSFORM_PROGRAM), :ni, :external-write,
+     and tagged ops intact."
     (if (or (cmd-tagged-p item) (not (consp item)) (keywordp (car item)))
         (list item)
         (let* ((head (cmd-item-head item))
@@ -562,125 +643,332 @@
         ((and in-main out-main)   (values '(:host-mem) '(:host-mem)))
         (t (values nil nil)))))
 
-  (defun rsx-annotate-stage-draws (items ctx)
-    "Reflect active cross-stage and in-stage modes (texture units, depth, blend, VP constants,
-     optional raster state written in-stage, and NV0039 DMA transfer domains) on untagged items."
-    (let* ((props (copy-list (core::cmd-ctx-props ctx)))
-           (tex-units (copy-list (getf props :tex-units)))
-           (has-vp-c (or (getf props :vp-consts-active)
-                         (member :vp-consts (cmd-ctx-known ctx))))
-           (has-depth (or (getf props :depth-active) nil))
-           (has-blend (or (getf props :blend-active) nil))
-           (dma-in (getf props :dma-0039-in-val))
-           (dma-out (getf props :dma-0039-out-val))
-           (stage-extra-reads nil)
-           (has-vtx-attr nil))
-      ;; Scan stage items for mode enables, texture units, optional state mutations, and NV0039 DMA handles
-      (dolist (it items)
-        (let* ((h (cmd-item-head it))
-               (nm (and h (symbol-name h)))
-               (a (cmd-item-args it))
-               (idx (cmd-item-index it)))
-          (when nm
-            (cond
-              ((search "SET_TEXTURE_" nm)
-               (pushnew (rsx-tex-unit-key (or idx 0)) tex-units))
-              ((string= nm "NV4097_SET_TRANSFORM_CONSTANT")
-               (setq has-vp-c t))
-              ((or (string= nm "NV4097_SET_DEPTH_TEST_ENABLE") (string= nm "NV4097_SET_DEPTH_MASK"))
-               (when (integerp (first a))
-                 (if (/= (first a) 0) (setq has-depth t) (setq has-depth nil))))
-              ((string= nm "NV4097_SET_BLEND_ENABLE")
-               (when (integerp (first a))
-                 (if (/= (first a) 0) (setq has-blend t) (setq has-blend nil))))
-              ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_IN")
-               (when (integerp (first a)) (setq dma-in (first a))))
-              ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_OUT")
-               (when (integerp (first a)) (setq dma-out (first a))))
-              ((member nm '("NV4097_SET_CULL_FACE" "NV4097_SET_ALPHA_FUNC" "NV4097_SET_ALPHA_REF"
-                            "NV4097_SET_BLEND_COLOR" "NV4097_SET_STENCIL_FUNC" "NV4097_SET_STENCIL_FUNC_REF"
-                            "NV4097_SET_STENCIL_FUNC_MASK" "NV4097_SET_STENCIL_MASK"
-                            "NV4097_SET_STENCIL_OP_FAIL" "NV4097_SET_STENCIL_OP_ZFAIL"
-                            "NV4097_SET_STENCIL_OP_ZPASS" "NV4097_SET_POLY_OFFSET_FILL_ENABLE"
-                            "NV4097_SET_POLYGON_OFFSET_SCALE_FACTOR" "NV4097_SET_POLYGON_OFFSET_BIAS")
-                       :test #'string=)
-               (let ((eff (core::cmd-resolve-item (cmd-isa :rsx) it)))
-                 (dolist (w (getf eff :writes)) (pushnew w stage-extra-reads))))
-              ((and (> (length nm) 22)
+  (defun rsx-draw-item-p (item)
+    "T when ITEM commits a 3D draw."
+    (let* ((h (cmd-item-head item))
+           (nm (and h (symbol-name h))))
+      (and nm
+           (or (string= nm "NV4097_DRAW_ARRAYS")
+               (string= nm "NV4097_DRAW_INDEX_ARRAY")
+               (string= nm "NV4097_INLINE_ARRAY")
+               (string= nm "NV4097_ARRAY_ELEMENT16")
+               (string= nm "NV4097_ARRAY_ELEMENT32")
+               (and (> (length nm) 22)
                     (string= (subseq nm 0 22) "NV4097_SET_VERTEX_DATA")
                     (search "_M" nm :start2 (- (length nm) 2))
-                    (/= (rsx-immediate-attr-index h idx) 0))
-               (setq has-vtx-attr t))))))
-      (let* ((isa (cmd-isa :rsx))
-             (annotated
-               (mapcar (lambda (it)
-                         (let* ((h (cmd-item-head it))
-                                (nm (and h (symbol-name h))))
-                           (cond
-                             ((and nm (not (cmd-tagged-p it)) (string= nm "NV0039_BUFFER_NOTIFY"))
-                              (multiple-value-bind (mr mw) (rsx-nv0039-domains dma-in dma-out)
-                                (unless (or mr mw)
-                                  (error "rsx-plan: untagged NV0039_BUFFER_NOTIFY with unknown DMA handles (in=~S out=~S); bind NV0039_SET_CONTEXT_DMA_BUFFER_IN/OUT or tag with cmd-tagged"
-                                         dma-in dma-out))
-                                (cmd-tagged it :mem-reads mr :mem-writes mw)))
-                             ((and nm (not (cmd-tagged-p it))
-                                   (or tex-units has-vp-c has-depth has-blend has-vtx-attr stage-extra-reads)
-                                   (or (string= nm "NV4097_DRAW_ARRAYS")
-                                       (string= nm "NV4097_DRAW_INDEX_ARRAY")
-                                       (and (search "SET_VERTEX_DATA" nm)
-                                            (search "_M" nm)
-                                            (= (rsx-immediate-attr-index h (cmd-item-index it)) 0))))
-                              (let* ((eff (core::cmd-resolve-item isa it))
-                                     (rds (copy-list (getf eff :reads)))
-                                     (mr (copy-list (getf eff :mem-reads)))
-                                     (mw (copy-list (getf eff :mem-writes)))
-                                     (cr (copy-list (getf eff :cache-reads)))
-                                     (cd (copy-list (getf eff :cache-dirties))))
-                                (dolist (tu tex-units) (pushnew tu rds))
-                                (when tex-units (pushnew :texture-mem mr) (pushnew :tex-l2 cr))
-                                (when has-vp-c (pushnew :vp-consts rds))
-                                (when has-depth
-                                  (pushnew :depth-func rds) (pushnew :depth-mem mr)
-                                  (pushnew :depth-mem mw) (pushnew :rop-depth cd))
-                                (when has-blend
-                                  (pushnew :blend-func rds) (pushnew :blend-eq rds))
-                                (dolist (er stage-extra-reads) (pushnew er rds))
-                                (when (and has-vtx-attr (search "SET_VERTEX_DATA" nm))
-                                  (pushnew :vtx-attr rds))
-                                (cmd-tagged it :reads rds :mem-reads mr :mem-writes mw
-                                               :cache-reads cr :cache-dirties cd)))
-                             (t it))))
-                       items)))
-        ;; Persist tracked mode flags on CTX (clobbered if this stage flips!)
-        (let ((flips (some (lambda (it)
-                             (let ((h (cmd-item-head it)))
-                               (and h (member (symbol-name h) '("GCM_FLIP_COMMAND" "GCM_FLIP_HEAD") :test #'string=))))
-                           items)))
-          (setf (getf props :dma-0039-in-val) dma-in
-                (getf props :dma-0039-out-val) dma-out)
-          (if flips
-              (setf (getf props :tex-units) nil (getf props :vp-consts-active) nil
-                    (getf props :depth-active) nil (getf props :blend-active) nil)
-              (setf (getf props :tex-units) tex-units (getf props :vp-consts-active) has-vp-c
-                    (getf props :depth-active) has-depth (getf props :blend-active) has-blend))
-          (values annotated props)))))
+                    (= (rsx-immediate-attr-index h (cmd-item-index item)) 0))))))
+
+  (defun rsx-range-overlaps-p (off entry)
+    "T when texture/DMA offset OFF aliases drawn surface ENTRY = (base . size-or-nil)."
+    (cond
+      ((or (eq off :unknown) (eq entry :unknown) (not (integerp off)) (not (consp entry))) nil)
+      ((null (cdr entry)) (= off (car entry)))
+      (t (and (>= off (car entry)) (< off (+ (car entry) (cdr entry)))))))
+
+  (defun rsx-active-color-entries (surf-target surf-color surf-pitch-a surf-clip-v)
+    "List of (offset . size-or-nil) or :unknown for currently active colour render targets."
+    (let* ((tgt (or surf-target 1))
+           (slots (cond ((= tgt 0) nil)
+                        ((= tgt 1) '(0))
+                        ((= tgt 2) '(1))
+                        ((= tgt #x13) '(0 1))
+                        ((= tgt #x17) '(0 1 2))
+                        ((= tgt #x1F) '(0 1 2 3))
+                        (t '(0))))
+           (h (and (integerp surf-clip-v) (ash surf-clip-v -16)))
+           (sz (and (integerp surf-pitch-a) (> surf-pitch-a 0) (integerp h) (> h 0) (* surf-pitch-a h)))
+           (out nil))
+      (dolist (s slots (nreverse out))
+        (let ((off (cdr (assoc s surf-color))))
+          (push (if (integerp off) (cons off (if (= s 0) sz nil)) :unknown) out)))))
+
+  (defun rsx-annotate-stage-draws (items ctx &key (verify-p nil) (insert-barriers t))
+    "Sequential per-item RSX effect annotation over ITEMS starting from CTX's persisted props.
+     Tracks per-position NV0039 DMA handles/offsets, depth-test/depth-mask, blend-enable, active texture
+     units and offsets, VP constants, bound colour/depth surface offsets, and render-to-texture aliasing.
+     When VERIFY-P is true, performs zero scrambled lookahead and attaches :verify-error on refusal cases
+     instead of raising, so RSX-VERIFY-ORDER judges the exact same annotated stream as RSX-PLAN-ORDER."
+    (let* ((isa (cmd-isa :rsx))
+           (props (copy-list (core::cmd-ctx-props ctx)))
+           (tex-units (copy-list (getf props :tex-units)))
+           (tex-offsets (mapcar (lambda (p) (cons (car p) (cdr p))) (getf props :tex-offsets)))
+           (has-vp-c (or (getf props :vp-consts-active)
+                         (member :vp-consts (cmd-ctx-known ctx))))
+           (depth-test (or (getf props :depth-test-state) :unset))
+           (depth-mask (or (getf props :depth-mask-state) :unset))
+           (has-blend (getf props :blend-active))
+           (dma-in (getf props :dma-0039-in-val))
+           (dma-out (getf props :dma-0039-out-val))
+           (nv0039-off-in (getf props :nv0039-off-in))
+           (surf-target (or (getf props :surf-target) 1))
+           (surf-color (mapcar (lambda (p) (cons (car p) (cdr p))) (getf props :surf-color)))
+           (surf-zeta (getf props :surf-zeta))
+           (surf-pitch-a (getf props :surf-pitch-a))
+           (surf-clip-v (getf props :surf-clip-v))
+           (drawn-color (copy-list (getf props :drawn-color)))
+           (drawn-depth (copy-list (getf props :drawn-depth)))
+           (rt-tex-stale (copy-list (getf props :rt-tex-stale)))
+           (vtx-attr-seen nil)
+           ;; Stage-level counts ONLY for single-op scrambled fallback (planner mode) & optional raster reads
+           (n-notify 0) (n-dma-in 0) (n-dma-out 0) (only-dma-in nil) (only-dma-out nil)
+           (n-draws 0) (only-vtx-attr nil) (only-surf-a nil) (n-surf-a 0)
+           (stage-opt-reads nil)
+           (mid-tex-units nil)
+           (seen-draw-prescan nil)
+           (out nil))
+      (dolist (it items)
+        (unless (and (consp it) (eq (car it) :external-write))
+          (let* ((h (cmd-item-head it))
+                 (nm (and h (not (keywordp h)) (symbol-name h)))
+                 (a (cmd-item-args it))
+                 (idx (cmd-item-index it)))
+            (when nm
+              (when (rsx-draw-item-p it) (incf n-draws) (setq seen-draw-prescan t))
+              (cond
+                ((string= nm "NV0039_BUFFER_NOTIFY") (incf n-notify))
+                ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_IN")
+                 (incf n-dma-in) (when (integerp (first a)) (setq only-dma-in (first a))))
+                ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_OUT")
+                 (incf n-dma-out) (when (integerp (first a)) (setq only-dma-out (first a))))
+                ((string= nm "NV4097_SET_SURFACE_COLOR_AOFFSET")
+                 (incf n-surf-a) (when (integerp (first a)) (setq only-surf-a (first a))))
+                ((and (not verify-p) seen-draw-prescan (search "SET_TEXTURE_" nm))
+                 (let ((u (logand (or idx 0) 15)))
+                   (unless (member (rsx-tex-unit-key u) tex-units)
+                     (pushnew u mid-tex-units))))
+                ((and (> (length nm) 22)
+                      (string= (subseq nm 0 22) "NV4097_SET_VERTEX_DATA")
+                      (search "_M" nm :start2 (- (length nm) 2))
+                      (/= (rsx-immediate-attr-index h idx) 0))
+                 (setq only-vtx-attr t)))
+              ;; In planner mode, any optional raster state written in-stage is read by draws so mid-stage edits never hoist
+              (when (not verify-p)
+                (let ((spec (and (not (keywordp h)) (cmd-effect-of :rsx h))))
+                  (when spec
+                    (dolist (w (core::ces-writes spec))
+                      (when (member w *rsx-optional-raster-state-resources*)
+                        (pushnew w stage-opt-reads))))))))))
+      ;; If a texture unit is bound AFTER an earlier draw in a multi-draw stage, emit neutral disable
+      ;; before the first draw and add :tex-u to stage-opt-reads so the mid-stage bind never hoists before draw 1.
+      (when (and (not verify-p) (> n-draws 1) mid-tex-units)
+        (dolist (u (nreverse mid-tex-units))
+          (pushnew (rsx-tex-unit-key u) stage-opt-reads)
+          (push (list (list 'NV4097_SET_TEXTURE_CONTROL0 u) 0) out)))
+      ;; Single sequential forward walk over ITEMS
+      (dolist (it items)
+        (if (and (consp it) (eq (car it) :external-write))
+            (push it out)
+            (let* ((h (cmd-item-head it))
+                   (nm (and h (not (keywordp h)) (symbol-name h)))
+                   (a (cmd-item-args it))
+                   (idx (cmd-item-index it)))
+              ;; Update sequential tracking for state/setup commands before checking ops
+              (when nm
+                (cond
+                  ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_IN")
+                   (setq dma-in (if (integerp (first a)) (first a) :unknown)))
+                  ((string= nm "NV0039_SET_CONTEXT_DMA_BUFFER_OUT")
+                   (setq dma-out (if (integerp (first a)) (first a) :unknown)))
+                  ((string= nm "NV0039_OFFSET_IN")
+                   (setq nv0039-off-in (if (integerp (first a)) (first a) :unknown)))
+                  ((string= nm "NV4097_SET_DEPTH_TEST_ENABLE")
+                   (when (integerp (first a))
+                     (setq depth-test (if (/= (first a) 0) :on :off))))
+                  ((string= nm "NV4097_SET_DEPTH_MASK")
+                   (when (integerp (first a))
+                     (setq depth-mask (if (/= (first a) 0) :on :off))))
+                  ((string= nm "NV4097_SET_BLEND_ENABLE")
+                   (when (integerp (first a))
+                     (setq has-blend (/= (first a) 0))))
+                  ((string= nm "NV4097_SET_TRANSFORM_CONSTANT")
+                   (setq has-vp-c t))
+                  ((string= nm "NV4097_SET_SURFACE_COLOR_TARGET")
+                   (when (integerp (first a)) (setq surf-target (first a))))
+                  ((string= nm "NV4097_SET_SURFACE_PITCH_A")
+                   (when (integerp (first a)) (setq surf-pitch-a (first a))))
+                  ((string= nm "NV4097_SET_SURFACE_CLIP_VERTICAL")
+                   (when (integerp (first a)) (setq surf-clip-v (first a))))
+                  ((string= nm "NV4097_SET_SURFACE_COLOR_AOFFSET")
+                   (let ((v (if (integerp (first a)) (first a) :unknown)))
+                     (setq surf-color (cons (cons 0 v) (remove 0 surf-color :key #'car)))))
+                  ((string= nm "NV4097_SET_SURFACE_COLOR_BOFFSET")
+                   (let ((v (if (integerp (first a)) (first a) :unknown)))
+                     (setq surf-color (cons (cons 1 v) (remove 1 surf-color :key #'car)))))
+                  ((string= nm "NV4097_SET_SURFACE_COLOR_COFFSET")
+                   (let ((v (if (integerp (first a)) (first a) :unknown)))
+                     (setq surf-color (cons (cons 2 v) (remove 2 surf-color :key #'car)))))
+                  ((string= nm "NV4097_SET_SURFACE_COLOR_DOFFSET")
+                   (let ((v (if (integerp (first a)) (first a) :unknown)))
+                     (setq surf-color (cons (cons 3 v) (remove 3 surf-color :key #'car)))))
+                  ((string= nm "NV4097_SET_SURFACE_ZETA_OFFSET")
+                   (setq surf-zeta (if (integerp (first a)) (first a) :unknown)))
+                  ((string= nm "NV4097_SET_TEXTURE_OFFSET")
+                   (let ((uk (rsx-tex-unit-key (or idx 0)))
+                         (v (if (integerp (first a)) (first a) :unknown)))
+                     (pushnew uk tex-units)
+                     (setq tex-offsets (cons (cons uk v) (remove uk tex-offsets :key #'car)))))
+                  ((string= nm "NV4097_SET_TEXTURE_CONTROL0")
+                   (let ((uk (rsx-tex-unit-key (or idx 0))))
+                     (if (and (integerp (first a)) (= (logand (first a) #x80000000) 0))
+                         (setq tex-units (remove uk tex-units))
+                         (pushnew uk tex-units))))
+                  ((search "SET_TEXTURE_" nm)
+                   (pushnew (rsx-tex-unit-key (or idx 0)) tex-units))
+                  ((and (> (length nm) 22)
+                        (string= (subseq nm 0 22) "NV4097_SET_VERTEX_DATA")
+                        (search "_M" nm :start2 (- (length nm) 2))
+                        (/= (rsx-immediate-attr-index h idx) 0))
+                   (setq vtx-attr-seen t))
+                  ((string= nm "NV4097_INVALIDATE_L2")
+                   (setq rt-tex-stale nil))
+                  ((member nm '("GCM_FLIP_COMMAND" "GCM_FLIP_HEAD") :test #'string=)
+                   (setq tex-units nil tex-offsets nil has-vp-c nil
+                         depth-test :unset depth-mask :unset has-blend nil
+                         surf-target 1 surf-color nil surf-zeta nil surf-pitch-a nil surf-clip-v nil
+                         drawn-color nil drawn-depth nil rt-tex-stale nil))))
+              ;; Annotate active ops (NV0039_BUFFER_NOTIFY, CLEAR_SURFACE, draws) at their exact position
+              (cond
+                ((and nm (not (cmd-tagged-p it)) (string= nm "NV0039_BUFFER_NOTIFY"))
+                 (let* ((cur-in (or dma-in (and (not verify-p) (= n-notify 1) (= n-dma-in 1) only-dma-in)))
+                        (cur-out (or dma-out (and (not verify-p) (= n-notify 1) (= n-dma-out 1) only-dma-out))))
+                   (multiple-value-bind (mr mw) (rsx-nv0039-domains cur-in cur-out)
+                     (cond
+                       ((and (null mr) (null mw))
+                        (if verify-p
+                            (push (cmd-tagged it :verify-error (list :unknown-nv0039-dma cur-in cur-out)) out)
+                            (cmdplan-refuse "rsx-plan: untagged NV0039_BUFFER_NOTIFY with unknown DMA handles (in=~S out=~S); bind NV0039_SET_CONTEXT_DMA_BUFFER_IN/OUT or tag with cmd-tagged"
+                                            cur-in cur-out)))
+                       (t
+                        ;; If reading from local GDDR3 at an offset matching zeta (and not colour), read :depth-mem
+                        (let ((mr2 (copy-list mr)))
+                          (when (and (eql cur-in #xFEED0000) (integerp nv0039-off-in) (integerp surf-zeta)
+                                     (= nv0039-off-in surf-zeta)
+                                     (not (some (lambda (e) (rsx-range-overlaps-p nv0039-off-in e))
+                                                (rsx-active-color-entries surf-target surf-color surf-pitch-a surf-clip-v))))
+                            (setq mr2 (cons :depth-mem (remove :color-mem mr2))))
+                          (push (cmd-tagged it :mem-reads mr2 :mem-writes mw) out)))))))
+
+                ((and nm (string= nm "NV4097_CLEAR_SURFACE"))
+                 (let* ((mask (or (first a) #xF0))
+                        (has-c (and (integerp mask) (/= (logand mask #xF0) 0)))
+                        (has-z (and (integerp mask) (/= (logand mask #x03) 0))))
+                   (when has-c
+                     (dolist (e (rsx-active-color-entries surf-target surf-color surf-pitch-a surf-clip-v))
+                       (pushnew e drawn-color :test #'equal)
+                       (pushnew e rt-tex-stale :test #'equal)))
+                   (when has-z
+                     (let ((ze (if (integerp surf-zeta) (cons surf-zeta nil) :unknown)))
+                       (pushnew ze drawn-depth :test #'equal)
+                       (pushnew ze rt-tex-stale :test #'equal))))
+                 (push it out))
+
+                ((and nm (not (cmd-tagged-p it)) (rsx-draw-item-p it))
+                 (let* ((eff (core::cmd-resolve-item isa it :errorp (not verify-p)))
+                        (rds (copy-list (getf eff :reads)))
+                        (mr (copy-list (getf eff :mem-reads)))
+                        (mw (copy-list (getf eff :mem-writes)))
+                        (cr (copy-list (getf eff :cache-reads)))
+                        (cd (copy-list (getf eff :cache-dirties)))
+                        (force-stale nil)
+                        (ver-err nil)
+                        (depth-reads (eq depth-test :on))
+                        (depth-writes (or (and (eq depth-test :on) (not (eq depth-mask :off)))
+                                          (and (eq depth-mask :on) (not (eq depth-test :off)))))
+                        (use-vtx-attr (or vtx-attr-seen (and (not verify-p) (= n-draws 1) only-vtx-attr)))
+                        ;; Scrambled single-draw fallback for colour surface offset
+                        (eff-surf-color (if (and (null surf-color) (not verify-p) (= n-draws 1) (= n-surf-a 1) only-surf-a)
+                                            (list (cons 0 only-surf-a))
+                                            surf-color)))
+                   (dolist (tu tex-units) (pushnew tu rds))
+                   (when tex-units (pushnew :texture-mem mr) (pushnew :tex-l2 cr))
+                   ;; Render-to-texture offset aliasing check against previously drawn colour & depth targets
+                   (when (and tex-units (or drawn-color drawn-depth))
+                     (dolist (tu tex-units)
+                       (let ((t-off (cdr (assoc tu tex-offsets))))
+                         (cond
+                           ((or (null t-off) (eq t-off :unknown)
+                                (member :unknown drawn-color) (member :unknown drawn-depth))
+                            (if verify-p
+                                (setq ver-err (list :unknown-rtt-offset tu t-off))
+                                (cmdplan-refuse "rsx-plan: textured draw on unit ~S has unknown offset (~S) with drawn render target; bind SET_TEXTURE_OFFSET and SET_SURFACE_*_OFFSET or tag with cmd-tagged"
+                                                tu t-off)))
+                           (t
+                            (when (some (lambda (e) (rsx-range-overlaps-p t-off e)) drawn-color)
+                              (pushnew :color-mem mr))
+                            (when (some (lambda (e) (rsx-range-overlaps-p t-off e)) drawn-depth)
+                              (pushnew :depth-mem mr))
+                            (when (some (lambda (e) (rsx-range-overlaps-p t-off e)) rt-tex-stale)
+                              (pushnew :tex-l2 force-stale)))))))
+                   ;; In planner mode with barrier insertion, an aliasing draw will get INVALIDATE_L2 before it
+                   (when (and force-stale (not verify-p) insert-barriers)
+                     (setq rt-tex-stale nil))
+                   (when has-vp-c (pushnew :vp-consts rds))
+                   (when depth-reads
+                     (pushnew :depth-func rds) (pushnew :depth-mem mr))
+                   (when depth-writes
+                     (pushnew :depth-func rds) (pushnew :depth-mem mr)
+                     (pushnew :depth-mem mw) (pushnew :rop-depth cd))
+                   (when has-blend
+                     (pushnew :blend-sfactor rds) (pushnew :blend-dfactor rds) (pushnew :blend-eq rds))
+                   (dolist (er stage-opt-reads) (pushnew er rds))
+                   (when (and use-vtx-attr (search "SET_VERTEX_DATA" nm))
+                     (pushnew :vtx-attr rds))
+                   ;; Record surfaces written by this draw for subsequent render-to-texture checks
+                   (dolist (e (rsx-active-color-entries surf-target eff-surf-color surf-pitch-a surf-clip-v))
+                     (pushnew e drawn-color :test #'equal)
+                     (pushnew e rt-tex-stale :test #'equal))
+                   (when depth-writes
+                     (let ((ze (if (integerp surf-zeta) (cons surf-zeta nil) :unknown)))
+                       (pushnew ze drawn-depth :test #'equal)
+                       (pushnew ze rt-tex-stale :test #'equal)))
+                   (let ((args (list :reads rds :mem-reads mr :mem-writes mw
+                                     :cache-reads cr :cache-dirties cd)))
+                     (when force-stale (setq args (append args (list :force-stale force-stale))))
+                     (when ver-err (setq args (append args (list :verify-error ver-err))))
+                     (push (apply #'cmd-tagged it args) out))))
+
+                (t (push it out))))))
+      (setf (getf props :dma-0039-in-val) dma-in
+            (getf props :dma-0039-out-val) dma-out
+            (getf props :nv0039-off-in) nv0039-off-in
+            (getf props :tex-units) tex-units
+            (getf props :tex-offsets) tex-offsets
+            (getf props :vp-consts-active) has-vp-c
+            (getf props :depth-test-state) depth-test
+            (getf props :depth-mask-state) depth-mask
+            (getf props :blend-active) has-blend
+            (getf props :surf-target) surf-target
+            (getf props :surf-color) surf-color
+            (getf props :surf-zeta) surf-zeta
+            (getf props :surf-pitch-a) surf-pitch-a
+            (getf props :surf-clip-v) surf-clip-v
+            (getf props :drawn-color) drawn-color
+            (getf props :drawn-depth) drawn-depth
+            (getf props :rt-tex-stale) rt-tex-stale)
+      (values (nreverse out) props)))
 
   (defun rsx-initial-state-plan (wanted-items &key context)
     "Derive the missing initial-state RSX methods required before WANTED-ITEMS on CONTEXT."
     (cmdplan-initial-state :rsx (rsx-expand-items wanted-items) :context context))
 
   (defun rsx-plan-order (items &key context (complete-context nil) (insert-barriers t) allow-barrier last-fp)
-    "Solve a valid RSX command order, missing context first state, and per-hazard minimum-cost cache
+    "Solve a valid RSX command order, missing context first state, and minimum-cost cache
      invalidations/flushes for ITEMS from declared RSX method effects.
      -> (values ordered-items final-context report)"
     (let ((ctx (if context (copy-cmd-context context) (make-cmd-context))))
-      (multiple-value-bind (exp next-props) (rsx-annotate-stage-draws (rsx-expand-items items) ctx)
+      (multiple-value-bind (exp _)
+          (rsx-annotate-stage-draws (rsx-expand-items items) ctx :verify-p nil :insert-barriers insert-barriers)
+        (declare (ignore _))
         (multiple-value-bind (ordered final-ctx rep)
             (cmdplan-solve :rsx exp :context ctx :complete-context complete-context
                            :insert-barriers insert-barriers :allow-barrier allow-barrier)
-          (setf (core::cmd-ctx-props final-ctx) next-props)
           (multiple-value-bind (filled fp-out) (rsx-fill-fp-reloads ordered last-fp)
-            (values filled final-ctx (append rep (list :last-fp fp-out))))))))
+            ;; Derive persisted props directly from the final emitted command stream (including barriers & synth)
+            (multiple-value-bind (_a next-props)
+                (rsx-annotate-stage-draws filled ctx :verify-p t :insert-barriers nil)
+              (declare (ignore _a))
+              (setf (core::cmd-ctx-props final-ctx) next-props)
+              (values filled final-ctx (append rep (list :last-fp fp-out)))))))))
 
   (defun rsx-plan-stages (stages &key context (complete-context nil) (insert-barriers t) allow-barrier last-fp)
     "Solve a multi-stage RSX command sequence (each stage a list of items, or (:external-write mem ...)),
@@ -705,5 +993,10 @@
       (values all ctx (nreverse reports))))
 
   (defun rsx-verify-order (items &key context (check-known t))
-    "Independently verify RSX command list ITEMS against the declared RSX method effect model."
-    (cmdplan-verify :rsx (rsx-expand-items items) :context context :check-known check-known)))
+    "Independently verify RSX command list ITEMS against the declared RSX method effect model,
+     applying the same sequential RSX effect annotation used by RSX-PLAN-ORDER."
+    (let ((ctx (if context (copy-cmd-context context) (make-cmd-context))))
+      (multiple-value-bind (annotated _)
+          (rsx-annotate-stage-draws (rsx-expand-items items) ctx :verify-p t :insert-barriers nil)
+        (declare (ignore _))
+        (cmdplan-verify :rsx annotated :context ctx :check-known check-known)))))

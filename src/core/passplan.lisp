@@ -55,6 +55,9 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(weighted-set-cover) :core))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defparameter *passplan-architectures* '(:tbdr :imr :cpu :heterogeneous))
   (defparameter *passplan-op-kinds*
@@ -647,6 +650,66 @@
                 (setf (po-target-group oi) first-tg)))))))
     vec)
 
+  ;; ---- exact minimum-cost weighted set cover (shared by passplan & cmdplan) --------------------------------
+
+  (defun weighted-set-cover (full-mask candidates)
+    "Find the minimum-cost subset of CANDIDATES covering integer bitmask FULL-MASK.
+     Each candidate is (ITEM MASK COST) where MASK is a non-negative integer bitmask and COST >= 0.
+     Exact bitmask DP over requirement submasks when FULL-MASK fits in 16 bits (independent of candidate count);
+     greedy fallback only when > 16 simultaneous distinct requirements appear in one cover query.
+     -> (values chosen-items total-cost covered-mask) or (values nil nil 0) when uncoverable."
+    (when (= full-mask 0)
+      (return-from weighted-set-cover (values nil 0 0)))
+    (let ((useful (remove-if (lambda (c) (= (logand (second c) full-mask) 0)) candidates)))
+      (when (null useful)
+        (return-from weighted-set-cover (values nil nil 0)))
+      (if (> (integer-length full-mask) 16)
+          ;; Greedy fallback only for > 16 simultaneous requirement bits
+          (let ((rem full-mask) (picked nil) (tot 0) (cov 0))
+            (loop while (> rem 0) do
+              (let ((best nil) (best-score nil))
+                (dolist (c useful)
+                  (let ((gain (logcount (logand (second c) rem))))
+                    (when (> gain 0)
+                      (let ((score (/ (float (max 1 (third c))) gain)))
+                        (when (or (null best-score) (< score best-score))
+                          (setq best c best-score score))))))
+                (unless best (return-from weighted-set-cover (values nil nil 0)))
+                (push (first best) picked)
+                (incf tot (third best))
+                (setq cov (logior cov (second best))
+                      rem (logand rem (lognot (second best))))))
+            (values (nreverse picked) tot cov))
+          ;; Exact bitmask DP over requirement submasks 0..FULL-MASK (arbitrary candidate count)
+          (let* ((inf 1000000000)
+                 (n-states (+ full-mask 1))
+                 (dp (make-array n-states :initial-element inf))
+                 (cnt (make-array n-states :initial-element inf))
+                 (prev (make-array n-states :initial-element nil)))
+            (setf (aref dp 0) 0 (aref cnt 0) 0)
+            (dotimes (s n-states)
+              (when (and (< (aref dp s) inf) (= (logand s (lognot full-mask)) 0))
+                (dolist (c useful)
+                  (let* ((cm (logand (second c) full-mask))
+                         (ns (logior s cm))
+                         (nc (+ (aref dp s) (third c)))
+                         (nk (+ (aref cnt s) 1)))
+                    (when (and (/= ns s)
+                               (or (< nc (aref dp ns))
+                                   (and (= nc (aref dp ns)) (< nk (aref cnt ns)))))
+                      (setf (aref dp ns) nc
+                            (aref cnt ns) nk
+                            (aref prev ns) (cons s c)))))))
+            (when (>= (aref dp full-mask) inf)
+              (return-from weighted-set-cover (values nil nil 0)))
+            (let ((items nil) (cov 0) (cur full-mask))
+              (loop while (> cur 0) do
+                (let ((p (aref prev cur)))
+                  (push (first (cdr p)) items)
+                  (setq cov (logior cov (second (cdr p)))
+                        cur (car p))))
+              (values items (aref dp full-mask) cov))))))
+
   ;; ---- exact 7-bit DP minimum-cost barrier cover -----------------------------------------------------------
 
   (defun passplan-barrier-cover (host mask)
@@ -655,37 +718,13 @@
     (let ((h (passplan-host host)))
       (when (= mask 0)
         (return-from passplan-barrier-cover (list :cost 0 :primitives nil :domains nil :mask 0)))
-      (let* ((inf 1000000000)
-             (dp (make-array 128 :initial-element inf))
-             (cnt (make-array 128 :initial-element inf))
-             (prev (make-array 128 :initial-element nil))
-             (barriers (getf h :barriers))
-             (useful (remove-if (lambda (b) (= (logand (getf b :mask) mask) 0)) barriers)))
-        (setf (aref dp 0) 0 (aref cnt 0) 0)
-        (dotimes (s (+ mask 1))
-          (when (and (< (aref dp s) inf) (= (logand s (lognot mask)) 0))
-            (dolist (b useful)
-              (let* ((bm (logand (getf b :mask) mask))
-                     (ns (logior s bm))
-                     (nc (+ (aref dp s) (getf b :cost)))
-                     (nk (+ (aref cnt s) 1)))
-                (when (and (/= ns s)
-                           (or (< nc (aref dp ns))
-                               (and (= nc (aref dp ns)) (< nk (aref cnt ns)))))
-                  (setf (aref dp ns) nc
-                        (aref cnt ns) nk
-                        (aref prev ns) (cons s b)))))))
-        (when (>= (aref dp mask) inf)
-          (error "passplan ~S: no barrier combination covers domains ~S"
-                 host (passplan-mask-domains mask)))
-        (let ((prims nil) (cov 0) (cur mask))
-          (loop while (> cur 0) do
-            (let ((p (aref prev cur)))
-              (push (getf (cdr p) :name) prims)
-              (setq cov (logior cov (getf (cdr p) :mask))
-                    cur (car p))))
-          (list :cost (aref dp mask)
-                :primitives prims
+      (let ((cands (mapcar (lambda (b) (list b (getf b :mask) (getf b :cost))) (getf h :barriers))))
+        (multiple-value-bind (chosen total-cost cov) (weighted-set-cover mask cands)
+          (unless chosen
+            (error "passplan ~S: no barrier combination covers domains ~S"
+                   host (passplan-mask-domains mask)))
+          (list :cost total-cost
+                :primitives (mapcar (lambda (b) (getf b :name)) chosen)
                 :domains (passplan-mask-domains cov)
                 :mask cov)))))
 

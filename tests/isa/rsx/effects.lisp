@@ -399,7 +399,7 @@
              (and (eq (car ver) :error)
                   (some (lambda (e) (and (eq (third e) :cross-queue-war) (member :display (fourth e)))) (second ver)))))))
 
-;; 8c. NV0039 main->local texture upload automatically triggers INVALIDATE_L2 before draw; unknown DMA has no domains
+;; 8c. NV0039 main->local texture upload automatically triggers INVALIDATE_L2 before draw; unknown DMA refused by planner & verifier
 (let ((stages (list
                '((NV0039_SET_OBJECT #x31337303)
                  (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0001)
@@ -419,9 +419,23 @@
           (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all))
           (p-be (pos-of 'NV4097_SET_BEGIN_END all)))
       (check "NV0039 main->local upload synthesizes INVALIDATE_L2 between copy and draw"
-             (and p-not p-l2 p-be (< p-not p-l2 p-be))))))
-(multiple-value-bind (mr mw) (rsx-nv0039-domains nil nil)
-  (check "unknown NV0039 DMA handles yield nil domains (refused by rsx-plan-order)" (and (null mr) (null mw))))
+             (and p-not p-l2 p-be (< p-not p-l2 p-be)))
+      (check "upload + INVALIDATE_L2 + draw verifies cleanly in RSX-VERIFY-ORDER"
+             (eq (car (rsx-verify-order all)) :ok))
+      (let ((no-l2 (remove 'NV4097_INVALIDATE_L2 all :key #'cmd-item-head :test #'sym=)))
+        (check "upload + draw WITHOUT INVALIDATE_L2 is rejected by RSX-VERIFY-ORDER"
+               (let ((ver (rsx-verify-order no-l2)))
+                 (and (eq (car ver) :error)
+                      (some (lambda (v) (and (eq (third v) :stale-cache-read) (member :tex-l2 (fourth v))))
+                            (second ver)))))))))
+(let ((res (let ((*cmdplan-refuse-tag* 'rsx-refused))
+             (catch 'rsx-refused (rsx-plan-order '((NV0039_SET_OBJECT #x31337303) (NV0039_BUFFER_NOTIFY 0)))))))
+  (check "rsx-plan-order refuses untagged NV0039_BUFFER_NOTIFY with unknown DMA handles by name"
+         (and (consp res) (eq (car res) :refused) (search "NV0039_BUFFER_NOTIFY" (second res))))
+  (let ((ver (rsx-verify-order '((NV0039_SET_OBJECT #x31337303) (NV0039_BUFFER_NOTIFY 0)) :check-known nil)))
+    (check "rsx-verify-order rejects untagged NV0039_BUFFER_NOTIFY with unknown DMA handles"
+           (and (eq (car ver) :error)
+                (member :unknown-nv0039-dma (second ver) :key #'third)))))
 
 ;; 8d. Single-stage WAR preservation: copy then clear keeps copy before clear; mid-stage SET_CULL_FACE stays between draws
 (let* ((stage-cc '((NV0039_SET_OBJECT #x31337303)
@@ -482,5 +496,247 @@
       (check "cross-stage depth persists into stage 3 and triggers :rop-depth flush before depth copy"
              (or (pos-of 'NV4097_ZCULL_SYNC after-d2) (pos-of 'NV4097_WAIT_FOR_IDLE after-d2))))))
 (format t "case 8 (review regressions: live acquire/release, unwaited flip, NV0039 domains, WAR, cross-stage depth): ok~%")
+
+;;; ---- 9. Issue #4430 regressions: sequential NV0039/depth/blend, first-stage mid-stage state,
+;;;         render-to-texture offset aliasing, verifier parity, single barrier table, unknown refusal
+
+;; 9a. Two NV0039 transfers of one stage in different directions (upload main->local then readback local->main),
+;;     followed by textured draw -> upload triggers INVALIDATE_L2, verifier agrees!
+(let ((stages (list
+               ;; Stage 1: upload (main->local) then readback (local->main) in ONE stage
+               '((NV0039_SET_OBJECT #x31337303)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0001)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0000)
+                 (NV0039_OFFSET_IN #x10000) (NV0039_OFFSET_OUT #x1300000)
+                 (NV0039_PITCH_IN 64) (NV0039_PITCH_OUT 64)
+                 (NV0039_LINE_LENGTH_IN 64) (NV0039_LINE_COUNT 8)
+                 (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                 (NV0039_OFFSET_IN #x1400000) (NV0039_OFFSET_OUT #x20000)
+                 (NV0039_BUFFER_NOTIFY 0))
+               ;; Stage 2: textured draw reading uploaded texture at #x1300000
+               (append (make-draw-goal)
+                       '(((NV4097_SET_TEXTURE_OFFSET 0) #x1300000)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1301000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((notifies (all-pos-of 'NV0039_BUFFER_NOTIFY all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all))
+          (p-draw (pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "two-direction NV0039 preserves both notifies and inserts INVALIDATE_L2 before draw"
+             (and (= (length notifies) 2) p-l2 (< (first notifies) (second notifies) p-l2 p-draw)))
+      (check "two-direction NV0039 + draw verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+      (let ((no-l2 (remove 'NV4097_INVALIDATE_L2 all :key #'cmd-item-head :test #'sym=)))
+        (check "two-direction NV0039 without INVALIDATE_L2 fails verifier"
+               (eq (car (rsx-verify-order no-l2)) :error))))))
+
+;; 9b. Depth on -> draw -> depth off -> draw in ONE stage dirties :rop-depth from draw 1 -> ZCULL_SYNC before depth copy!
+;;     Also tests verifier acceptance of depth copy after ZCULL_SYNC (derived from SET_SURFACE_ZETA_OFFSET).
+(let ((stages (list
+               (append (make-draw-goal)
+                       '((NV4097_SET_SURFACE_ZETA_OFFSET #x1200000)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_DEPTH_TEST_ENABLE 1) (NV4097_SET_DEPTH_MASK 1) (NV4097_SET_DEPTH_FUNC #x201)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                         (NV4097_SET_DEPTH_TEST_ENABLE 0)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+               ;; Stage 2: untagged NV0039 copy whose OFFSET_IN matches SET_SURFACE_ZETA_OFFSET (#x1200000)
+               '((NV0039_SET_OBJECT #x31337303)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                 (NV0039_OFFSET_IN #x1200000) (NV0039_OFFSET_OUT #x30000)
+                 (NV0039_PITCH_IN 512) (NV0039_PITCH_OUT 512)
+                 (NV0039_LINE_LENGTH_IN 512) (NV0039_LINE_COUNT 64)
+                 (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+          (p-not (pos-of 'NV0039_BUFFER_NOTIFY all))
+          (draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (d-ens (all-pos-of 'NV4097_SET_DEPTH_TEST_ENABLE all)))
+      (check "depth on -> draw1 -> depth off -> draw2 keeps toggle order and inserts ZCULL_SYNC before depth copy"
+             (and (= (length draws) 2) (>= (length d-ens) 2)
+                  p-zc (< (first draws) (second draws) p-zc p-not)))
+      (check "depth copy after ZCULL_SYNC verifies cleanly (no false :dirty-cache-read :rop-color)"
+             (eq (car (rsx-verify-order all)) :ok)))))
+
+;; 9b-2. Blend on -> draw -> blend off -> draw in ONE stage preserves toggle order cleanly
+(let ((st-btog (append (make-draw-goal)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BLEND_ENABLE 1)
+                         (NV4097_SET_BLEND_FUNC_SFACTOR #x03020302)
+                         (NV4097_SET_BLEND_FUNC_DFACTOR #x03030303)
+                         (NV4097_SET_BLEND_EQUATION #x80068006)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                         (NV4097_SET_BLEND_ENABLE 0)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (ord ctx reps)
+      (rsx-plan-stages (list st-btog) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS ord))
+          (p-bon (position '(NV4097_SET_BLEND_ENABLE 1) ord :test #'equal))
+          (p-boff (position '(NV4097_SET_BLEND_ENABLE 0) ord :test #'equal)))
+      (check "blend on -> draw1 -> blend off -> draw2 keeps exact toggle order and verifies"
+             (and (= (length draws) 2) p-bon p-boff
+                  (< p-bon (first draws) p-boff (second draws))
+                  (eq (car (rsx-verify-order ord)) :ok))))))
+
+;; 9c. First-stage mid-stage state changes stay strictly between draw1 and draw2:
+;;     SET_CULL_FACE, SET_ALPHA_FUNC, SET_BLEND_COLOR, SET_STENCIL_FUNC, and second SET_BLEND_FUNC_SFACTOR/DFACTOR
+(dolist (mid '((NV4097_SET_CULL_FACE #x404)
+               (NV4097_SET_ALPHA_FUNC #x204)
+               (NV4097_SET_BLEND_COLOR #x804020FF)
+               (NV4097_SET_STENCIL_FUNC #x202)))
+  (let* ((st (append (make-draw-goal)
+                     `(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                       ,mid
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+    (multiple-value-bind (ord ctx reps)
+        (rsx-plan-stages (list st) :complete-context t)
+      (declare (ignore ctx reps))
+      (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS ord))
+            (p-mid (position mid ord :test #'equal)))
+        (check (format nil "first-stage ~A stays between draw1 and draw2" (car mid))
+               (and (= (length draws) 2) p-mid (< (first draws) p-mid (second draws))
+                    (eq (car (rsx-verify-order ord)) :ok)))))))
+
+(let* ((st-blend (append (make-draw-goal)
+                         '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                           (NV4097_SET_BLEND_ENABLE 1)
+                           (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                           (NV4097_SET_BLEND_FUNC_SFACTOR #x03020302)
+                           (NV4097_SET_BLEND_FUNC_DFACTOR #x03030303)
+                           (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (ord ctx reps)
+      (rsx-plan-stages (list st-blend) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS ord))
+          (p-sf (position '(NV4097_SET_BLEND_FUNC_SFACTOR #x03020302) ord :test #'equal))
+          (p-df (position '(NV4097_SET_BLEND_FUNC_DFACTOR #x03030303) ord :test #'equal)))
+      (check "first-stage mid-stage SET_BLEND_FUNC_SFACTOR/DFACTOR pair stays between draw1 and draw2"
+             (and (= (length draws) 2) p-sf p-df
+                  (< (first draws) p-sf (second draws))
+                  (< (first draws) p-df (second draws))
+                  (eq (car (rsx-verify-order ord)) :ok))))))
+
+;; 9d. Render-to-texture offset aliasing: colour surface #x1000000 drawn then sampled -> WAIT_FOR_IDLE + INVALIDATE_L2!
+;;     Depth surface #x1200000 drawn then sampled -> ZCULL_SYNC + INVALIDATE_L2!
+;;     Unknown texture offset with drawn surface -> refused by name!
+(let ((stages-rtt (list
+                   (append (make-draw-goal :surface #x1000000)
+                           '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                   '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                     ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                     ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages-rtt :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "colour RTT inserts WAIT_FOR_IDLE then INVALIDATE_L2 between draw1 and draw2"
+             (and (= (length draws) 2) p-wfi p-l2
+                  (< (first draws) p-wfi p-l2 (second draws))))
+      (check "colour RTT planned list verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+      (check "colour RTT missing INVALIDATE_L2 is rejected by verifier"
+             (eq (car (rsx-verify-order (remove 'NV4097_INVALIDATE_L2 all :key #'cmd-item-head :test #'sym=))) :error))
+      (check "colour RTT missing WAIT_FOR_IDLE is rejected by verifier"
+             (eq (car (rsx-verify-order (remove 'NV4097_WAIT_FOR_IDLE all :key #'cmd-item-head :test #'sym=))) :error)))))
+
+;; 9d-single-stage: colour surface drawn then sampled in ONE stage -> WAIT_FOR_IDLE + INVALIDATE_L2, verifies cleanly
+(let ((st-rtt1 (append (make-draw-goal :surface #x1000000)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                         (NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                         ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                         ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-rtt1) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "single-stage colour RTT inserts WAIT_FOR_IDLE then INVALIDATE_L2 between draws and verifies"
+             (and (= (length draws) 2) p-wfi p-l2
+                  (< (first draws) p-wfi p-l2 (second draws))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+(let ((stages-zrtt (list
+                    (append (make-draw-goal :surface #x1000000)
+                            '((NV4097_SET_SURFACE_ZETA_OFFSET #x1200000)
+                              (NV4097_SET_DEPTH_TEST_ENABLE 1) (NV4097_SET_DEPTH_MASK 1) (NV4097_SET_DEPTH_FUNC #x201)
+                              ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                              (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                    '((NV4097_SET_DEPTH_TEST_ENABLE 0)
+                      ((NV4097_SET_TEXTURE_OFFSET 0) #x1200000)
+                      ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                      (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages-zrtt :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "depth RTT inserts surgical ZCULL_SYNC then INVALIDATE_L2 (not WAIT_FOR_IDLE)"
+             (and (= (length draws) 2) p-zc p-l2
+                  (null (pos-of 'NV4097_WAIT_FOR_IDLE all))
+                  (< (first draws) p-zc p-l2 (second draws))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+(let ((res (let ((*cmdplan-refuse-tag* 'rsx-refused))
+             (catch 'rsx-refused
+               (rsx-plan-stages
+                (list (append (make-draw-goal :surface #x1000000)
+                              '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                      '(((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+                :complete-context t)))))
+  (check "unknown texture offset after drawn render target is refused by name"
+         (and (consp res) (eq (car res) :refused) (search "TEX-0" (second res)))))
+
+;; 9e. Single canonical barrier table: passplan :rsx and cmdplan :rsx agree on every barrier price
+(let ((pp-bars (getf (passplan-host :rsx) :barriers)))
+  (dolist (pair '((:rsx-inv-vertex    NV4097_INVALIDATE_VERTEX_CACHE_FILE 40)
+                  (:rsx-inv-tex-l2    NV4097_INVALIDATE_L2                60)
+                  (:rsx-inv-zcull     NV4097_ZCULL_SYNC                   80)
+                  (:rsx-be-write-sem  NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE 200)
+                  (:rsx-wait-for-idle NV4097_WAIT_FOR_IDLE                6000)))
+    (destructuring-bind (bid mname expected) pair
+      (let ((pp-c (getf (find bid pp-bars :key (lambda (b) (getf b :name))) :cost))
+            (cp-c (core::ces-cost (cmd-effect-of :rsx mname))))
+        (check (format nil "passplan and cmdplan agree on ~A cost = ~D" mname expected)
+               (and (= pp-c expected) (= cp-c expected)))))))
+
+;; 9f. Explicit no-ops accepted; unmodelled RSX methods refused by name in planner and verifier
+(multiple-value-bind (ord ctx rep)
+    (rsx-plan-order (append (make-draw-goal)
+                            '((NV4097_NO_OPERATION 0)
+                              ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                              (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                    :complete-context t)
+  (declare (ignore ctx rep))
+  (check "explicit NV4097_NO_OPERATION accepted cleanly"
+         (and (pos-of 'NV4097_NO_OPERATION ord) (eq (car (rsx-verify-order ord)) :ok))))
+
+(dolist (unmodelled '((NV4097_SET_FOG_MODE 1) (GCM_SET_USER_COMMAND 0)))
+  (let ((res (let ((*cmdplan-refuse-tag* 'rsx-refused))
+               (catch 'rsx-refused (rsx-plan-order (list unmodelled))))))
+    (check (format nil "unmodelled RSX method ~A refused by name in rsx-plan-order" (car unmodelled))
+           (and (consp res) (eq (car res) :refused) (search (symbol-name (car unmodelled)) (second res))))
+    (let ((ver (rsx-verify-order (list unmodelled) :check-known nil)))
+      (check (format nil "unmodelled RSX method ~A rejected as :unknown-command in rsx-verify-order" (car unmodelled))
+             (and (eq (car ver) :error)
+                  (some (lambda (v) (and (eq (third v) :unknown-command) (sym= (fourth v) (car unmodelled))))
+                        (second ver)))))))
+(format t "case 9 (#4430: sequential NV0039/depth, first-stage mid-state, RTT alias, single barrier table, unknown refusal): ok~%")
 
 (format t "rsx_effects: ok~%")

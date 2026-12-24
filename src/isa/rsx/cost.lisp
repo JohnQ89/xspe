@@ -97,6 +97,49 @@
            (:fcvt :fp-alu nil) (:cvt-f2i :fp-alu nil) (:cvt-i2f :fp-alu nil)
            (:fround :fp-alu nil) (:libm :fp-trans nil)))
 
+  ;; ---- Single canonical RSX barrier table (derived from RSX-NV47; shared by passplan & cmdplan) ----
+
+  (defun rsx-clock-cost (class &optional (fallback 1))
+    "Clock cost of CLASS from declarative RSX-NV47 cost model."
+    (let ((e (cost-class-entry 'rsx-nv47 class)))
+      (if e (round (cost-rtp e)) fallback)))
+
+  (defparameter *rsx-barrier-specs*
+    '((:id :rsx-inv-vertex    :method NV4097_INVALIDATE_VERTEX_CACHE_FILE
+       :cost-class :vtx-inv     :domains (:vertex)
+       :cache-invalidates (:vertex-cache) :barrier-args (0) :barrier-p t :role-rank 52)
+      (:id :rsx-inv-tex-l2    :method NV4097_INVALIDATE_L2
+       :cost-class :tex-inv     :domains (:texture)
+       :cache-invalidates (:tex-l2) :barrier-args (1) :barrier-p t :role-rank 52)
+      (:id :rsx-inv-zcull     :method NV4097_ZCULL_SYNC
+       :cost-class :zcull-inv   :domains (:depth)
+       :cache-flushes (:rop-depth) :barrier-args (0) :barrier-p t :role-rank 52)
+      (:id :rsx-nv0039-notify :method NV0039_BUFFER_NOTIFY
+       :cost-class :dma-copy    :domains (:copy) :barrier-p nil)
+      (:id :rsx-tex-read-sem  :method NV4097_TEXTURE_READ_SEMAPHORE_RELEASE
+       :cost-class :sem-release :domains (:texture :shader)
+       :reads (:object-3d :dma-semaphore :sem-4097-offset) :mem-writes (:label-mem)
+       :post-op t :barrier-p nil :role-rank 85)
+      (:id :rsx-be-write-sem  :method NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE
+       :cost-class :sem-release :domains (:color :depth :copy :host)
+       :reads (:object-3d :dma-semaphore :sem-4097-offset) :mem-writes (:label-mem)
+       :cache-flushes (:rop-color :rop-depth) :post-op t :barrier-p nil :role-rank 85)
+      (:id :rsx-wait-for-idle :method NV4097_WAIT_FOR_IDLE
+       :cost-class :wait-idle   :domains (:all)
+       :cache-flushes (:rop-color :rop-depth) :drains (:3d :2d :dma)
+       :barrier-args (0) :barrier-p t :role-rank 86))
+    "Canonical RSX barrier specifications priced from RSX-NV47; shared by passplan (:rsx, :cell) and cmdplan.")
+
+  (defun rsx-pass-barriers (&optional (unit :clock))
+    "Derive passplan :barriers list from *RSX-BARRIER-SPECS* in :clock (RSX 500 MHz) or :ns units."
+    (let* ((rsx-m (find-cost-model 'rsx-nv47))
+           (mhz (getf (costm-props rsx-m) :clock-mhz)))
+      (mapcar (lambda (b)
+                (let* ((clks (rsx-clock-cost (getf b :cost-class)))
+                       (c (if (eq unit :ns) (ceiling (* clks 1000) mhz) clks)))
+                  (list (getf b :id) :cost c :domains (getf b :domains))))
+              *rsx-barrier-specs*)))
+
   ;; ---- render-pass and barrier planner host model (src/core/passplan.lisp) --------------------------
   ;;
   ;; Immediate-mode renderer (IMR) backed by 256 MiB GDDR3:
@@ -104,24 +147,19 @@
   ;;   - :2d       (NV3062/NV3089/NV308A): scaled/unscaled 2D blits, swizzle uploads
   ;;   - :copy     (NV0039): linear/strided memory-to-memory DMA copies (GDDR3 <-> XDR)
   ;;   - Surgical invalidations (vertex cache file, texture L2, ZCULL, texture-read and
-  ;;     back-end-write semaphore releases) avoid full NV4097_WAIT_FOR_IDLE pipeline drains.
-  (define-pass-host :rsx
-    :architecture :imr
-    :engines ((:graphics :ops (:draw :draw-indirect :clear :clear-masked :resolve :flip)
-                         :base-cost 4 :switch-cost 18 :async-with nil)
-              (:2d       :ops (:copy :fill :clear :resolve :write-back)
-                         :base-cost 3 :switch-cost 12 :async-with nil)
-              (:copy     :ops (:copy :fill :write-back)
-                         :base-cost 2 :switch-cost 8 :async-with nil))
-    :pass-cost (:begin 16 :end 16 :load-ram 22 :store-ram 22 :load-clear 4
-                :tile-read nil :pixel-interlock nil)
-    :barriers ((:rsx-inv-vertex    :cost 10  :domains (:vertex))
-               (:rsx-inv-tex-l2    :cost 14  :domains (:texture))
-               (:rsx-inv-zcull     :cost 16  :domains (:depth))
-               (:rsx-nv0039-notify :cost 18  :domains (:copy))
-               (:rsx-tex-read-sem  :cost 20  :domains (:texture :shader))
-               (:rsx-be-write-sem  :cost 26  :domains (:color :depth :copy :host))
-               (:rsx-wait-for-idle :cost 160 :domains (:all))))
+  ;;     back-end-write semaphore releases) priced from RSX-NV47 via *RSX-BARRIER-SPECS*.
+  (core::register-pass-host
+   :rsx
+   (list :architecture :imr
+         :engines '((:graphics :ops (:draw :draw-indirect :clear :clear-masked :resolve :flip)
+                               :base-cost 4 :switch-cost 18 :async-with nil)
+                    (:2d       :ops (:copy :fill :clear :resolve :write-back)
+                               :base-cost 3 :switch-cost 12 :async-with nil)
+                    (:copy     :ops (:copy :fill :write-back)
+                               :base-cost 2 :switch-cost 8 :async-with nil))
+         :pass-cost '(:begin 16 :end 16 :load-ram 22 :store-ram 22 :load-clear 4
+                      :tile-read nil :pixel-interlock nil)
+         :barriers (rsx-pass-barriers :clock)))
 
   ;; ---- Cell shared bus contention model (src/core/contend.lisp) -------------------------------------
   (defparameter *cell-bus-resources*
@@ -645,10 +683,11 @@
            (ppu-gddr3-read-setup (or (getf pp :gddr3-read-setup-ns) 350))
            (spu-gddr3-read-mbps (or (getf sp :gddr3-read-mbps) (getf rp :ppu-gddr3-read-mbps)))
            (spu-gddr3-write-mbps (or (getf sp :gddr3-write-mbps) (getf rp :ppu-gddr3-write-mbps)))
-           (vtx-inv-ns (ceiling (* (cost-lat (cost-class-entry rsx-m :vtx-inv)) 1000) rsx-mhz))
-           (tex-inv-ns (ceiling (* (cost-lat (cost-class-entry rsx-m :tex-inv)) 1000) rsx-mhz))
-           (zcull-inv-ns (ceiling (* (cost-lat (cost-class-entry rsx-m :zcull-inv)) 1000) rsx-mhz))
-           (sem-rel-ns (ceiling (* (cost-lat (cost-class-entry rsx-m :sem-release)) 1000) rsx-mhz)))
+           (rsx-barriers-ns (rsx-pass-barriers :ns))
+           (vtx-inv-ns (getf (cdr (assoc :rsx-inv-vertex rsx-barriers-ns)) :cost))
+           (tex-inv-ns (getf (cdr (assoc :rsx-inv-tex-l2 rsx-barriers-ns)) :cost))
+           (zcull-inv-ns (getf (cdr (assoc :rsx-inv-zcull rsx-barriers-ns)) :cost))
+           (sem-rel-ns (getf (cdr (assoc :rsx-be-write-sem rsx-barriers-ns)) :cost)))
       (flet ((mbps->ns/kib (mbps) (ceiling 1024000 (max 1 mbps))))
         (core::register-pass-host
          host

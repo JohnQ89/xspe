@@ -156,4 +156,73 @@
   (check "catches :unclosed-scopes" (and (eq (car v-uncl) :error) (member :unclosed-scopes (second v-uncl) :key #'third)))
   (format t "negative verify: all 7 violation classes caught~%"))
 
+;; 6. Multi-hazard joint barrier cover (50 + 50 vs 80 -> picks 80), >16 barriers exact DP, mid-stage first-stage state, and unknown command refusal (#4430)
+(define-cmd-isa :test-joint :doc "Synthetic command ISA for joint multi-hazard cover & >16 barrier DP tests.")
+(define-cmd-cache :test-joint :v-cache :memory (:v-mem) :kind :read)
+(define-cmd-cache :test-joint :t-cache :memory (:t-mem) :kind :read)
+(define-cmd-effects :test-joint
+  (JT_OBJ      :queue :gfx :writes (:obj) :cost 1 :initial (1) :role-rank 5)
+  (JT_MODE     :queue :gfx :reads (:obj) :writes (:mode) :cost 1 :initial (0) :role-rank 20)
+  (JT_INV_V    :queue :gfx :reads (:obj) :cache-invalidates (:v-cache) :cost 50 :barrier-args (0) :barrier-p t :role-rank 50)
+  (JT_INV_T    :queue :gfx :reads (:obj) :cache-invalidates (:t-cache) :cost 50 :barrier-args (0) :barrier-p t :role-rank 50)
+  (JT_INV_BOTH :queue :gfx :reads (:obj) :cache-invalidates (:v-cache :t-cache) :cost 80 :barrier-args (0) :barrier-p t :role-rank 50)
+  (JT_DRAW_V   :queue :gfx :reads (:obj :mode) :mem-reads (:v-mem) :cache-reads (:v-cache) :cost 4 :role-rank 70)
+  (JT_DRAW_V_WR_T :queue :gfx :reads (:obj :mode) :mem-reads (:v-mem) :mem-writes (:t-mem) :cache-reads (:v-cache) :cost 4 :role-rank 70)
+  (JT_DRAW_T   :queue :gfx :reads (:obj :mode) :mem-reads (:t-mem) :cache-reads (:t-cache) :cost 4 :role-rank 70))
+
+;; Register 18 extra decoy barriers (total > 16 candidates) to verify exact bitmask DP over requirement bits
+(dotimes (i 18)
+  (core::register-cmd-effect :test-joint (intern (format nil "JT_DECOY_~D" i) :core)
+    :queue :gfx :reads '(:obj) :cache-invalidates '(:v-cache :t-cache)
+    :cost (+ 200 i) :barrier-args (list i) :barrier-p t :role-rank 50))
+
+;; 6a. Two separate hazards (50 + 50 = 100) coalesce to single JT_INV_BOTH (80)!
+(multiple-value-bind (all ctx reps)
+    (cmdplan-solve-stages :test-joint '((:external-write :v-mem :t-mem)
+                                        ((JT_DRAW_V 1) (JT_DRAW_T 2)))
+                          :complete-context t)
+  (declare (ignore ctx))
+  (check "joint cover verifies cleanly" (eq (car (cmdplan-verify :test-joint (cons '(:external-write :v-mem :t-mem) all))) :ok))
+  (check "joint cover emits JT_INV_BOTH (cost 80, not 50+50=100)"
+         (and (pos-of 'JT_INV_BOTH all)
+              (null (pos-of 'JT_INV_V all))
+              (null (pos-of 'JT_INV_T all))
+              (= (getf (second reps) :barrier-cost) 80))))
+
+;; 6b. If first draw re-stales :t-mem, do NOT merge before first draw (emit JT_INV_V then JT_INV_T, cost 100)
+(multiple-value-bind (all ctx reps)
+    (cmdplan-solve-stages :test-joint '((:external-write :v-mem :t-mem)
+                                        ((JT_DRAW_V_WR_T 1) (JT_DRAW_T 2)))
+                          :complete-context t)
+  (declare (ignore ctx))
+  (check "re-staled draw does not merge barriers"
+         (and (pos-of 'JT_INV_V all) (pos-of 'JT_INV_T all)
+              (null (pos-of 'JT_INV_BOTH all))
+              (= (getf (second reps) :barrier-cost) 100)
+              (eq (car (cmdplan-verify :test-joint (cons '(:external-write :v-mem :t-mem) all))) :ok))))
+
+;; 6c. Mid-stage state change in a first stage stays strictly between draw1 and draw2 (never hoisted before draw1)
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-joint '((JT_DRAW_V 1) (JT_MODE 7) (JT_DRAW_T 2)) :complete-context t)
+  (declare (ignore ctx rep))
+  (let ((p-m0 (position '(JT_MODE 0) ord :test #'equal))
+        (p-d1 (pos-of 'JT_DRAW_V ord))
+        (p-m7 (position '(JT_MODE 7) ord :test #'equal))
+        (p-d2 (pos-of 'JT_DRAW_T ord)))
+    (check "first-stage mid-stage JT_MODE synthesizes default before draw1 and keeps JT_MODE 7 between draws"
+           (and p-m0 p-d1 p-m7 p-d2 (< p-m0 p-d1 p-m7 p-d2)
+                (eq (car (cmdplan-verify :test-joint ord)) :ok)))))
+
+;; 6d. Unregistered command refused by name in solver and flagged by verifier
+(let ((res (let ((*cmdplan-refuse-tag* 'test-refused))
+             (catch 'test-refused (cmdplan-solve :test-joint '((JT_MYSTERY_OP 42)))))))
+  (check "unregistered command refused by name in cmdplan-solve"
+         (and (consp res) (eq (car res) :refused) (search "JT_MYSTERY_OP" (second res))))
+  (let ((ver (cmdplan-verify :test-joint '((JT_MYSTERY_OP 42)))))
+    (check "unregistered command flagged as :unknown-command in cmdplan-verify"
+           (and (eq (car ver) :error)
+                (some (lambda (v) (and (eq (third v) :unknown-command) (same-name-p (fourth v) 'JT_MYSTERY_OP)))
+                      (second ver))))))
+(format t "joint cover (80 vs 100, >16 barriers), mid-stage state, unknown refusal: ok~%")
+
 (format t "core_cmdplan: ok~%")
