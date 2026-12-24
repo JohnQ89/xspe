@@ -1668,6 +1668,9 @@ xspe_eval_test(isel_coverreval ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 # two writes of one instruction that compute the same take one form of it
 xspe_eval_test(isel_oneform ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${CMAKE_CURRENT_LIST_DIR}/oneform.lisp)
+# a load's or a store's address proved in all the bits the emitted code uses
+xspe_eval_test(isel_proofaddr ${XSPE_CORE} ${XSPE_X86} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_RV64}
+    ${CMAKE_CURRENT_LIST_DIR}/proofaddr.lisp)
 # the SPU's plans searched in 4 workers (src/core/worker.lisp) the same, byte for byte, as in one process
 xspe_eval_test(isel_workers ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/workers.lisp)

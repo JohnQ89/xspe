@@ -190,6 +190,7 @@
            (hit (and memo-key (gethash memo-key *prove-write-memo*))))
       (when hit (return-from prove-write hit))
       (let* ((operand (host-entry host :operand))
+             (*prove-flat-bits* (getf (host-entry host :memory nil) :address-width))
              (host (image-leaves (catch 'unprovable (host-plan-expr plan host)) image))
              (res (cond ((and (consp host) (eq (car host) :unsupported)) host)
                         ((member (car target) '(:store :sstore))

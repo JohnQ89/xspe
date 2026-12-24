@@ -951,8 +951,8 @@ written for both if the whole is cheaper so and each write that changes is
 proved the same (`writes-one-form`, `isel_oneform`). Two that compute with
 floats in other ways are not asked about: the prover holds each as a free
 function. A load's or a store's
-address keeps all its 64 bits there: the model of the memory reads the low 32
-alone, the code the whole register.
+address keeps all its 64 bits there, as in the proof (`flat-address`): the code
+uses the whole register.
 
 `isel_spux86` and `isel_a64x86` print the plans, check each on samples,
 prove each write and refute mutants. `isel_spux86`'s last lines count the

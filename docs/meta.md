@@ -320,9 +320,12 @@ goes to instance 0 (`isel_satinst`).
   and a GPR is never an FPR.
 * **Memory** is a function from addresses to bytes. Each byte read is a
   fresh input, and Ackermann's constraints (equal addresses give equal
-  bytes) keep every counterexample a real memory. A store is the list of
-  its bytes and their addresses, so big- and little-endian stores compare
-  directly.
+  bytes) keep every counterexample a real memory. An address is all 64
+  bits of the host's register, in flat memory too: the emitted code adds
+  the whole register to the memory's base, so an address with something
+  above bit 31 is another place (`flat-address`, `isel_proofaddr`). A
+  store is the list of its bytes and their addresses, so big- and
+  little-endian stores compare directly.
 * **The guest side** is the expression `symexec` extracts from the guest's
   semantics, before `simp` and the pair's memory model.
 * **The host side** is the plan's forms composed, each operand as the

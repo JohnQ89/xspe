@@ -1,0 +1,31 @@
+a load at a sum's low 32 bits, against one at
+  the same: proved
+  the sum's 64 bits: refuted
+  its low 32 bits, sign-extended: refuted
+  its low 32 bits, bit 40 set: refuted
+a store there, against
+  the same: proved
+  one at the sum's 64 bits: refuted
+  its two halves: proved
+  its two halves, the first at the sum's 64 bits: refuted
+  the same, its first byte stored twice: proved
+  the same, its first byte stored at the sum's 64 bits too: refuted
+a word of a word-addressed memory there, against
+  the same: proved
+  one at the sum's 64 bits: refuted
+a store of 64 bits at a sum's 64 bits, where addresses have as many, against
+  its two halves: proved
+  its two halves, the first at the sum's low 32 bits: refuted
+x86-64, a load at a sum: MOV r32 at
+  ADD r32: proved
+  ADD r64: refuted
+x86-64, a store at a sum: MOV m32 at
+  ADD r32: proved
+  ADD r64: refuted
+RV64, a load at a sum of 64 bits: LWU at
+  ADD: proved
+  ADDW: refuted
+RV64, a load at a sum's low 32 bits: LWU at
+  ADD, SLLI, SRLI: proved
+  ADD: refuted
+[exit 0]

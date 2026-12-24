@@ -53,7 +53,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(prove-same prove-store-same plan-expr prove-report *prove-budget*
+  (export '(prove-same prove-store-same plan-expr prove-report *prove-budget* *prove-flat-bits*
             *prove-poly-enabled* *prove-poly-hits* bv-udivrem bv-divrem))
 
   ;; ---- the graph ---------------------------------------------------------------
@@ -898,16 +898,36 @@
                 (push (cons addr v) (cdr cell))
                 v)))))
 
-  (defun byte-address (a j &optional (addr-bits 32))
-    "the address of byte J of an access at A: (wrap ADDR-BITS (+ a j))"
-    (bv-low (bv-add a (bv-const j) 0 (1+ addr-bits)) addr-bits))
+  (defvar *prove-flat-bits* nil
+    "the bits of an address of flat memory, at which the guest's wrap: the host's :address-width (PROVE-WRITE); nil:
+     none is declared, each side's address as it stands")
+
+  (defun flat-bits () "the bits at which an access to flat memory wraps" (or *prove-flat-bits* 32))
+
+  (defun flat-address (x env &optional (unit 1))
+    "the byte address in flat memory that X gives in UNITs of bytes: the guest's in the space's bits (*PROVE-FLAT-BITS*),
+     the host's in all 64 of its register, which the emitted code uses whole"
+    (let* ((v (blast x env 64)) (k (1- (integer-length unit)))
+           (a (cond ((= unit 1) v)
+                    ((= unit (ash 1 k)) (bv-shl-const v k 64))
+                    (t (bv-mul v (bv-const unit) 64)))))
+      (bv-low a (cond ((loop for i from 32 below 64 always (eql (bv-bit a i) 0)) 32)
+                      ((and *prove-flat-bits* (not *prove-host*)) *prove-flat-bits*)
+                      (t 64)))))
+
+  (defun byte-address (a j &optional (addr-bits (flat-bits)))
+    "the address of byte J of an access at A: A + J wrapped to ADDR-BITS, what A has above them kept"
+    (let ((low (bv-low (bv-add a (bv-const j) 0 (1+ addr-bits)) addr-bits)))
+      (if (<= (length a) (1+ addr-bits))
+          low
+          (bv-make (length a) (lambda (i) (bv-bit (if (< i addr-bits) low a) i))))))
 
   (defun space-address (a)
     "a byte address of a declared space of 2^bits bytes, as the 64 bits the
      host's addresses of it have"
     (bv-low a 64))
 
-  (defun mem-value (n addr big-endian &key (addr-bits 32) (space :flat))
+  (defun mem-value (n addr big-endian &key (addr-bits (flat-bits)) (space :flat))
     "the N-bit value at ADDR in memory SPACE: byte J at ADDR + J wrapped to
      ADDR-BITS. In a space of 2^bits bytes (SPACE an integer) the guest's
      accesses wrap there (ADDR-BITS its bits) and the host's do not (ADDR-BITS
@@ -1287,7 +1307,7 @@
         ((and name (or (string= name "MEM-READ") (string= name "LE-MEM")))
          (let ((n (const-int (first args) nil)))
            (unless n (unprovable "a variable access width" x))
-           (mem-value n (bv-low (blast (second args) env 32) 32)
+           (mem-value n (flat-address (second args) env)
                       (and (string= name "MEM-READ") (not (member (third args) '(:le :little)))))))
         ((and name (string= name "WORD-MEM"))
          (let ((w (const-int (first args) nil))
@@ -1295,10 +1315,7 @@
                (be (member (third args) '(:be :big))))
            (unless (and w k (> k 0) (<= (* 8 k) w))
              (unprovable "a variable word-memory shape" x))
-           (let* ((wa (bv-low (blast (fourth args) env 32) 32))
-                  (base (if (= (logand k (1- k)) 0)
-                            (bv-low (bv-shl-const wa (1- (integer-length k)) 32) 32)
-                            (bv-low (bv-mul wa (bv-const k) 32) 32)))
+           (let* ((base (flat-address (fourth args) env k))
                   (lo (mem-value (* 8 k) base be))
                   (v (make-array (1+ w) :initial-element 0)))
              (dotimes (i (* 8 k)) (setf (svref v i) (bv-bit lo i)))
@@ -1331,7 +1348,7 @@
            (mem-value n (bv-low (blast (second args) env hbits) hbits)
                       nil :addr-bits hbits :space sp)))
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
-         (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
+         (mem-value (parse-integer (subseq name 13)) (flat-address (first args) env) t))
         ;; an undefined result is any W-bit value; on the guest side, match the host's bits (docs/norm.md, topic 6)
         ((and name (string= name "UNDEFINED"))
          (when *prove-run* (throw 'prove-run "an undefined value"))
@@ -1508,6 +1525,13 @@
 
   ;; ---- stores: lists of (address . byte) ----------------------------------------
 
+  (defun store-bytes (a v k be &optional (addr-bits (flat-bits)))
+    "the bytes of a store of V's low 8K bits at A, in address order: ((address . byte) ...)"
+    (loop for j below k
+          collect (cons (byte-address a j addr-bits)
+                        (let ((pos (if be (- k 1 j) j)))
+                          (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0)))))))
+
   (defun blast-store (x env)
     "-> the bytes a store expression writes, in address order ((addr . byte) ...),
      the memory space (:flat, :wide, or an integer bit-width), and the store's guard AIG literal (1: unconditional)"
@@ -1562,50 +1586,27 @@
         ((or (string= name "MEM-WRITE") (string= name "LE-STORE"))
          (let* ((n (const-int (second x) nil)) (k (floor n 8))
                 (be (and (string= name "MEM-WRITE") (not (member (fifth x) '(:le :little)))))
-                (a (bv-low (blast (third x) env 32) 32)) (v (blast (fourth x) env n)))
-           (values
-            (loop for j below k
-                  collect (cons (byte-address a j 32)
-                                (let ((pos (if be (- k 1 j) j)))
-                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
-            :flat)))
+                (a (flat-address (third x) env)) (v (blast (fourth x) env n)))
+           (values (store-bytes a v k be) :flat)))
         ((string= name "WORD-STORE")
          (let* ((w (const-int (second x) nil))
                 (k (const-int (third x) nil))
                 (be (member (fourth x) '(:be :big))))
            (unless (and w k (> k 0) (<= (* 8 k) w))
              (unprovable "a variable word-store shape" x))
-           (let* ((wa (bv-low (blast (fifth x) env 32) 32))
-                  (base (if (= (logand k (1- k)) 0)
-                            (bv-low (bv-shl-const wa (1- (integer-length k)) 32) 32)
-                            (bv-low (bv-mul wa (bv-const k) 32) 32)))
+           (let* ((base (flat-address (fifth x) env k))
                   (v (blast (sixth x) env (* 8 k))))
-             (values
-              (loop for j below k
-                    collect (cons (byte-address base j 32)
-                                  (let ((pos (if be (- k 1 j) j)))
-                                    (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
-              :flat))))
+             (values (store-bytes base v k be) :flat))))
         ((string= name "WMEM-WRITE")
          (let* ((n (const-int (second x) nil)) (k (floor n 8)) (be (member (fifth x) '(:be :big)))
                 (a (bv-low (blast (third x) env 64) 64)) (v (blast (fourth x) env n)))
-           (values
-            (loop for j below k
-                  collect (cons (byte-address a j 64)
-                                (let ((pos (if be (- k 1 j) j)))
-                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
-            :wide)))
+           (values (store-bytes a v k be 64) :wide)))
         ((and (string= name "SMEM-WRITE") (const-int (second x) nil))
          (let* ((n (const-int (second x) nil)) (bits (const-int (fifth x) nil))
                 (k (floor n 8)) (be (member (sixth x) '(:be :big)))
                 (a (bv-low (blast (third x) env bits) bits)) (v (blast (fourth x) env n)))
            (unless (and n bits) (unprovable "a variable store width or space" x))
-           (values
-            (loop for j below k
-                  collect (cons (space-address (byte-address a j bits))
-                                (let ((pos (if be (- k 1 j) j)))
-                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
-            bits)))
+           (values (loop for (at . byte) in (store-bytes a v k be bits) collect (cons (space-address at) byte)) bits)))
         ((and (fboundp 'host-space-write-bits) (host-space-write-bits name))
          (let* ((hbits (host-space-write-bits name))
                 (n (const-int (second x) nil)) (sp (fifth x))
@@ -1613,11 +1614,7 @@
                 (k (and n (floor n 8))))
            (unless (and n valid-sp) (unprovable "a variable store width or space" x))
            (let ((a (bv-low (blast (third x) env hbits) hbits)) (v (blast (fourth x) env n)))
-             (values
-              (loop for j below k
-                    collect (cons (byte-address a j hbits)
-                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 j) i)) 0)))))
-              sp))))
+             (values (store-bytes a v k nil hbits) sp))))
         (t (unprovable "not a store" x)))))
 
   ;; ---- floats: functions of their operands' bits ---------------------------------
@@ -2873,7 +2870,7 @@
                                   :assume-test assume
                                   :sides (lambda () (list (run a nil) (run b t)))))))
                       (t
-                       (let* ((addr-bits (cond ((eq spa :flat) 32) ((eq spa :wide) 64) ((integerp spa) spa) (t 32)))
+                       (let* ((addr-bits (cond ((eq spa :wide) 64) ((integerp spa) spa) (t (flat-bits))))
                               (same (logxor 1 (aig-xor ga gb)))
                               (addrs (append (mapcar #'car sa) (mapcar #'car sb))))
                          (flet ((final-byte (writes g addr)
