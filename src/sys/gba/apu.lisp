@@ -73,13 +73,9 @@
 (defparameter *ff-word* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *ff-latch* (make-array 2 :element-type 's32 :initial-element 0))
 
-;; the mixer's output: a block of 256 stereo frames in staging, the 16.16 frames each mixed sample is worth
-(declaim (type u32 *snd-out-buf* *snd-out-n* *snd-acc*) (type u64 *snd-samples* *snd-periods*))
-(defparameter *snd-out-buf* 0)
-(defparameter *snd-out-n* 0)
-(defparameter *snd-acc* 0)
+;; the mixer's samples since the reset
+(declaim (type u64 *snd-samples*))
 (defparameter *snd-samples* 0)
-(defparameter *snd-periods* 0)
 
 (defmacro snd-interval () `(ash 512 (- *bias-res*)))
 
@@ -142,21 +138,8 @@
   (board-schedule +ev-sound-seq+ (+ at +seq-cycles+))
   nil)
 
-(defun sound-out (l r)
-  "a mixed sample (-200h to 1FFh each side) to the host's 48 kHz blocks"
-  (declare (type s32 l r))
-  (setq *snd-acc* (+ *snd-acc* (floor (* 48000 65536 (snd-interval)) +cpu-hz+)))
-  (loop while (>= *snd-acc* #x10000)
-        do (setq *snd-acc* (- *snd-acc* #x10000))
-           (let ((ea (+ *snd-out-buf* (* 8 *snd-out-n*))))
-             (mem-write 32 ea (f32-bits (/ (float l 1.0) 512.0)))
-             (mem-write 32 (+ ea 4) (f32-bits (/ (float r 1.0) 512.0))))
-           (setq *snd-out-n* (+ *snd-out-n* 1))
-           (when (>= *snd-out-n* 256)
-             (host-audio-block 0 *snd-out-buf* 2 #x3F800000)
-             (host-audio-period *snd-periods*)
-             (setq *snd-periods* (+ *snd-periods* 1) *snd-out-n* 0)))
-  nil)
+;; a mixed sample, -200h to 1FFh a side, every SND-INTERVAL cycles, to the host's 48 kHz blocks
+(define-sound-out sound-out (:rate +cpu-hz+ (snd-interval)) (:full 512))
 
 (defun mix-side (side)
   "the sample of SIDE (0 right, 1 left): -200h to 1FFh"
@@ -256,8 +239,8 @@
   (ff-reset 0) (ff-reset 1)
   (dotimes (f 2) (setf (aref *ff-left* f) 0 (aref *ff-word* f) 0 (aref *ff-latch* f) 0))
   (setq *snd-master* 0 *psg-vol* 0 *dma-ctl* 0 *dma-vols* 0
-        *bias-level* #x200 *bias-res* 0 *snd-out-n* 0 *snd-acc* 0 *snd-samples* 0)
-  (when (= *snd-out-buf* 0) (setq *snd-out-buf* (stage-alloc 2048)))
+        *bias-level* #x200 *bias-res* 0 *snd-samples* 0)
+  (sound-out-reset)
   (board-schedule +ev-sound-mix+ (+ *cycles* (snd-interval)))
   (board-schedule +ev-sound-seq+ (+ *cycles* +seq-cycles+))
   nil)

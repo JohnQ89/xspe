@@ -153,30 +153,6 @@
     (2 (* 8 (- 2048 (aref *ps-freq* 2))))
     (t (let ((n (ash 64 *nz-shift*))) (declare (type u32 n)) (if (= *nz-ratio* 0) (ash n -1) (* n *nz-ratio*))))))
 
-(defun env-tick (i)
-  "channel I's envelope at the sequencer's step 7: its timer, and at its end a volume step unless the period is 0"
-  (declare (type u8 i))
-  (when (> (aref *env-step* i) 0) (setf (aref *env-step* i) (- (aref *env-step* i) 1)))
-  (when (= (aref *env-step* i) 0)
-    (setf (aref *env-step* i) (period8 (aref *env-div* i)))
-    (when (and (= (aref *env-active* i) 1) (/= (aref *env-div* i) 0))
-      (if (= (aref *env-dir* i) 1)
-          (if (< (aref *env-vol* i) 15)
-              (setf (aref *env-vol* i) (+ (aref *env-vol* i) 1))
-              (setf (aref *env-active* i) 0))
-          (if (> (aref *env-vol* i) 0)
-              (setf (aref *env-vol* i) (- (aref *env-vol* i) 1))
-              (setf (aref *env-active* i) 0)))))
-  nil)
-
-(defun len-tick (i)
-  "channel I's length timer at an even step: it stops the channel when it runs out"
-  (declare (type u8 i))
-  (when (and (= (aref *len-on* i) 1) (> (aref *ps-len* i) 0))
-    (setf (aref *ps-len* i) (- (aref *ps-len* i) 1))
-    (when (= (aref *ps-len* i) 0) (setf (aref *ps-on* i) 0)))
-  nil)
-
 (defun sweep-calc ()
   "the shadow register's next period: plus or minus itself shifted right by the step (a subtraction noted)"
   (let ((d (ash *sw-shadow* (- *sw-shift*))))
@@ -184,23 +160,6 @@
     (if (= *sw-dir* 1)
         (progn (setq *sw-neg* 1) (- *sw-shadow* d))
         (+ *sw-shadow* d))))
-
-(defun sweep-tick ()
-  "the sweep at steps 2 and 6: its timer, and at its end, enabled with a pace, a new period checked for overflow,
-   written back with a step, and checked again"
-  (when (> *sw-step* 0) (setq *sw-step* (- *sw-step* 1)))
-  (when (= *sw-step* 0)
-    (setq *sw-step* (period8 *sw-div*))
-    (when (and (= *sw-active* 1) (/= *sw-div* 0))
-      (let ((new (sweep-calc)))
-        (declare (type s32 new))
-        (cond ((> new 2047) (setf (aref *ps-on* 0) 0))
-              ((/= *sw-shift* 0)
-               (setq *sw-shadow* new)
-               (setf (aref *ps-freq* 0) new)
-               (when (> (sweep-calc) 2047) (setf (aref *ps-on* 0) 0)))
-              (t nil)))))
-  nil)
 
 (defun ps-enabled-p (i)
   "channel I is on (NR52's bit)"
@@ -212,51 +171,44 @@
   (declare (type u8 duty step))
   (logbitp step (case duty (0 #x80) (1 #x81) (2 #xE1) (t #x7E))))
 
-(defun ps-generate (i)
-  "channel I's next sample, at *PS-NEXT*; the one after scheduled, or none"
-  (declare (type u8 i))
-  (let ((at (aref *ps-next* i)))
-    (declare (type u64 at))
-    (if (not (ps-enabled-p i))
-        (setf (aref *ps-sample* i) 0 (aref *ps-next* i) +ps-never+)
-        (progn
-          (case i
-            ((0 1)
-             (setf (aref *ps-phase* i) (logand (+ (aref *ps-phase* i) 1) 7)
-                   (aref *ps-sample* i)
-                   (if (= (aref *ps-dac* i) 1)
-                       (sext 8 (wrap 8 (* (if (duty-high-p (aref *ps-duty* i) (aref *ps-phase* i)) 8 -8)
-                                          (aref *env-vol* i))))
-                       0)))
-            (2
-             (setf (aref *ps-phase* 2) (+ (aref *ps-phase* 2) 1))
-             (when (= (aref *ps-phase* 2) 32)
-               (setf (aref *ps-phase* 2) 0)
-               (when (= *wv-dim* 1) (setq *wv-bank* (logxor *wv-bank* 1))))
-             (let ((byte (aref *wv-ram* (+ (* 16 *wv-bank*) (ash (aref *ps-phase* 2) -1)))))
-               (declare (type u8 byte))
-               (setq *wv-buf* (if (= (logand (aref *ps-phase* 2) 1) 0) (ash byte -4) (logand byte 15))))
-             (setf (aref *ps-sample* 2)
-                   (sext 8 (wrap 8 (* (- *wv-buf* 8) 4
-                                      (if (= *wv-force* 1) 3 (case *wv-volume* (0 0) (1 4) (2 2) (t 1))))))))
-            (t
-             (when (< *nz-shift* 14)
-               (let* ((b (logxor 1 (logand (logxor *nz-lfsr* (ash *nz-lfsr* -1)) 1)))
-                      (l (logior (logand *nz-lfsr* #x7FFF) (ash b 15))))
-                 (declare (type u16 b l))
-                 (when (= *nz-width* 1) (setq l (logior (logand l #xFF7F) (ash b 7))))
-                 (setq *nz-lfsr* (ash l -1))))
-             (setf (aref *ps-sample* 3)
-                   (if (= (aref *ps-dac* 3) 1) (* (if (= (logand *nz-lfsr* 1) 1) 8 -8) (aref *env-vol* 3)) 0))))
-          (setf (aref *ps-next* i) (+ at (ps-interval i))))))
-  nil)
+;;; ---- the channels ---------------------------------------------------------------------------------------
+;; Each is brought up to the time NOW: a sample at every time *PS-NEXT* until then, and none after the channel is off.
+;; A sample is left in *PS-SAMPLE*, which the machines' mixers read.
 
-(defun psg-catch-up (now)
-  "every channel's samples up to cycle NOW"
-  (declare (type u64 now))
-  (dotimes (i 4)
-    (loop while (<= (aref *ps-next* i) now) do (ps-generate i)))
-  nil)
+(defvoice ps-square (i 2)
+  (:every (ps-interval i) :at (aref *ps-next* i) now :while (= (aref *ps-on* i) 1))
+  (:held (/= (aref *ps-on* i) 1) (aref *ps-sample* i) 0)
+  (:add (aref *ps-phase* i) 1 3)
+  (:keep (aref *ps-sample* i))
+  (:square (duty-high-p (aref *ps-duty* i) (aref *ps-phase* i))
+           (if (= (aref *ps-dac* i) 1) (* 8 (aref *env-vol* i)) 0)))
+
+(defvoice ps-wave ()
+  (:every (ps-interval 2) :at (aref *ps-next* 2) now :while (= (aref *ps-on* 2) 1))
+  (:held (/= (aref *ps-on* 2) 1) (aref *ps-sample* 2) 0)
+  (:add (aref *ps-phase* 2) 1 5)
+  ;; two banks played in turn: the other one from each round's first sample
+  (:branch (:while (= (aref *ps-phase* 2) 0))
+           (:while (= *wv-dim* 1))
+           (:toggle *wv-bank*))
+  (:let (byte u8 (aref *wv-ram* (+ (ash *wv-bank* 4) (ash (aref *ps-phase* 2) -1)))))
+  (:set *wv-buf* (if (= (logand (aref *ps-phase* 2) 1) 0) (ash byte -4) (logand byte 15)))
+  (:keep (aref *ps-sample* 2))
+  (:wave (- (the s32 *wv-buf*) 8) (* 4 (if (= *wv-force* 1) 3 (case *wv-volume* (0 0) (1 4) (2 2) (t 1))))))
+
+(defvoice ps-noise ()
+  (:every (ps-interval 3) :at (aref *ps-next* 3) now :while (= (aref *ps-on* 3) 1))
+  (:held (/= (aref *ps-on* 3) 1) (aref *ps-sample* 3) 0)
+  ;; 15 bits, XNOR fed; in the short mode the bit fed goes to bit 6 too (set at bit 7, then shifted); no clock at 14, 15
+  (:branch (:while (< *nz-shift* 14))
+           (:branch (:while (= *nz-width* 1))
+                    (:set *nz-lfsr* (logior (logand *nz-lfsr* #xFF7F)
+                                            (ash (logxor 1 (logand (logxor *nz-lfsr* (ash *nz-lfsr* -1)) 1)) 7))))
+           (:shift *nz-lfsr* :right 15 (logxor 1 (logand (logxor *nz-lfsr* (ash *nz-lfsr* -1)) 1))))
+  (:keep (aref *ps-sample* 3))
+  (:square (= (logand *nz-lfsr* 1) 1) (if (= (aref *ps-dac* 3) 1) (* 8 (aref *env-vol* 3)) 0)))
+
+(defvoices psg-catch-up (ps-square ps-wave ps-noise) :args ((now u64)))
 
 (defun ps-trigger (i now)
   "channel I's trigger (NRx4 bit 7) at time NOW: on if its DAC is; its length reloaded when it ran out (one less
@@ -394,17 +346,53 @@
     (t nil))
   nil)
 
+;;; ---- the frame sequencer --------------------------------------------------------------------------------
+;; S is the step that it makes now, 0-7.
+
+(defvoice ps-length (i 4)               ; the length timers at even steps: each stops its channel when it runs out
+  (:while (= (logand s 1) 0))
+  (:while (= (aref *len-on* i) 1))
+  (:while (> (aref *ps-len* i) 0))
+  (:every 0 :down (aref *ps-len* i))
+  (:set (aref *ps-on* i) 0))
+
+(defvoice ps-sweep ()                   ; at steps 2 and 6; at its timer's end, enabled with a pace, a new period, checked
+  (:while (or (= s 2) (= s 6)))         ; for overflow, written back with a step, and checked again
+  (:every (period8 *sw-div*) :down *sw-step*)
+  (:while (and (= *sw-active* 1) (/= *sw-div* 0)))
+  (:let (new s32 (sweep-calc)))
+  (:branch (:while (> new 2047))
+           (:set (aref *ps-on* 0) 0))
+  (:branch (:while (and (<= new 2047) (/= *sw-shift* 0)))
+           (:set *sw-shadow* new)
+           (:set (aref *ps-freq* 0) new)
+           (:while (> (sweep-calc) 2047))
+           (:set (aref *ps-on* 0) 0)))
+
+(defvoice ps-envelope (i 4)             ; at step 7, the wave has none: a volume step at its timer's end unless the period is 0
+  (:while (= s 7))
+  (:while (/= i 2))
+  (:every (period8 (aref *env-div* i)) :down (aref *env-step* i))
+  (:while (and (= (aref *env-active* i) 1) (/= (aref *env-div* i) 0)))
+  (:branch (:while (= (aref *env-dir* i) 1))
+           (:branch (:while (>= (aref *env-vol* i) 15))
+                    (:set (aref *env-active* i) 0))
+           (:while (< (aref *env-vol* i) 15))
+           (:set (aref *env-vol* i) (+ (aref *env-vol* i) 1)))
+  (:branch (:while (/= (aref *env-dir* i) 1))
+           (:branch (:while (<= (aref *env-vol* i) 0))
+                    (:set (aref *env-active* i) 0))
+           (:while (> (aref *env-vol* i) 0))
+           (:set (aref *env-vol* i) (- (aref *env-vol* i) 1))))
+
+(defvoices psg-sequence (ps-length ps-sweep ps-envelope) :args ((s u8)))
+
 (defun psg-seq-step (now)
-  "the frame sequencer's step at time NOW: the length timers at even steps, the sweep at 2 and 6, the envelopes
-   at 7"
+  "the frame sequencer's step at time NOW, the channels brought there first"
   (declare (type u64 now))
   (psg-catch-up now)
-  (let ((s *fs-step*))
-    (declare (type u8 s))
-    (when (= (logand s 1) 0) (dotimes (i 4) (len-tick i)))
-    (when (or (= s 2) (= s 6)) (sweep-tick))
-    (when (= s 7) (env-tick 0) (env-tick 1) (env-tick 3))
-    (setq *fs-step* (logand (+ s 1) 7)))
+  (psg-sequence *fs-step*)
+  (setq *fs-step* (logand (+ *fs-step* 1) 7))
   nil)
 
 (defun psg-power-off ()
