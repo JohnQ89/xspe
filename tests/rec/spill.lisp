@@ -44,8 +44,10 @@
       (error "variant-spill / variant-spill-need slot mismatch"))
     (multiple-value-bind (o1 ws1 f1 pl1) (writes-order (third v))
       (multiple-value-bind (o2 ws2 f2 pl2) (writes-order (third v))
-        (unless (and (eq o1 o2) (eq ws1 ws2) (eq f1 f2) (eq pl1 pl2) f1 pl1)
-          (error "writes-order 4-value memoization failed"))))
+        (unless (and (eq o1 o2) (eq ws1 ws2) (eq f1 f2) f1 pl1 (eq (getf (cdr pl1) :uses) (getf (cdr pl2) :uses)))
+          (error "writes-order 4-value memoization failed"))
+        ;; worked out once, but each its own: an emission writes into it
+        (when (eq pl1 pl2) (error "writes-order hands out one share twice"))))
     ;; regression: per-class plan-temps-memo and operand-order-memo agree with unmemoized calls
     (let* ((p (cdar (third v)))
            (k (plan-kind (caar (third v)) p)))

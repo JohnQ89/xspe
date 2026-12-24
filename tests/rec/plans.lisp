@@ -108,6 +108,10 @@
     (format t "a load twice on a path, as trees, reads guest memory twice: ~A; emitted shared: ~A, loads ~D~%"
             (if (trees-reread-p twice) "yes" "no") (if (variant-share twice) "yes" "no")
             (length (form-heads (gen-variant twice) 'rec-x86-mem)))
+    ;;  and for two instructions that have this one list, as equal plans of a file do: each makes its own load
+    (let ((*writes-order-memo* (make-hash-table :test 'eq)))
+      (format t "two instructions with that one list: loads ~{~D~^ and ~}~%"
+              (loop repeat 2 collect (length (form-heads (gen-variant twice) 'rec-x86-mem)))))
     (format t "a load in each branch of a static choice, as trees, reads guest memory twice: ~A~%"
             (if (trees-reread-p exclusive) "yes" "no")))
   ;; 4. the orders of the writes tried: as given, then the writes before the stores reversed (each plan runs

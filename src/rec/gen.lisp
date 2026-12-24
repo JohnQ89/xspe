@@ -2799,6 +2799,11 @@
             (values (second best) (third best) t (fourth best))
             (values nil writes nil :none)))))
 
+  (defun unused-share (plan)
+    "PLAN, how WRITES' plans are emitted (WRITES-PLAN), for one emission: that writes what it has defined into a share
+     (:defs, :next, the tables of SHARE-ENSURE-INDEX), and two instructions with equal plans have one list of WRITES"
+    (if (consp plan) (copy-list plan) plan))
+
   (defun writes-order (writes)
     "-> an operand order of *OPERAND-ORDERS*, WRITES in an order of WRITE-ORDERS, t, and how their plans are
      emitted so (WRITES-PLAN); nil, WRITES, nil and :none when they fit in no order. The first orders in which
@@ -2806,11 +2811,11 @@
      spill area (TREES-OR-SPILL)"
     (when *writes-order-memo*
       (multiple-value-bind (hit found) (gethash writes *writes-order-memo*)
-        (when found (return-from writes-order (values (first hit) (second hit) (third hit) (fourth hit))))))
+        (when found (return-from writes-order (values (first hit) (second hit) (third hit) (unused-share (fourth hit)))))))
     (multiple-value-bind (o ws fits plan) (writes-order-1 writes)
       (when *writes-order-memo*
         (setf (gethash writes *writes-order-memo*) (list o ws fits plan)))
-      (values o ws fits plan)))
+      (values o ws fits (unused-share plan))))
 
   (defun plans-static-tests (writes)
     "the tests of WRITES' plans' static choices ((:static test then else), a test of the instruction's
