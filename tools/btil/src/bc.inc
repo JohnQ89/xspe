@@ -2803,7 +2803,7 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 	uint32_t vsp;
 	bc_ins ins;
 
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__XCC__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__xspe_cc__)
 #define BC_THREADED 1
 	static const void *const dispatch_tab[] = {
 	    [OP_NOP] = &&L_OP_NOP,

@@ -81,6 +81,7 @@ if(CMAKE_NM)
         "-DTOOLS=${toolscc_tools}" -P ${CMAKE_CURRENT_LIST_DIR}/toolscc_built.cmake)
 endif()
 # regression: Win32-only headers (<io.h>, <process.h>, <windows.h>) in tools/btil/src must be guarded with !defined(__xspe_cc__)
+# and gpudisp.c must guard Vulkan/DRM/proc-lock blocks with !defined(__xspe_cc__)
 if(TARGET xcc)
     add_test(NAME tools_cc_win32_pool_xcc
         COMMAND $<TARGET_FILE:xcc> --bitcode -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_pool.img
@@ -93,4 +94,10 @@ if(TARGET xcc)
             -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
             -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
             ${PROJECT_SOURCE_DIR}/tools/btil/src/builtin.c)
+    add_test(NAME tools_cc_gpudisp_xcc
+        COMMAND $<TARGET_FILE:xcc> -c -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_gpudisp.o
+            -DCTIL_HAVE_VULKAN_H=1 -D__linux__=1 -D__unix__=1
+            -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+            -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan
+            ${PROJECT_SOURCE_DIR}/tools/btil/src/gpudisp.c)
 endif()

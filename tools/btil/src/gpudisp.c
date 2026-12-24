@@ -26,7 +26,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 #elif (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && \
-    !defined(CTIL_NO_GPU) && !defined(__XCC__)
+    !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -135,7 +135,7 @@ static uint64_t probe_now_ns(void)
 	return ((uint64_t)cnt / (uint64_t)freq) * UINT64_C(1000000000) +
 	       (((uint64_t)cnt % (uint64_t)freq) * UINT64_C(1000000000)) / (uint64_t)freq;
 }
-#elif defined(__unix__) || defined(__APPLE__) || defined(__XCC__)
+#elif defined(__unix__) || defined(__APPLE__) || defined(__xspe_cc__)
 static uint64_t probe_now_ns(void)
 {
 	struct timespec ts;
@@ -629,7 +629,7 @@ static inline int gpu_be_on(int k)
 }
 
 /* ---- Raw Linux AMDGPU DRM compute backend (GFX10.3 wave32 & GFX9 wave64, zero Mesa/libdrm/Vulkan/ROCm) ---- */
-#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
+#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 #if defined(__has_include)
 #if __has_include(<drm/drm.h>) && __has_include(<drm/amdgpu_drm.h>)
 #define CTIL_HAVE_AMDGPU_DRM 1
@@ -1799,7 +1799,7 @@ static void amd_devs_close_locked(void) {}
 #endif
 
 /* ---- Raw Windows NVIDIA D3DKMT compute backend (SM89 Ada NVC9C0, zero CUDA/Vulkan/DX12 deps) ---- */
-#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__) && !defined(__xspe_cc__)
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 
 #define NV_WINAPI __stdcall
 #ifndef CTIL_NV_DLLIMPORT
@@ -3305,7 +3305,7 @@ static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, u
 static void nv_global_shutdown_locked(void) {}
 #endif
 
-#if !defined(CTIL_NO_GPU) && !defined(__XCC__) && defined(CTIL_HAVE_VULKAN_H)
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -5898,7 +5898,7 @@ static void gpu_ensure_default_backends_locked(void)
 		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
 			g_gpu_backends[g_gpu_nbackends++] = &g_amdgpu_gfx9_backend_ops;
 #endif
-#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__) && !defined(__xspe_cc__)
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
 		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
 			g_gpu_backends[g_gpu_nbackends++] = &g_nv_backend_ops;
 #endif
