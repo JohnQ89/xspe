@@ -611,8 +611,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     # the same for AArch64 (cbcaot_a64 and its runtime, XSPE_XCC_A64_CC: N3, N6): the executable and its headers
     # here; with XSPE_XCC_A64_RUN, a command that runs an AArch64 executable with its arguments
-    # (tests/xcc/a64run-adb.sh SERIAL, qemu-aarch64), its run, the start's, the data page's and the large .bss's (as
-    # xcc_exec's)
+    # (tests/xcc/a64run-adb.sh SERIAL, qemu-aarch64), its run, the start's, the data page's, the large .bss's, and
+    # where the command's programs see this machine's files (not adb's), the calls of a process (as xcc_exec's)
     set(XSPE_XCC_A64_RUN "" CACHE STRING
         "a command that runs an AArch64 executable of xcc's (tests/xcc/a64run-adb.sh SERIAL, qemu-aarch64): xcc_a64_exec")
     if(TARGET cbcaot_a64_runtime)
@@ -621,10 +621,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_exehead -P ${cc_t}/exec.cmake)
         if(XSPE_XCC_A64_RUN)
             separate_arguments(cc_a64_run UNIX_COMMAND "${XSPE_XCC_A64_RUN}")
+            set(cc_a64_posix)
+            if(NOT XSPE_XCC_A64_RUN MATCHES "adb")
+                set(cc_a64_posix -DPOSIX=${cc_t}/process.c)
+            endif()
             add_test(NAME xcc_a64_exec
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/exec.c -DSTART=${cc_t}/start.c
                     -DDATAPAGE=${cc_t}/datapage.c -DFARBSS=${cc_t}/farbss.c -DXCC_TARGET=aarch64-aapcs "-DRUN=${cc_a64_run}"
-                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_exec
+                    ${cc_a64_posix} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_exec
                     -P ${cc_t}/exec.cmake)
             set_tests_properties(xcc_a64_exec PROPERTIES RUN_SERIAL ON)
         endif()

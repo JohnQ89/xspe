@@ -393,7 +393,11 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 #define L_O_CREAT           0x40
 #define L_O_TRUNC           0x200
 #define L_O_APPEND          0x400
+#if defined(__aarch64__)
+#define L_O_DIRECTORY       0x4000 /* 0x10000 is its O_DIRECT, which no directory opens with */
+#else
 #define L_O_DIRECTORY       0x10000
+#endif
 #define L_O_CLOEXEC         0x80000
 #define L_PROT_NONE         0
 #define L_PROT_READ         1

@@ -84,14 +84,14 @@ if(FARBSS)
 endif()
 # the calls of a process (B3 to B9, tests/xcc/process.c): in a directory of its own, which it lists
 if(POSIX)
-    execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} -o ${OUT}-posix ${POSIX}
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} ${t} -o ${OUT}-posix ${POSIX}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "xcc -o of ${POSIX} ended with ${rc}:\n${o}${e}")
+        message(FATAL_ERROR "xcc ${t} -o of ${POSIX} ended with ${rc}:\n${o}${e}")
     endif()
     file(REMOVE_RECURSE ${OUT}-posix.d)
     file(MAKE_DIRECTORY ${OUT}-posix.d)
-    execute_process(COMMAND ${OUT}-posix ${OUT}-posix.d WORKING_DIRECTORY ${OUT}-posix.d
+    execute_process(COMMAND ${RUN} ${OUT}-posix ${OUT}-posix.d WORKING_DIRECTORY ${OUT}-posix.d
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     string(CONCAT want "strdup posix abc\n" "fseeko 4 5\n"
         "pthread lock 0 trylock EBUSY unlock 0 signal 0 create 0 join 0 rv 42\n" "signal member 1 got 10 same 1\n"
