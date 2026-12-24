@@ -781,11 +781,16 @@
                              (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
                              ,item2
                              (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
-          ;; Avoid unknown-RTT refusal when M is a texture method by binding a non-aliasing offset first
+          ;; Avoid unknown-RTT refusal when M is a texture method by binding a non-aliasing offset & rect first
           (when (or (search "SET_TEXTURE_" nm) (search "SET_VERTEX_TEXTURE_" nm))
             (let ((off-m (if (search "VERTEX_TEXTURE" nm)
                              'NV4097_SET_VERTEX_TEXTURE_OFFSET
-                             'NV4097_SET_TEXTURE_OFFSET)))
+                             'NV4097_SET_TEXTURE_OFFSET))
+                  (rect-m (if (search "VERTEX_TEXTURE" nm)
+                              'NV4097_SET_VERTEX_TEXTURE_IMAGE_RECT
+                              'NV4097_SET_TEXTURE_IMAGE_RECT)))
+              (unless (sym= m rect-m)
+                (setq st (cons (list (list rect-m 0) #x00080008) st)))
               (unless (sym= m off-m)
                 (setq st (cons (list (list off-m 0) #x2000000) st)))))
           (multiple-value-bind (ord ctx reps)
@@ -946,5 +951,214 @@
          (and (integerp nv-c) (= nv-c 20))))
 
 (format t "case 10 (#4470: completeness, 146-method sweep, trailing state, LOAD/PROG, GET_REPORT, B/cover/vtex RTT, caller L2, cost): ok~%")
+
+;;; ---- 11. Issue #4492 regressions: CLEAR_SURFACE zeta/B/C/D/pitch/clear-rect reads, stencil depth-mem,
+;;;          GET_REPORT before draw on fresh context, caller WFI+L2 order, partial RTT flush,
+;;;          SET_RENDER_ENABLE neutral default, and unknown texture/target size refusal
+
+;; 11a. CLEAR_SURFACE reads zeta offset/pitch and colour targets B/C/D offsets/pitches
+(let ((st-zeta (append (make-draw-goal :surface #x1000000)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                         (NV4097_SET_SURFACE_ZETA_OFFSET #x1200000)
+                         (NV4097_CLEAR_SURFACE 3)
+                         (NV4097_SET_SURFACE_ZETA_OFFSET #x1280000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-zeta) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-z1 (position '(NV4097_SET_SURFACE_ZETA_OFFSET #x1200000) all :test #'equal))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all))
+          (p-z2 (position '(NV4097_SET_SURFACE_ZETA_OFFSET #x1280000) all :test #'equal))
+          (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "ZETA_OFFSET Z1 < CLEAR_SURFACE 3 < ZETA_OFFSET Z2 < draw"
+             (and p-z1 p-clr p-z2 p-drw (< p-z1 p-clr p-z2 p-drw)
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+(let ((st-b (append (make-draw-goal :surface #x1000000)
+                    '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                      (NV4097_SET_COLOR_CLEAR_VALUE #xFF102030)
+                      (NV4097_SET_SURFACE_COLOR_TARGET #x13)
+                      (NV4097_SET_SURFACE_PITCH_B 512)
+                      (NV4097_SET_SURFACE_COLOR_BOFFSET #x1040000)
+                      (NV4097_CLEAR_SURFACE #xF0)
+                      (NV4097_SET_SURFACE_PITCH_B 1024)
+                      (NV4097_SET_SURFACE_COLOR_BOFFSET #x1060000)
+                      (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-b) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-b1 (position '(NV4097_SET_SURFACE_COLOR_BOFFSET #x1040000) all :test #'equal))
+          (p-pb1 (position '(NV4097_SET_SURFACE_PITCH_B 512) all :test #'equal))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all))
+          (p-b2 (position '(NV4097_SET_SURFACE_COLOR_BOFFSET #x1060000) all :test #'equal))
+          (p-pb2 (position '(NV4097_SET_SURFACE_PITCH_B 1024) all :test #'equal))
+          (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "target B offset and pitch before CLEAR_SURFACE #xF0 stay before it, updates stay after"
+             (and p-b1 p-pb1 p-clr p-b2 p-pb2 p-drw
+                  (< p-b1 p-clr p-b2 p-drw) (< p-pb1 p-clr p-pb2 p-drw)
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 11b. CLEAR_RECT_VERTICAL r1, CLEAR_SURFACE, CLEAR_RECT_VERTICAL r2, CLEAR_SURFACE preserves order;
+;;      :clear-rect is no longer in *rsx-write-only-state-resources*
+(check ":clear-rect removed from *rsx-write-only-state-resources*"
+       (and (not (member :clear-rect *rsx-write-only-state-resources*))
+            (null (rsx-check-effect-completeness))))
+(let ((st-rect (append (make-draw-goal :surface #x1000000)
+                       '((NV4097_SET_COLOR_CLEAR_VALUE #xFF112233)
+                         (NV4097_SET_CLEAR_RECT_VERTICAL #x00400000)
+                         (NV4097_CLEAR_SURFACE #xF0)
+                         (NV4097_SET_CLEAR_RECT_VERTICAL #x00400040)
+                         (NV4097_CLEAR_SURFACE #xF0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-rect) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-r1 (position '(NV4097_SET_CLEAR_RECT_VERTICAL #x00400000) all :test #'equal))
+          (p-r2 (position '(NV4097_SET_CLEAR_RECT_VERTICAL #x00400040) all :test #'equal))
+          (clrs (all-pos-of 'NV4097_CLEAR_SURFACE all)))
+      (check "CLEAR_RECT_VERTICAL r1 < clear1 < CLEAR_RECT_VERTICAL r2 < clear2"
+             (and p-r1 p-r2 (= (length clrs) 2)
+                  (< p-r1 (first clrs) p-r2 (second clrs))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 11c. Stencil test on with depth test & depth mask off: draw1 < CLEAR_SURFACE 3 < draw2, dirties :rop-depth
+(let ((st-sten (append (make-draw-goal :surface #x1000000)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_DEPTH_TEST_ENABLE 0)
+                         (NV4097_SET_DEPTH_MASK 0)
+                         (NV4097_SET_STENCIL_TEST_ENABLE 1)
+                         (NV4097_SET_ZSTENCIL_CLEAR_VALUE 0)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                         (NV4097_CLEAR_SURFACE 3)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-sten) :complete-context t)
+    (declare (ignore reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all)))
+      (check "stencil-only draw1 < CLEAR_SURFACE 3 < draw2 and dirties :rop-depth"
+             (and (= (length draws) 2) p-clr (< (first draws) p-clr (second draws))
+                  (member :rop-depth (cmd-ctx-dirty ctx))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 11d. GET_REPORT, draw as first list on a fresh context keeps GET_REPORT strictly before draw
+(let ((st-rep (append (make-draw-goal :surface #x1000000)
+                      '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                        (NV4097_GET_REPORT #x01000020)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx rep)
+      (rsx-plan-order st-rep :complete-context t)
+    (declare (ignore ctx))
+    (let ((p-rep (pos-of 'NV4097_GET_REPORT all))
+          (p-beg (first (all-pos-of 'NV4097_SET_BEGIN_END all)))
+          (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "fresh-context GET_REPORT, draw keeps GET_REPORT before BEGIN and draw"
+             (and p-rep p-beg p-drw (< p-rep p-beg p-drw)
+                  (member :report-counter (getf rep :missing))
+                  (eq (car (rsx-verify-order all :check-known nil)) :ok))))))
+
+;; 11e. Caller's own draw, WAIT_FOR_IDLE, INVALIDATE_L2, draw sampling target keeps WFI < L2 and verifies
+(let ((st-wl2 (append (make-draw-goal :surface #x1000000)
+                      '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                        (NV4097_WAIT_FOR_IDLE 0)
+                        (NV4097_INVALIDATE_L2 1)
+                        (NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                        ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                        ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00800080)
+                        ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-wl2) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (wfis (all-pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (l2s (all-pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "caller draw, WFI, L2, RTT draw keeps WFI before L2 with no duplicate barriers"
+             (and (= (length draws) 2) (= (length wfis) 1) (= (length l2s) 1)
+                  (< (first draws) (first wfis) (first l2s) (second draws))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 11f. Draw to colour A and depth Z, sample Z, then sample A: A stays stale after depth-only flush
+(let ((st-za (append (make-draw-goal :surface #x1000000 :size 64)
+                     '((NV4097_SET_SURFACE_ZETA_OFFSET #x1200000)
+                       (NV4097_SET_SURFACE_PITCH_Z 256)
+                       (NV4097_SET_DEPTH_TEST_ENABLE 1) (NV4097_SET_DEPTH_MASK 1) (NV4097_SET_DEPTH_FUNC #x201)
+                       ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                       ;; Draw 2: switch colour target & disable depth, sample Z (#x1200000)
+                       (NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                       (NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                       ((NV4097_SET_TEXTURE_OFFSET 0) #x1200000)
+                       ((NV4097_SET_TEXTURE_FORMAT 0) #x0001A529)
+                       ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+                       ((NV4097_SET_TEXTURE_CONTROL3 0) 256)
+                       ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)
+                       ;; Draw 3: sample colour A (#x1000000) — must still get WFI + second INVALIDATE_L2!
+                       ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000006) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-za) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-zc (pos-of 'NV4097_ZCULL_SYNC all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (l2s (all-pos-of 'NV4097_INVALIDATE_L2 all)))
+      (check "draw A+Z, sample Z, sample A gets ZCULL_SYNC+L2 then WFI+L2 and verifies cleanly"
+             (and (= (length draws) 3) p-zc p-wfi (= (length l2s) 2)
+                  (< (first draws) p-zc (first l2s) (second draws) p-wfi (second l2s) (third draws))
+                  (eq (car (rsx-verify-order all)) :ok))))))
+
+;; 11g. SET_RENDER_ENABLE neutral default is #x01000000 (mode 1 unconditional) and restores rsx-render-enabled
+(let ((init (core::ces-initial (cmd-effect-of :rsx 'NV4097_SET_RENDER_ENABLE))))
+  (check "SET_RENDER_ENABLE neutral initial is (#x01000000)" (equal init '(#x01000000)))
+  (let* ((r (new-rsx))
+         (words (rsx-assemble #x1000
+                              `((NV4097_SET_OBJECT #x31337000)
+                                (NV4097_SET_CONTEXT_DMA_REPORT #x66626660)
+                                ;; Conditional on zero report disables rendering
+                                (NV4097_SET_RENDER_ENABLE #x02000000)
+                                ;; Neutral initial re-enables unconditional rendering
+                                (NV4097_SET_RENDER_ENABLE ,(first init))))))
+    (load-commands #x1000 words)
+    (set-put (+ #x1000 (* 4 (length words))))
+    (rsx-run r 100)
+    (check "live RSX-RUN neutral SET_RENDER_ENABLE restores rsx-render-enabled = 1"
+           (= (rsx-render-enabled r) 1))))
+
+;; 11h. Missing texture IMAGE_RECT or missing target pitch/clip refused loudly instead of 1-byte point
+(let ((res-tex (let ((*cmdplan-refuse-tag* 'rsx-refused))
+                 (catch 'rsx-refused
+                   (rsx-plan-stages
+                    (list (append (make-draw-goal :surface #x1004000 :size 64)
+                                  '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                    (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                          '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                            ((NV4097_SET_TEXTURE_OFFSET 0) #x1000000)
+                            ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                            (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+                    :complete-context t)))))
+  (check "texture before drawn target without IMAGE_RECT is refused loudly"
+         (and (consp res-tex) (eq (car res-tex) :refused) (search "IMAGE_RECT" (second res-tex)))))
+
+(let* ((no-clip (remove-if (lambda (it) (sym= (cmd-item-head it) 'NV4097_SET_SURFACE_CLIP_VERTICAL))
+                           (make-draw-goal :surface #x1000000 :size 64)))
+       (res-tgt (let ((*cmdplan-refuse-tag* 'rsx-refused))
+                  (catch 'rsx-refused
+                    (rsx-plan-stages
+                     (list (append no-clip
+                                   '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                                     (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+                           '((NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                             ((NV4097_SET_TEXTURE_OFFSET 0) #x1000800)
+                             ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00400040)
+                             ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))
+                     :complete-context nil)))))
+  (check "drawn target before sampled texture without CLIP_VERTICAL is refused loudly"
+         (and (consp res-tgt) (eq (car res-tgt) :refused) (search "pitch/clip" (second res-tgt)))))
+
+(format t "case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok~%")
 
 (format t "rsx_effects: ok~%")

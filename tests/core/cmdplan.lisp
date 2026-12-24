@@ -168,7 +168,11 @@
   (JT_INV_BOTH :queue :gfx :reads (:obj) :cache-invalidates (:v-cache :t-cache) :cost 80 :barrier-args (0) :barrier-p t :role-rank 50)
   (JT_DRAW_V   :queue :gfx :reads (:obj :mode) :mem-reads (:v-mem) :cache-reads (:v-cache) :cost 4 :role-rank 70)
   (JT_DRAW_V_WR_T :queue :gfx :reads (:obj :mode) :mem-reads (:v-mem) :mem-writes (:t-mem) :cache-reads (:v-cache) :cost 4 :role-rank 70)
-  (JT_DRAW_T   :queue :gfx :reads (:obj :mode) :mem-reads (:t-mem) :cache-reads (:t-cache) :cost 4 :role-rank 70))
+  (JT_DRAW_T   :queue :gfx :reads (:obj :mode) :mem-reads (:t-mem) :cache-reads (:t-cache) :cost 4 :role-rank 70)
+  (JT_BEGIN    :queue :gfx :reads (:obj) :opens :batch :cost 1 :role-rank 60)
+  (JT_END      :queue :gfx :reads (:obj) :closes :batch :cost 1 :role-rank 80)
+  (JT_DRAW_CNT :queue :gfx :reads (:obj :mode) :writes (:cnt) :mem-writes (:v-mem) :inside :batch :cost 4 :role-rank 70)
+  (JT_GET_CNT  :queue :gfx :reads (:obj :cnt) :mem-writes (:rep-mem) :forbids (:batch) :post-op t :cost 4 :role-rank 84))
 
 ;; Register 18 extra decoy barriers (total > 16 candidates) to verify exact bitmask DP over requirement bits
 (dotimes (i 18)
@@ -269,5 +273,48 @@
            (and p-d1 p-inv p-d2 (< p-d1 p-inv p-d2)
                 (eq (car (cmdplan-verify :test-joint ord)) :ok)))))
 (format t "issue #4470 core regressions (trailing state, interleaved cursor, caller inv): ok~%")
+
+;; 8. Issue #4492 core regressions: reader before sink writer on fresh context, consecutive caller barriers
+;; 8a. JT_GET_CNT before JT_DRAW_CNT on a fresh context must never hoist the draw before the reader
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-joint '((JT_GET_CNT 0) (JT_BEGIN 1) (JT_DRAW_CNT 1) (JT_END 0))
+                   :complete-context t)
+  (declare (ignore ctx))
+  (let ((p-get (pos-of 'JT_GET_CNT ord))
+        (p-beg (pos-of 'JT_BEGIN ord))
+        (p-drw (pos-of 'JT_DRAW_CNT ord)))
+    (check "fresh-context reader before sink writer keeps JT_GET_CNT before JT_BEGIN and JT_DRAW_CNT"
+           (and p-get p-beg p-drw (< p-get p-beg p-drw)
+                (member :cnt (getf rep :missing))
+                (eq (car (cmdplan-verify :test-joint ord :check-known nil)) :ok)))))
+
+;; 8a-2. Multi-writer sink: JT_GET_CNT before two JT_DRAW_CNT batches stays before both draws
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-joint '((JT_GET_CNT 0)
+                                 (JT_BEGIN 1) (JT_DRAW_CNT 1) (JT_END 0)
+                                 (JT_BEGIN 1) (JT_DRAW_CNT 2) (JT_END 0))
+                   :complete-context t)
+  (declare (ignore ctx rep))
+  (let ((p-get (pos-of 'JT_GET_CNT ord))
+        (drws (loop for it in ord for i from 0 when (same-name-p (cmd-item-head it) 'JT_DRAW_CNT) collect i)))
+    (check "fresh-context reader before two sink writers stays before both draws"
+           (and p-get (= (length drws) 2) (< p-get (first drws) (second drws))))))
+
+;; 8b. Consecutive caller barriers (DEV_WAIT_IDLE rank 85 then DEV_INV_T rank 50) preserve input order between draws
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-dev '((DEV_SET_TARGET #x8000)
+                               (DEV_PROG_LOAD 0) (DEV_PROG_WORD #x1111)
+                               (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0)
+                               (DEV_WAIT_IDLE 0) (DEV_INV_T 1)
+                               (DEV_BEGIN 1) (DEV_DRAW 4) (DEV_END 0))
+                   :complete-context t)
+  (declare (ignore ctx rep))
+  (let ((drws (loop for it in ord for i from 0 when (same-name-p (cmd-item-head it) 'DEV_DRAW) collect i))
+        (p-fl (pos-of 'DEV_WAIT_IDLE ord))
+        (p-in (pos-of 'DEV_INV_T ord)))
+    (check "consecutive caller barriers keep DEV_WAIT_IDLE strictly before DEV_INV_T between draws"
+           (and (= (length drws) 2) p-fl p-in (< (first drws) p-fl p-in (second drws))
+                (eq (car (cmdplan-verify :test-dev ord)) :ok)))))
+(format t "issue #4492 core regressions (fresh reader before sink, consecutive caller barriers): ok~%")
 
 (format t "core_cmdplan: ok~%")

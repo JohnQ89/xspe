@@ -1,7 +1,7 @@
 rsx effects: 231 commands, 5 caches, reg-reads ok
 case 2 (drawcode fresh init + scrambled tri): 97 cmds, 74 synthesized, live draws=1 ok
 case 2b (3-vertex immediate tri): winding preserved, live count=3 ok
-case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, 109 cmds across 2 stages ok
+case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, 114 cmds across 2 stages ok
 case 4 (texturecode/screencode): surgical INVALIDATE_L2 (60 clk) before BEGIN ok
 case 5 (pathcode vtx/idx/vp-const/blend/depth): INVALIDATE_VERTEX_CACHE_FILE (40 clk) ok
 case 6 (pathcode FP constant patch): auto WAIT_FOR_IDLE + auto SET_SHADER_PROGRAM reload ok
@@ -9,5 +9,6 @@ case 7 (wait-in-batch, incremental, post-flip re-init): stage2 synth=0, stage5 s
 case 8 (review regressions: live acquire/release, unwaited flip, NV0039 domains, WAR, cross-stage depth): ok
 case 9 (#4430: sequential NV0039/depth, first-stage mid-state, RTT alias, single barrier table, unknown refusal): ok
 case 10 (#4470: completeness, 146-method sweep, trailing state, LOAD/PROG, GET_REPORT, B/cover/vtex RTT, caller L2, cost): ok
+case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok
 rsx_effects: ok
 [exit 0]

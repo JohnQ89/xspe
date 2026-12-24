@@ -85,7 +85,7 @@
             *rsx-3d-draw-goal-resources*
             *rsx-optional-raster-state-resources*
             '(:vp-load :vp-const-load :vp-consts :vtx-attr :vertex-arrays-offset :index-array
-              :clear-color :clear-zstencil :clear-rect :batch-topology :report-counter
+              :clear-color :clear-zstencil :clear-rect-h :clear-rect-v :batch-topology :report-counter
               :tex-0 :tex-1 :tex-2 :tex-3 :tex-4 :tex-5 :tex-6 :tex-7
               :tex-8 :tex-9 :tex-10 :tex-11 :tex-12 :tex-13 :tex-14 :tex-15
               :vtex-0 :vtex-1 :vtex-2 :vtex-3))
@@ -163,8 +163,8 @@
                      (getf e :inside) :batch
                      (getf e :role-rank) 68))
            e))
-        ;; CLEAR_SURFACE: colour bits (4..7) read :clear-color & dirty :rop-color;
-        ;; depth/stencil bits (0..1) read :clear-zstencil & dirty :rop-depth.
+        ;; CLEAR_SURFACE: colour bits (4..7) read :clear-color & colour target A..D bindings, dirty :rop-color;
+        ;; depth/stencil bits (0..1) read :clear-zstencil & zeta target bindings, dirty :rop-depth.
         ((string= s "NV4097_CLEAR_SURFACE")
          (let* ((mask (or (first args) #xF0))
                 (has-c (and (integerp mask) (/= (logand mask #xF0) 0)))
@@ -172,8 +172,17 @@
                 (e (copy-list base))
                 (reads (copy-list (getf e :reads)))
                 (mw nil) (cd nil))
-           (when has-c (pushnew :clear-color reads) (pushnew :color-mem mw) (pushnew :rop-color cd))
-           (when has-z (pushnew :clear-zstencil reads) (pushnew :depth-mem mw) (pushnew :rop-depth cd))
+           (when has-c
+             (dolist (r '(:clear-color
+                          :dma-color-a :dma-color-b :dma-color-c :dma-color-d
+                          :surface-pitch-a :surface-pitch-b :surface-pitch-c :surface-pitch-d
+                          :surface-offset-a :surface-offset-b :surface-offset-c :surface-offset-d))
+               (pushnew r reads))
+             (pushnew :color-mem mw) (pushnew :rop-color cd))
+           (when has-z
+             (dolist (r '(:clear-zstencil :dma-zeta :surface-pitch-z :surface-zeta-offset))
+               (pushnew r reads))
+             (pushnew :depth-mem mw) (pushnew :rop-depth cd))
            (setf (getf e :reads) reads (getf e :mem-writes) mw (getf e :cache-dirties) cd)
            e))
         ;; Vertex texture unit registers write their per-unit resource (:vtex-0 .. :vtex-3)
@@ -456,7 +465,7 @@
     :forbids '(:batch) :post-op t :cost 4 :role-rank 84)
   (rsx-register-effect 'NV4097_SET_RENDER_ENABLE
     :queue :3d :reads '(:object-3d :dma-report) :writes '(:render-enable) :mem-reads '(:report-mem)
-    :forbids '(:batch) :cost 2 :initial '(0) :role-rank 32)
+    :forbids '(:batch) :cost 2 :initial '(#x01000000) :role-rank 32)
 
   ;; 8. Clears, draws, and immediate vertex methods
   (rsx-register-effect 'NV4097_SET_COLOR_CLEAR_VALUE
@@ -464,14 +473,14 @@
   (rsx-register-effect 'NV4097_SET_ZSTENCIL_CLEAR_VALUE
     :queue :3d :reads '(:object-3d) :writes '(:clear-zstencil) :forbids '(:batch) :cost 1 :role-rank 48)
   (rsx-register-effect 'NV4097_SET_CLEAR_RECT_HORIZONTAL
-    :queue :3d :reads '(:object-3d) :writes '(:clear-rect) :forbids '(:batch) :cost 1 :role-rank 48)
+    :queue :3d :reads '(:object-3d) :writes '(:clear-rect-h) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 48)
   (rsx-register-effect 'NV4097_SET_CLEAR_RECT_VERTICAL
-    :queue :3d :reads '(:object-3d) :writes '(:clear-rect) :forbids '(:batch) :cost 1 :role-rank 48)
+    :queue :3d :reads '(:object-3d) :writes '(:clear-rect-v) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 48)
   (rsx-register-effect 'NV4097_CLEAR_SURFACE
     :queue :3d
-    :reads (append (list :object-3d :dma-color-a :dma-zeta)
-                   '(:surface-format :surface-pitch-a :surface-offset-a :surface-target
-                     :surface-clip-h :surface-clip-v :scissor-h :scissor-v))
+    :reads '(:object-3d :surface-format :surface-target
+             :surface-clip-h :surface-clip-v :scissor-h :scissor-v
+             :clear-rect-h :clear-rect-v)
     :mem-writes '(:color-mem) :cache-dirties '(:rop-color)
     :forbids '(:batch) :cost 4 :role-rank 56)
 
@@ -666,21 +675,29 @@
                     (search "_M" nm :start2 (- (length nm) 2))
                     (= (rsx-immediate-attr-index h (cmd-item-index item)) 0))))))
 
-  (defun rsx-range-overlaps-p (a b)
-    "T when byte ranges A and B overlap. Each may be (base . size-or-nil), a bare integer base, or :unknown."
+  (defun rsx-range-overlap-state (a b)
+    "Classify byte-range overlap between A and B as :overlap, :disjoint, or :unknown.
+     Each may be (base . size-or-nil), a bare integer base, or :unknown.
+     Returns :unknown when the lower-base range has no known byte size (cannot disprove overlap)."
     (let* ((a-base (if (consp a) (car a) a))
            (a-sz   (if (consp a) (cdr a) nil))
            (b-base (if (consp b) (car b) b))
            (b-sz   (if (consp b) (cdr b) nil)))
       (cond
-        ((or (not (integerp a-base)) (not (integerp b-base))) nil)
-        ((and (integerp a-sz) (> a-sz 0) (integerp b-sz) (> b-sz 0))
-         (and (< a-base (+ b-base b-sz)) (< b-base (+ a-base a-sz))))
-        ((and (integerp a-sz) (> a-sz 0))
-         (and (<= a-base b-base) (< b-base (+ a-base a-sz))))
-        ((and (integerp b-sz) (> b-sz 0))
-         (and (<= b-base a-base) (< a-base (+ b-base b-sz))))
-        (t (= a-base b-base)))))
+        ((or (not (integerp a-base)) (not (integerp b-base))) :unknown)
+        ((= a-base b-base) :overlap)
+        ((< a-base b-base)
+         (if (and (integerp a-sz) (> a-sz 0))
+             (if (< b-base (+ a-base a-sz)) :overlap :disjoint)
+             :unknown))
+        (t
+         (if (and (integerp b-sz) (> b-sz 0))
+             (if (< a-base (+ b-base b-sz)) :overlap :disjoint)
+             :unknown)))))
+
+  (defun rsx-range-overlaps-p (a b)
+    "T when byte ranges A and B are proven to overlap."
+    (eq (rsx-range-overlap-state a b) :overlap))
 
   (defun rsx-texture-byte-span (rect ctrl3 fmt)
     "Conservative byte size of a fragment or vertex texture from IMAGE_RECT, CONTROL3, and FORMAT
@@ -741,7 +758,7 @@
         :unknown))
 
   (defparameter *rsx-write-only-state-resources*
-    '(:clear-rect :batch-topology :dma-0039-notifies
+    '(:batch-topology :dma-0039-notifies
       :object-3062 :object-309e :object-308a :object-3089)
     "RSX state resources written by methods whose consumer is implicit or optional.")
 
@@ -786,6 +803,10 @@
                          (member :vp-consts (cmd-ctx-known ctx))))
            (depth-test (or (getf props :depth-test-state) :unset))
            (depth-mask (or (getf props :depth-mask-state) :unset))
+           (stencil-test (or (getf props :stencil-test-state) :unset))
+           (two-sided-stencil (getf props :two-sided-stencil-active))
+           (stencil-mask (or (getf props :stencil-mask-state) :unset))
+           (back-stencil-mask (or (getf props :back-stencil-mask-state) :unset))
            (has-blend (getf props :blend-active))
            (dma-in (getf props :dma-0039-in-val))
            (dma-out (getf props :dma-0039-out-val))
@@ -886,6 +907,18 @@
                   ((string= nm "NV4097_SET_DEPTH_MASK")
                    (when (integerp (first a))
                      (setq depth-mask (if (/= (first a) 0) :on :off))))
+                  ((string= nm "NV4097_SET_STENCIL_TEST_ENABLE")
+                   (when (integerp (first a))
+                     (setq stencil-test (if (/= (first a) 0) :on :off))))
+                  ((string= nm "NV4097_SET_TWO_SIDED_STENCIL_TEST_ENABLE")
+                   (when (integerp (first a))
+                     (setq two-sided-stencil (/= (first a) 0))))
+                  ((string= nm "NV4097_SET_STENCIL_MASK")
+                   (when (integerp (first a))
+                     (setq stencil-mask (if (/= (logand (first a) #xFF) 0) :on :off))))
+                  ((string= nm "NV4097_SET_BACK_STENCIL_MASK")
+                   (when (integerp (first a))
+                     (setq back-stencil-mask (if (/= (logand (first a) #xFF) 0) :on :off))))
                   ((string= nm "NV4097_SET_BLEND_ENABLE")
                    (when (integerp (first a))
                      (setq has-blend (/= (first a) 0))))
@@ -987,7 +1020,9 @@
                                         rt-tex-stale)))
                   ((member nm '("GCM_FLIP_COMMAND" "GCM_FLIP_HEAD") :test #'string=)
                    (setq tex-units nil tex-offsets nil tex-rects nil tex-ctrl3 nil tex-formats nil
-                         has-vp-c nil depth-test :unset depth-mask :unset has-blend nil
+                         has-vp-c nil depth-test :unset depth-mask :unset
+                         stencil-test :unset two-sided-stencil nil
+                         stencil-mask :unset back-stencil-mask :unset has-blend nil
                          surf-target 1 surf-color nil surf-zeta nil surf-pitches nil surf-pitch-z nil surf-clip-v nil
                          drawn-color nil drawn-depth nil dirty-color nil dirty-depth nil rt-tex-stale nil))))
               ;; Annotate active ops (NV0039_BUFFER_NOTIFY, CLEAR_SURFACE, draws) at their exact position
@@ -1041,6 +1076,12 @@
                         (depth-reads (eq depth-test :on))
                         (depth-writes (or (and (eq depth-test :on) (not (eq depth-mask :off)))
                                           (and (eq depth-mask :on) (not (eq depth-test :off)))))
+                        (stencil-reads (eq stencil-test :on))
+                        (stencil-writes (and (eq stencil-test :on)
+                                             (or (not (eq stencil-mask :off))
+                                                 (and two-sided-stencil (not (eq back-stencil-mask :off))))))
+                        (zeta-reads (or depth-reads stencil-reads))
+                        (zeta-writes (or depth-writes stencil-writes))
                         (use-vtx-attr (or vtx-attr-seen (and (not verify-p) (= n-draws 1) only-vtx-attr)))
                         ;; Scrambled single-draw fallback for colour surface offset
                         (eff-surf-color (if (and (null surf-color) (not verify-p) (= n-draws 1) (= n-surf-a 1) only-surf-a)
@@ -1064,6 +1105,12 @@
                                 (setq ver-err (list :unknown-rtt-offset tu t-off))
                                 (cmdplan-refuse "rsx-plan: textured draw on unit ~S has unknown offset (~S) with drawn render target; bind SET_TEXTURE_OFFSET and SET_SURFACE_*_OFFSET or tag with cmd-tagged"
                                                 tu t-off)))
+                           ((or (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-color)
+                                (some (lambda (e) (eq (rsx-range-overlap-state t-range e) :unknown)) drawn-depth))
+                            (if verify-p
+                                (setq ver-err (list :unknown-rtt-size tu t-off t-sz))
+                                (cmdplan-refuse "rsx-plan: textured draw on unit ~S at offset ~S cannot prove disjointness from drawn render target (missing texture IMAGE_RECT or surface pitch/clip); bind SET_TEXTURE_IMAGE_RECT and SET_SURFACE_PITCH_*/SET_SURFACE_CLIP_VERTICAL or tag with cmd-tagged"
+                                                tu t-off)))
                            (t
                             (when (some (lambda (e) (rsx-range-overlaps-p t-range e)) drawn-color)
                               (pushnew :color-mem mr))
@@ -1071,16 +1118,22 @@
                               (pushnew :depth-mem mr))
                             (when (some (lambda (e) (rsx-range-overlaps-p t-range e)) rt-tex-stale)
                               (pushnew :tex-l2 force-stale)))))))
-                   ;; In planner mode with barrier insertion, an aliasing draw will get flush + INVALIDATE_L2 before it
+                   ;; In planner mode with barrier insertion, an aliasing draw will get flush + INVALIDATE_L2 before it;
+                   ;; surfaces still sitting in unflushed ROP write caches remain stale until flushed & invalidated later.
                    (when (and force-stale (not verify-p) insert-barriers)
                      (when (member :color-mem mr) (setq dirty-color nil))
                      (when (member :depth-mem mr) (setq dirty-depth nil))
-                     (setq rt-tex-stale nil))
+                     (setq rt-tex-stale
+                           (remove-if-not (lambda (e)
+                                            (or (member e dirty-color :test #'equal)
+                                                (member e dirty-depth :test #'equal)))
+                                          rt-tex-stale)))
                    (when has-vp-c (pushnew :vp-consts rds))
-                   (when depth-reads
-                     (pushnew :depth-func rds) (pushnew :depth-mem mr))
-                   (when depth-writes
-                     (pushnew :depth-func rds) (pushnew :depth-mem mr)
+                   (when (or depth-reads depth-writes) (pushnew :depth-func rds))
+                   (when zeta-reads
+                     (pushnew :depth-mem mr))
+                   (when zeta-writes
+                     (pushnew :depth-mem mr)
                      (pushnew :depth-mem mw) (pushnew :rop-depth cd))
                    (when has-blend
                      (pushnew :blend-sfactor rds) (pushnew :blend-dfactor rds) (pushnew :blend-eq rds))
@@ -1092,7 +1145,7 @@
                      (pushnew e drawn-color :test #'equal)
                      (pushnew e dirty-color :test #'equal)
                      (pushnew e rt-tex-stale :test #'equal))
-                   (when depth-writes
+                   (when zeta-writes
                      (let ((ze (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
                        (pushnew ze drawn-depth :test #'equal)
                        (pushnew ze dirty-depth :test #'equal)
@@ -1115,6 +1168,10 @@
             (getf props :vp-consts-active) has-vp-c
             (getf props :depth-test-state) depth-test
             (getf props :depth-mask-state) depth-mask
+            (getf props :stencil-test-state) stencil-test
+            (getf props :two-sided-stencil-active) two-sided-stencil
+            (getf props :stencil-mask-state) stencil-mask
+            (getf props :back-stencil-mask-state) back-stencil-mask
             (getf props :blend-active) has-blend
             (getf props :surf-target) surf-target
             (getf props :surf-color) surf-color
