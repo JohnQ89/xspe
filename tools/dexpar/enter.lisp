@@ -212,8 +212,8 @@
     (setf (cls-state c) 1)
     (destructuring-bind (tag kind name mods tparams extends implements members line) (cls-ast c)
       (declare (ignore tag name mods members))
-      (setq *line* line)
-      (let ((env (copy-env (cls-env c))))
+      (let ((*line* line)               ; of C's text, which is not the reader's
+            (env (copy-env (cls-env c))))
         ;; the header sees the enclosing classes and its own type variables, not its own members
         (multiple-value-bind (tvs e) (declare-tvars tparams env)
           (setf (cls-tparams c) tvs env e))
@@ -297,7 +297,8 @@ is the canonical one [JLS21] 8.10.4.1, which assigns each component's field."
 (defun complete-members (c)
   (when (eql (cls-state c) 2)
     (setf (cls-state c) 3)
-    (let ((env (cls-env c)) (fields nil) (methods nil))
+    (let ((*line* *line*)               ; the reader's again afterwards
+          (env (cls-env c)) (fields nil) (methods nil))
       (dolist (m (nth 7 (cls-ast c)))
         (case (car m)
           (:econst (let ((f (make-fld :name (cadr m) :cls c :enumc t :ast m :mods (list :public :static :final)

@@ -231,6 +231,21 @@ public enum Bare { X { int f() { return 1; } }, Y }
     "(:method \"<init>\" \"(Ljava/lang/String;I)V\" (%name %ordinal) (:constructor) (dex-invoke-direct this \"Le2/Bare;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal))"
     "(:method \"<init>\" \"(Ljava/lang/String;I)V\" (%name %ordinal) (:private :constructor) (dex-invoke-direct this \"Ljava/lang/Enum;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal))"))
 
+;; a conditional of two of one box is that box, and unboxes none: either may be null [JLS21] 15.25.2; of two boxes, or
+;; of a box and a primitive, it is a number
+(defparameter *conditionals*
+  "package c;
+class Boxes {
+    Integer same(boolean z, Integer a, Integer b) { return z ? a : b; }
+    Object truth(boolean z, Boolean a, Boolean b) { return z ? a : b; }
+    long wide(boolean z, Integer a, Long b) { return z ? a : b; }
+}
+")
+(defparameter *conditionals-say*
+  '("(:method \"same\" \"(ZLjava/lang/Integer;Ljava/lang/Integer;)Ljava/lang/Integer;\" (z a b) () (java-return (if (dex-if-nez z) a b)))"
+    "(:method \"truth\" \"(ZLjava/lang/Boolean;Ljava/lang/Boolean;)Ljava/lang/Object;\" (z a b) () (java-return (if (dex-if-nez z) a b)))"
+    "(java-return (if (dex-if-nez z) (dex-int-to-long (dex-invoke-virtual a \"Ljava/lang/Integer;\" \"intValue\" \"()I\")) (dex-invoke-virtual b \"Ljava/lang/Long;\" \"longValue\" \"()J\")))"))
+
 (defun fix-test (name sources says)
   "lower SOURCES, each (path . text), and see each of SAYS in the long forms"
   (let ((libs (lower-classes (compile-units (mapcar (lambda (s) (cons (car s) (parse-string (cdr s) (car s))))
@@ -326,7 +341,11 @@ public enum Bare { X { int f() { return 1; } }, Y }
     ("name" . "class B { int f() { return undefined; } }")
     ("field" . "class B { void f() { nowhere.length(); } }")
     ("method" . "class B { void f() { toString().nothing(); } }")
-    ("type" . "class B { Missing m; }")))
+    ("type" . "class B { Missing m; }")
+    ;; the line is B's, though Thread's own is read from jdk.lisp to look for the member
+    ("line" . "class B {
+    int f() { return Thread.NOWHERE; } }")
+    ("mixed" . "class B { long f(int k) { return 1 + switch (k) { case 1 -> 2; default -> { yield 3L; } }; } }")))
 
 (defun refusals-test ()
   (dolist (b *bad*)
@@ -342,6 +361,7 @@ public enum Bare { X { int f() { return 1; } }, Y }
 (compile-test)
 (fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
+(fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
 (shapes-test)
 (refusals-test)
 (format t "dexpar: ~D failures~%" *failures*)

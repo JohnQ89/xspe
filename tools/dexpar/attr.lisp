@@ -865,7 +865,8 @@
            (p (prim-of x))
            (q (prim-of y)))
       (note node
-            (cond ((and p q (eq p :boolean) (eq q :boolean)) :boolean)
+            (cond ((and p (not (primitive-p x)) (same-type-p x y)) x) ; two of one box stay it [JLS21] 15.25.1, 15.25.2
+                  ((and p q (eq p :boolean) (eq q :boolean)) :boolean)
                   ((and p q (numeric-p p) (numeric-p q) (numeric-operand-p a) (numeric-operand-p b))
                    (cond ((eq p q) p)
                          ((and (member p '(:byte :short)) (member q '(:byte :short))) :short)
@@ -906,7 +907,7 @@
                 (attr l e))))
         (cond ((not arrow) (let ((cell (list nil)))
                              (setq e (attr-stmt-list body e cell))
-                             (when (car cell) (push (cons (car cell) nil) values-seen))))
+                             (dolist (y (reverse (cdr cell))) (push (cons y nil) values-seen))))
               ((eq (car body) :expr)
                (let ((x (cadr body)))
                  (if node
@@ -914,13 +915,16 @@
                      (attr x e))))
               (t (let ((cell (list nil)))
                    (attr-stmt body e cell)
-                   (when (car cell) (push (cons (car cell) nil) values-seen)))))))
+                   (dolist (y (reverse (cdr cell))) (push (cons y nil) values-seen)))))))
     (when node
       (note node
             (or expr-target
                 (let ((ts (mapcar #'car (reverse values-seen))))
                   (cond ((null ts) (cannot "a switch expression with no value"))
                         ((every (lambda (x) (same-type-p x (car ts))) ts) (car ts))
+                        ((every #'boolean-type-p ts) :boolean)
+                        ;; [JLS21] 15.28.1 makes them one primitive type, by their constants too
+                        ((every #'prim-of ts) (cannot "a switch expression of several primitive types"))
                         (t (reduce #'lub ts)))))))))
 
 ;;; ---- the dispatch ---------------------------------------------------------------------------
@@ -1078,7 +1082,7 @@
       (:throw (attr (cadr s) env))
       (:sync (attr (cadr s) env) (in (caddr s)))
       (:yield (let ((tt (attr (cadr s) env)))
-                (when returns (setf (car returns) tt))))
+                (when returns (setf (car returns) tt) (push tt (cdr returns)))))
       (:assert (attr (cadr s) env) (when (caddr s) (attr (caddr s) env)))
       (:try (destructuring-bind (resources block catches finally) (cdr s)
               (let ((e env))

@@ -331,5 +331,7 @@ dexpar: name/B.java:1: the name undefined is not known
 dexpar: field/B.java:1: no class nowhere
 dexpar: method/B.java:1: no method nothing
 dexpar: type/B.java:1: the type Missing is not known
+dexpar: line/B.java:2: Thread has no member NOWHERE
+dexpar: mixed/B.java:1: a switch expression of several primitive types
 dexpar: 0 failures
 [exit 0]

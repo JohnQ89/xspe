@@ -8,9 +8,10 @@
 ;;;; generic types and this static. A supertype that no source needs is not said (MessageDigestSpi,
 ;;;; AbstractStringBuilder).
 ;;;;
-;;;; A class or member that is not here is refused by name: add it here. A wrong declaration is not noticed: the call
-;;;; written from it names a method that the class does not have, or misses a cast. So an added one is read from the
-;;;; API's pages, not from memory.
+;;;; A class or a member's name that is not here is refused by name: add it here, with every overload that the class
+;;;; has of it. Two faults are not noticed: a wrong declaration (the call written from it names a method that the class
+;;;; does not have, or misses a cast), and an overload left out, since another that fits takes its calls
+;;;; (append(char[]) would become append(Object)). So an added one is read from the API's pages, not from memory.
 
 (in-package :dexpar)
 

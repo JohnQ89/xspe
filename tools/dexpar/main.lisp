@@ -56,8 +56,8 @@
         (enter-unit (parse-string (concatenate 'string "package " pkg ";
 " text) *file*) *file* nil)))))
 
-;; with keep=1 each file that is not parsed and each class that is not attributed is said, and the run stops after
-;; the last
+;; with keep=1 each file that is not parsed and each class that is not attributed or not lowered is said, and the run
+;; stops after the last, with no file written
 (defun parse-units (src files)
   "(path . tree) of each of FILES under SRC, in the order of their paths"
   (loop for f in (sort (copy-list files) #'string<)
@@ -97,7 +97,7 @@
   (dolist (c classes)
     (let ((*file* (cls-file c)))
       (when (setting "trace") (format t "emit ~A~%" (cls-bin c)))
-      (emit-class c)))
+      (catch 'class (emit-class c))))
   (let ((foreign (foreign-classes))
         (names nil))
     (maphash (lambda (k v) (declare (ignore v)) (push k names)) *libs*)
@@ -108,6 +108,9 @@
 (defun library-text (library forms source long)
   (let ((head (header library source)))
     (if long (long-text head forms) (lib-text head forms))))
+
+(defun stop-if-refused ()
+  (when (and *keep* (> *keep* 0)) (error "dexpar: ~D refusals" *keep*)))
 
 (defun run ()
   (let* ((src (need-setting "src"))
@@ -121,8 +124,9 @@
     (setq *keep* (and (setting "keep") 0))
     (load-jdk)
     (let ((classes (compile-units (parse-units src files))))
-      (when (and *keep* (> *keep* 0)) (error "dexpar: ~D refusals" *keep*))
+      (stop-if-refused)
       (multiple-value-bind (libs foreign) (lower-classes classes)
+        (stop-if-refused)
         (dolist (lib libs)
           (with-open-file (o (format nil "~A/~A.lisp" out (car lib)) :direction :output :if-exists :supersede)
             (write-string (library-text (car lib) (cdr lib) source long) o))
