@@ -1389,6 +1389,21 @@ Frame-paced machines use `lib:run-until-frame-end` for stepping and
 frame and instruction limits and translates stop 1 as a limit and 2 as a fault.
 With `:exit-code value`, stop 2 returns the guest status and 3 signals a fault.
 
+A machine with no picture runs in slices, reads its program and input from
+files, and says its registers at the end. Three forms give all of it
+(`src/sys/cdc48/main.lisp`, `src/sys/cy180/main.lisp`,
+`src/sys/cy205/main.lisp`):
+
+- `define-machine-frame` with `:slice (N COUNT)`, a frame of N instructions
+  that COUNT counts, and `:ends ((:fault TEST ITEM...) (:exit TEST))`, the
+  run's end read from the processor in this order, a fault's ITEMs those of
+  `lib:say`;
+- `define-machine-files`: the image, and the file of each option that feeds
+  a device, read whole to guest memory and given to their loaders, with the
+  lines for a file that does not open or read;
+- `define-machine-report`: the registers' line, `machine-status`,
+  `machine-summary` and the words that `--dump` asks for.
+
 Declare SWI handlers with `define-swi-hook-macro` and generate dispatch with
 `define-swi-dispatch` (`src/core/hook.lisp`). Zeebo and N-Gage use
 `define-arm-swi-hooks` for AAPCS32 and `arm-handle-exception` to intercept SVC.
