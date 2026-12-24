@@ -7998,6 +7998,9 @@ No leaked Portfolio source is a source, and no 3DO header that is marked confide
   the Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py` holds numbers
   and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and libraries), and that the
   system's behaviour is read from disassembly of its images. It does not say under what terms its author had the SDK.
+  Assumption (maintainer, 2026-12-24): treated as [SHADPS4] and [ANYPS5] are, as clean-room reverse engineering in
+  all parts of its process. This is an assumption, not a verified fact. If it fails, keep only what [3DOSWI] and
+  [3DOAIF] also support and refuse the rest.
 - **[3DOSWI]** 3DO Development Repo, "Software interrupts" of Portfolio,
   https://3dodev.com/documentation/software/opera/portfolio_os/software_interrupts, CC BY-SA 4.0, last changed
   2022-11-07, read 2026-12-24: software interrupt numbers and prototypes. The page names an SDK header for most
