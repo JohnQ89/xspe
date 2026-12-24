@@ -1,0 +1,160 @@
+bmp1: 10x3 ok; refused: 2 of 2 small destinations, 74 of 74 short files, 59 of 148 changed files; outside 0
+bmp4: 10x3 ok; refused: 2 of 2 small destinations, 106 of 106 short files, 75 of 212 changed files; outside 0
+bmp8: 10x3 ok; refused: 2 of 2 small destinations, 170 of 170 short files, 89 of 340 changed files; outside 0
+bmp555top: 5x3 ok; refused: 2 of 2 small destinations, 90 of 90 short files, 51 of 180 changed files; outside 0
+bmp565: 5x3 ok; refused: 2 of 2 small destinations, 102 of 102 short files, 73 of 204 changed files; outside 0
+bmp24: 5x3 ok; refused: 2 of 2 small destinations, 102 of 102 short files, 50 of 204 changed files; outside 0
+bmp32: 5x3 ok; refused: 2 of 2 small destinations, 114 of 114 short files, 50 of 228 changed files; outside 0
+bmp32v5a: 5x3 ok; refused: 2 of 2 small destinations, 198 of 198 short files, 77 of 396 changed files; outside 0
+bmp1010102v4: 5x3 ok; refused: 2 of 2 small destinations, 182 of 182 short files, 81 of 364 changed files; outside 0
+bmprle8: 20x3 ok; refused: 2 of 2 small destinations, 562 of 562 short files, 93 of 1124 changed files; outside 0
+bmprle4: 27x3 ok; refused: 2 of 2 small destinations, 142 of 142 short files, 83 of 284 changed files; outside 0
+pbm1: 10x3 ok; refused: 2 of 2 small destinations, 68 of 68 short files, 53 of 138 changed files; outside 0
+pgm2max15: 5x3 ok; refused: 2 of 2 small destinations, 74 of 74 short files, 72 of 150 changed files; outside 0
+ppm3max255: 5x3 ok; refused: 2 of 2 small destinations, 199 of 199 short files, 235 of 400 changed files; outside 0
+pbm4: 10x3 ok; refused: 2 of 2 small destinations, 41 of 41 short files, 20 of 82 changed files; outside 0
+pgm5max200: 5x3 ok; refused: 2 of 2 small destinations, 53 of 53 short files, 28 of 106 changed files; outside 0
+pgm5max1000: 5x3 ok; refused: 2 of 2 small destinations, 69 of 69 short files, 39 of 138 changed files; outside 0
+ppm6max255: 5x3 ok; refused: 2 of 2 small destinations, 83 of 83 short files, 24 of 166 changed files; outside 0
+ppm6max65535: 5x3 ok; refused: 2 of 2 small destinations, 130 of 130 short files, 28 of 260 changed files; outside 0
+xpm1: 5x3 ok; refused: 2 of 2 small destinations, 168 of 168 short files, 232 of 340 changed files; outside 0
+xpm2ext: 5x3 ok; refused: 2 of 2 small destinations, 1612 of 1612 short files, 1706 of 3228 changed files; outside 0
+not BM: bmp: bf-type is 16706, not 19778
+  code -2
+core header: bmp: an information header of 12 bytes is not described (40, 108 and 124 are)
+  code -7
+two planes: bmp: bi-planes is 2, not 1
+  code -2
+BI_JPEG: bmp: BI_JPEG, a JPEG file inside, is not described
+  code -7
+BI_PNG: bmp: BI_PNG, a PNG file inside, is not described
+  code -7
+compression 11: bmp: compression 11 is not described
+  code -7
+2 bits: bmp: 2 bits a pixel do not go with compression 0
+  code -2
+RLE8 of 4 bits: bmp: 4 bits a pixel do not go with compression 1
+  code -2
+width 0: bmp: the width or the height is 0, or the width is negative
+  code -2
+width below 0: bmp: the width or the height is 0, or the width is negative
+  code -2
+height -2^31: bmp: a 1x2147483648 picture of 24 bits a pixel needs more than the 4 bytes of pixels in the file
+  code -2
+width and height 2^31-1: bmp: a 2147483647x2147483647 picture of 32 bits a pixel needs more than the 4 bytes of pixels in the file
+  code -2
+a row short: bmp: a 1x2 picture of 24 bits a pixel needs more than the 4 bytes of pixels in the file
+  code -2
+table of 5 for 1 bit: bmp: a colour table of 5 entries, more than 1 bits name
+  code -2
+index past the table: bmp: row 0 of the file names colour 4 of a table of 4
+  code -2
+masks overlap: bmp: the colour masks 0000F800 00000FE0 0000001F 00000000 are not separate runs of bits in a 16-bit pixel
+  code -2
+mask in two parts: bmp: the colour masks 0000F800 000005E0 0000001F 00000000 are not separate runs of bits in a 16-bit pixel
+  code -2
+mask past 16 bits: bmp: the colour masks 001F0000 000007E0 0000001F 00000000 are not separate runs of bits in a 16-bit pixel
+  code -2
+no red mask: bmp: the colour masks 00000000 000007E0 0000001F 00000000 are not separate runs of bits in a 16-bit pixel
+  code -2
+pixels in the header: bmp: the pixels at 50 are not between the headers' end, 54, and the file's, 58
+  code -2
+pixels past the file: bmp: the pixels at 4294967295 are not between the headers' end, 54, and the file's, 58
+  code -2
+top-down RLE: bmp: a top-down picture cannot be run-length encoded
+  code -2
+RLE run past the row: bmp: run-length data goes past the picture at row 0, column 0
+  code -2
+RLE delta past the picture: bmp: run-length data goes past the picture at row 0, column 0
+  code -2
+RLE run above the picture: bmp: run-length data goes past the picture at row 1, column 0
+  code -2
+RLE index past the table: bmp: row 0 of the file names colour 4 of a table of 4
+  code -2
+RLE with no end: bmp: the run-length data ends at row 0 without its end of bitmap
+  code -2
+PAM: pnm: P7, a PAM file, is not described
+  code -7
+PFM: pnm: a PFM file is not described
+  code -7
+P8: pnm: no magic number P1 to P6 with white space after it
+  code -2
+no space after P5: pnm: no magic number P1 to P6 with white space after it
+  code -2
+no height: pnm: the width or the height is missing, 0 or above 2^31-1
+  code -2
+width 0: pnm: the width or the height is missing, 0 or above 2^31-1
+  code -2
+width 2^31: pnm: the width or the height is missing, 0 or above 2^31-1
+  code -2
+width of 30 digits: pnm: the width or the height is missing, 0 or above 2^31-1
+  code -2
+width and height 2^31-1: pnm: a 2147483647x2147483647 raster needs more than the 1 bytes the file has for it
+  code -2
+width -1: pnm: the width or the height is missing, 0 or above 2^31-1
+  code -2
+maxval 0: pnm: the maxval is missing or not from 1 to 65535
+  code -2
+maxval 65536: pnm: the maxval is missing or not from 1 to 65535
+  code -2
+no space before the raster: pnm: no white space between the header and the raster
+  code -2
+raw sample above the maxval: pnm: row 0 has the sample 10 above the maxval, 9
+  code -2
+plain sample above the maxval: pnm: row 0 has the sample 10 above the maxval, 9
+  code -2
+a digit 2 in a PBM: pnm: row 0 has no sample at column 1
+  code -2
+a comment in the raster: pnm: row 0 has no sample at column 1
+  code -2
+a row short: pnm: a 1x2 raster needs more than the 3 bytes the file has for it
+  code -2
+no XPM comment: xpm: the file does not start with /* XPM */
+  code -2
+XPM2: xpm: ! XPM2, version 2 of the format, is not described
+  code -7
+three values: xpm: the width, height, colours or characters a pixel are missing, 0 or too large
+  code -2
+five values: xpm: the values are not 4 or 6 numbers, with XPMEXT or without
+  code -2
+width 0: xpm: the width, height, colours or characters a pixel are missing, 0 or too large
+  code -2
+width -1: xpm: the width, height, colours or characters a pixel are missing, 0 or too large
+  code -2
+width 2^31: xpm: the width, height, colours or characters a pixel are missing, 0 or too large
+  code -2
+8193 colours: xpm: 8193 colours are more than the 8192 this decoder keeps
+  code -6
+9 characters a pixel: xpm: 9 characters a pixel are more than the 8 this decoder keeps
+  code -7
+a colour name: xpm: the colour name red is not described (# and None are)
+  code -7
+an HSV code: xpm: the HSV colour %0F0F0F is not described
+  code -7
+4 digits: xpm: the colour #1234 is not # and 3, 6, 9 or 12 digits
+  code -2
+no digit: xpm: the colour #12345G is not # and 3, 6, 9 or 12 digits
+  code -2
+no key c: xpm: colour 0 has no key c, a colour for a colour visual
+  code -7
+an unknown key: xpm: colour 0 is not pairs of a key (m, s, g4, g, c) and a word
+  code -2
+a key alone: xpm: colour 0 is not pairs of a key (m, s, g4, g, c) and a word
+  code -2
+characters twice: xpm: colour 1 has the characters of another
+  code -2
+characters of no colour: xpm: row 0 has characters of no colour at column 1
+  code -2
+a row short: xpm: row 0 has 1 characters, not 2
+  code -2
+a row long: xpm: row 0 has 2 characters, not 1
+  code -2
+a row missing: xpm: the array ends after 2 of its 1 colours and 2 rows
+  code -2
+a row too many: xpm: strings follow the last row, and the values name no XPMEXT
+  code -2
+an escape: xpm: the escape at byte 64 is not described
+  code -7
+no comma: xpm: no comma or } after the string at byte 21
+  code -2
+0 wrong

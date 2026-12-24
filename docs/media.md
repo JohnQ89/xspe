@@ -18,6 +18,7 @@ are held to.
 * [Which calls block](#which-calls-block)
 * [Priced as a command ISA](#priced-as-a-command-isa)
 * [Format descriptions](#format-descriptions)
+* [Still pictures](#still-pictures)
 * [The benchmark](#the-benchmark)
   * [The baseline](#the-baseline)
 * [The i915 MFX back end](#the-i915-mfx-back-end)
@@ -229,6 +230,9 @@ stream is cut: start codes, sync words with the length their header gives, JPEG'
 | mpa.lisp | MPEG audio's frame header, its bitrate and rate tables, the frame's length and samples, layer III's side information (MPEG-1, MPEG-2 LSF, MPEG 2.5) | [MPA1] 2.4.1.3, 2.4.1.7, 2.4.2.3, 2.4.3.1; [MPA2] |
 | aac.lisp | the ADTS fixed and variable headers, the sampling frequency table, AudioSpecificConfig with GASpecificConfig | [AAC2] 6.2; [AAC4] 1.6.2.1, 1.6.3.4, 1.A.2.2, 4.4.1 |
 | atrac.lisp | ATRAC9's configuration word and its tables; ATRAC3's WAVE extradata and sound unit start; ATRAC3plus's channel units; OpenMG's EA3 header (.oma, .aa3: codec, rate, channels, frame size) | [FFMPEG] (no public specification) |
+| bmp.lisp | the bitmap file's header, the information headers of 40, 108 and 124 bytes, the colour masks; which depth goes with which compression, the masks of BI_RGB | [BMPFILE], [BMPINFO], [BMPV5], [MSWMF] 2.1.1.7 |
+| pnm.lisp | the magic number of PBM, PGM and PPM, what each of the six says of the raster, the white space (the header's numbers are text) | [PBM], [PGM], [PPM] |
+| xpm.lisp | XPM 3's colour keys, the space between words, the digits of a # colour (the file is C text) | [XPM] 2, [XPARSECOLOR] |
 
 What is left for the derived decoders: H.264's macroblock layer (CAVLC, CABAC), JPEG's entropy
 coded segments, MP3's main data, AAC's raw data block, ATRAC's spectral units.
@@ -246,6 +250,26 @@ slice a picture) and slices.h264 (four), read to its slice data with CABAC's ali
 covering each picture from macroblock 0, each picture's slice type, IDR and POC order equal to libavcodec's
 frames' type, key flag and output order (P slices there carry a weight table); 96 ATRAC9 configuration words (6 block
 configurations by 16 rates) read as libavcodec reads them.
+
+## Still pictures
+
+`XSPE_MEDIA_IMG` (src/lib/media/files.cmake) is the set of the still picture decoders, loaded after `XSPE_LIB` by what
+reads such files; no machine loads it yet. Each works as png.lisp does, from guest memory to guest memory:
+`(bmp-parse src n)` checks the headers and sets `*bmp-width*` and `*bmp-height*`; `(bmp-decode src n dst size pitch)`
+parses the file and writes 8-bit RGBA, the top row first, never outside the SIZE bytes at DST. Both give `fmt-ok`, or an
+`FMT-E-` code after a line that names the reason. They keep no picture of their own, so a picture's size is bounded by
+the caller's memory only. `define-img-reader` (imgrd.lisp) derives the BMP and Netpbm header readers from the
+descriptions above.
+
+| File | Reads | Refuses by name |
+|---|---|---|
+| bmp.lisp (`bmp-`) | 1, 4 and 8 bits with a colour table; 16, 24 and 32 bits; BI_BITFIELDS with 16 and 32 bits, alpha with a V4 or V5 header; BI_RLE8, BI_RLE4; bottom-up and top-down | BITMAPCOREHEADER and other header sizes, BI_JPEG, BI_PNG and other compressions; an index past the colour table, a run past its row |
+| pnm.lisp (`pnm-`) | P1 to P6, a maxval to 65535; the first picture of a file | PAM (P7), PFM; a sample above the maxval |
+| xpm.lisp (`xpm-`) | XPM 3 with 1 to 8 characters a pixel, to 8192 colours; the colour of the key c: `#` and `None` | XPM 2, a colour name but `None`, an HSV code, a colour with no key c, an escape in a string |
+
+A component of N bits becomes the nearest 8-bit level. An XPM colour of 12 or 16 bits a component keeps its high 8
+bits, as png.lisp does with 16-bit samples. A pixel that BMP's run-length data skips has no colour in the file: it is
+0, 0, 0, 0. No transfer curve or colour profile is applied.
 
 ## The benchmark
 
@@ -544,6 +568,10 @@ no HLE calls yet.
 - `media_none`: every open unbuilt, a handle never made refused (its drain too), the back end's drain unbuilt;
   linked without FFmpeg.
 - `media_fmt`: the derived parsers against libavcodec ([Format descriptions](#format-descriptions)).
+- `lib_imgfile`, `lower_lib_imgfile`: the still pictures ([Still pictures](#still-pictures)), evaluated and lowered.
+  tests/lib/imgref.py makes the files from known pixels (tests/lib/imgdata.lisp). Every pixel is held to its source; each
+  length of a file below the one it needs is refused; each byte of a file changed, nothing is written outside the
+  destination; each refusal says its reason.
 - `isel_hostisa_media`: the command table priced, the drain's splits.
 - `media_mfx` (the model's GPU; skipped without its render node): the i915 back end against libavcodec on
   tests/media/data/mfx, 0 differences in every picture of 12 streams: I-only CAVLC and CABAC, P (CAVLC,

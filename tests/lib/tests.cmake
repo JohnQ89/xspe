@@ -31,6 +31,13 @@ xspe_lower_run(lower_lib_media_lisp lib_media_lisp ${lib_media_lisp})
 set(lib_media_vp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_vp.lisp)
 xspe_eval_test(lib_media_vp ${lib_media_vp} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_media_vp lib_media_vp ${lib_media_vp})
+# Still pictures (src/lib/media/{bmp,pnm,xpm}.lisp): BMP, PBM, PGM, PPM and XPM files that imgref.py makes from known
+# pixels, each length and each changed byte of them, and files refused by name; evaluated and lowered
+include(${PROJECT_SOURCE_DIR}/src/lib/media/files.cmake)
+set(lib_imgfile ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MEDIA_IMG} ${CMAKE_CURRENT_LIST_DIR}/imgdata.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/imgfile.lisp)
+xspe_eval_test(lib_imgfile ${lib_imgfile} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_imgfile lib_imgfile ${lib_imgfile})
 # The loopback network (src/lib/loopnet.lisp): streams and datagrams on 127.0.0.1, the ring's limit, a close, a
 # shutdown, a full backlog and each refusal, evaluated and lowered (both print the same).
 set(lib_loopnet ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/loopnet.lisp)
