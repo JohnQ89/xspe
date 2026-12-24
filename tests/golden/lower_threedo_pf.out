@@ -34,6 +34,7 @@ portfolio: refused: folio "nothing" is not implemented
 portfolio: refused: FindItem with no TAG_ITEM_NAME is not implemented
 portfolio: refused: a tag list at 00F00000 is not in memory or does not end
 portfolio: refused: OpenItem with arguments is not implemented
+portfolio: refused: DeleteItem of item 1: only semaphores and files are implemented
 signals 40000000 20000000 again 0 system D57B9116 named 00000100
 send bad task D57B9001 bit31 D57B9116 unallocated 0 send 0
 wait bad D57B9116 got 40000000

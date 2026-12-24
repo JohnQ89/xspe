@@ -61,7 +61,7 @@
     (declare (type u32 n))
     (cond
       ((= n 0) +err-baditem+)
-      ((or (pf-check-item item +kernel-node+ +semaphore-node+) (pf-check-item item +pf-file+ 2))
+      ((or (/= (pf-check-item item +kernel-node+ +semaphore-node+) 0) (/= (pf-check-item item +pf-file+ 2) 0))
        (if (/= (pf-r32 (+ n 28)) (pf-r32 (+ *pf-task* 24)))
            +err-notpriv+
            (progn (pf-item-free item) 0)))
