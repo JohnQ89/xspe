@@ -33,6 +33,12 @@
            (start (if (and (>= n 2) (char= (char s 0) #\L) (char= (char s (- n 1)) #\;)) 1 0))
            (end (if (= start 1) (- n 1) n)))
       (dex-fnv32-string s start end)))
+  (defparameter *dex-class-hashed* (cons nil 0) "The descriptor hashed last, and its hash.")
+  (defun dex-class-hash-once (desc)
+    "DEX-CLASS-FNV32-STRING of DESC, hashed one time for a run of one class's members in java/."
+    (unless (eq desc (car *dex-class-hashed*))
+      (setq *dex-class-hashed* (cons desc (dex-class-fnv32-string desc))))
+    (cdr *dex-class-hashed*))
   (defun dex-access-mask (kw-list)
     (let ((m 0))
       (dolist (k kw-list m)
@@ -242,8 +248,8 @@ class."
 (defmacro defjava-class (desc &key super access &allow-other-keys)
   "Register a Java class descriptor from src/os/android/java/*.lisp."
   `(progn
-     (dex-register-class-hash ,(dex-class-fnv32-string desc)
-                              ,(if super (dex-class-fnv32-string super) 0)
+     (dex-register-class-hash ,(dex-class-hash-once desc)
+                              ,(if super (dex-class-hash-once super) 0)
                               ,(dex-access-mask access))
      nil))
 
@@ -261,7 +267,7 @@ class."
     (loop while (and (consp tail) (keywordp (car tail))) do
       (when (eq (car tail) :access) (setq access (cadr tail)))
       (setq tail (cddr tail)))
-    `(let ((cidx (dex-register-class-hash ,(dex-class-fnv32-string class-desc) 0 0)))
+    `(let ((cidx (dex-register-class-hash ,(dex-class-hash-once class-desc) 0 0)))
        (declare (type u32 cidx))
        (dex-register-method-hash cidx ,(dex-fnv32-string name) ,(dex-fnv32-string sig)
                                  ,(dex-access-mask access) 0 0 0 0)
@@ -274,7 +280,7 @@ class."
     (loop while (and (consp tail) (keywordp (car tail))) do
       (when (eq (car tail) :access) (setq access (cadr tail)))
       (setq tail (cddr tail)))
-    `(let ((cidx (dex-register-class-hash ,(dex-class-fnv32-string class-desc) 0 0)))
+    `(let ((cidx (dex-register-class-hash ,(dex-class-hash-once class-desc) 0 0)))
        (declare (type u32 cidx))
        (setq *dex-todo-count* (+ *dex-todo-count* 1))
        (dex-register-method-hash cidx ,(dex-fnv32-string name) ,(dex-fnv32-string sig)
