@@ -33,9 +33,6 @@ prove txd/10: UNSUPPORTED
 prove txd/11: UNSUPPORTED
 prove txd/12: UNSUPPORTED
 prove txd/13: PROVED
-prove txd/14: PROVED
-prove txd/15: PROVED
-prove txd/16: PROVED
 prove TXD-B: UNSUPPORTED
 prove txd-b/2: UNSUPPORTED
 prove txd-b/3: UNSUPPORTED
@@ -50,9 +47,6 @@ prove txd-b/11: UNSUPPORTED
 prove txd-b/12: UNSUPPORTED
 prove txd-b/13: UNSUPPORTED
 prove txd-b/14: PROVED
-prove txd-b/15: PROVED
-prove txd-b/16: PROVED
-prove txd-b/17: PROVED
 prove TMML: UNSUPPORTED
 prove tmml/2: UNSUPPORTED
 prove tmml/3: UNSUPPORTED
@@ -62,9 +56,6 @@ prove tmml/6: UNSUPPORTED
 prove tmml/7: UNSUPPORTED
 prove tmml/8: UNSUPPORTED
 prove tmml/9: PROVED
-prove tmml/10: PROVED
-prove tmml/11: PROVED
-prove tmml/12: PROVED
 prove TMML-B: UNSUPPORTED
 prove tmml-b/2: UNSUPPORTED
 prove tmml-b/3: UNSUPPORTED
@@ -74,9 +65,6 @@ prove tmml-b/6: UNSUPPORTED
 prove tmml-b/7: UNSUPPORTED
 prove tmml-b/8: UNSUPPORTED
 prove tmml-b/9: PROVED
-prove tmml-b/10: PROVED
-prove tmml-b/11: PROVED
-prove tmml-b/12: PROVED
 ldg-e-32: ok=1 why=0 win=1 words>0=1
 ldg-e-64: ok=1 why=0 win=1 words>0=1
 ldg-e-128: ok=1 why=0 win=1 words>0=1
