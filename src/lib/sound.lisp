@@ -10,8 +10,8 @@
 ;;;;     (:chips (NAME CHIP KEY...) ...)
 ;;;;     (:frames RATE [:at NAME])     ; RATE frames a second for the host, 48000. :at NAME: they are taken at that chip's steps,
 ;;;;                                   ; else at the machine's clock. (:frames :step :at NAME): each step of it is a frame
-;;;;     (:mix [:saturate] SOURCE...)  ; NAME, or (NAME :shift N) for its level times 2^N, floored; without it: every chip.
-;;;;                                   ; :saturate keeps the sum to 16 bits
+;;;;     (:mix [:saturate] SOURCE...)  ; NAME, or (NAME :shift N) for its level times 2^N, floored; without it: every chip,
+;;;;                                   ; with it each of them once. :saturate, also alone, keeps the sum to 16 bits
 ;;;;     (:full LEVEL [BIAS])          ; the level that is 1.0 for the host, and what is added after the division (0.0)
 ;;;;     (:power-on FORM ...)          ; what a power-on does after the chips' resets
 ;;;;     (:tick NAME))                 ; also makes (NAME), which is (PREFIX-ADVANCE 1)
@@ -100,9 +100,11 @@
   (let ((who (format nil "DEFINE-SOUND-OUT ~A" name)) (phase (intern (format nil "*~A-PHASE*" (symbol-name name)) *package*))
         (rate (rest (assoc :rate clauses))) (full (second (assoc :full clauses))))
     (dolist (c clauses)
-      (unless (and (consp c) (member (first c) '(:rate :full))) (error "~A: ~S is no clause of it" who c)))
+      (unless (and (consp c) (member (first c) '(:rate :full))) (error "~A: ~S is no clause of it" who c))
+      (when (/= 1 (count (first c) clauses :key #'first)) (error "~A: ~S is there twice" who (first c)))
+      (when (> (length c) (if (eq (first c) :rate) 3 2)) (error "~A: ~S says too much" who c)))
     (unless (and rate full) (error "~A: (:rate HZ [PER]) and (:full LEVEL) are needed" who))
-    (when (constantp (first rate)) (sound-number who (first rate)))
+    (dolist (r rate) (when (constantp r) (sound-number who r)))
     (let* ((full (float (sound-number who full) 1.0))
            (frame `((sound-frame (/ (float left 1.0) ,full) (/ (float right 1.0) ,full))))
            (straight (and (null (rest rate)) (constantp (first rate)) (= (sound-number who (first rate)) 48000))))
@@ -124,9 +126,18 @@
     (dolist (c clauses)
       (unless (and (consp c) (member (first c) '(:clock :chips :frames :mix :full :power-on :tick)))
         (error "~A: ~S is no clause of it" who c))
-      (when (/= 1 (count (first c) clauses :key #'first)) (error "~A: ~S is there twice" who (first c))))
+      (when (/= 1 (count (first c) clauses :key #'first)) (error "~A: ~S is there twice" who (first c)))
+      (unless (case (first c)
+                (:clock (if (eq (second c) :line)
+                            (null (cddr c))
+                            (every (lambda (h) (and (consp h) (= (length h) 2))) (cddr c))))
+                (:full (and (<= (length c) 3) (every #'numberp (cddr c))))
+                (:tick (and (= (length c) 2) (second c) (symbolp (second c))))
+                (t (rest c)))
+        (error "~A: ~S has too much, too little or what cannot stand there" who c)))
     (flet ((clause (key) (rest (assoc key clauses)))
            (needed (key) (or (rest (assoc key clauses)) (error "~A: ~S is missing" who key)))
+           (whole-of (entry key) (let ((n (getf (cddr entry) key))) (when n (sound-count (format nil "~A, ~A" who (first entry)) n))))
            (name (fmt &rest args) (intern (string-upcase (apply #'format nil fmt args)) *package*)))
       (let* ((clock (needed :clock))
              (line (eq (first clock) :line))
@@ -146,6 +157,8 @@
         (when (and at (not (assoc at (needed :chips)))) (error "~A: frames at ~S, which is no chip of it" who at))
         (unless (or at (and rate (not line))) (error "~A: frames need a rate and a clock in Hz, or :at a chip" who))
         (dolist (entry (needed :chips))
+          (when (/= 1 (count (first entry) (needed :chips) :key #'first))
+            (error "~A: two chips are named ~S" who (first entry)))
           (if (member (second entry) '(:level :voice))
               (progn
                 (unless (and (= (length entry) 3) (not (eq (first entry) at)))
@@ -157,15 +170,17 @@
                       (push (list (first entry) level) sources)
                       (setq withs (append withs (voice-sound (third entry) level))))))
               (let* ((props (cddr entry)) (c (sound-chip (second entry))) (step (getf c :step)) (paces (eq (first entry) at))
-                     (every-n (getf props :every)) (per (getf props :per)) (var (name "*~A-CLOCKS*" (first entry)))
-                     (run nil))
+                     (every-n (whole-of entry :every)) (div (or (whole-of entry :div) 1)) (per (whole-of entry :per))
+                     (var (name "*~A-CLOCKS*" (first entry))) (run nil))
                 (sound-words (format nil "~A, ~A" who (first entry)) '(:hz :div :every :per :with) props)
                 (when (> (length props) 2) (error "~A: ~S has more than one clock" who (first entry)))
                 (push (cons (first entry) (getf c :out)) sources)
                 (when (getf c :reset) (push (getf c :reset) resets))
                 (cond
                   ((getf props :with)
-                   (when (or paces at (not (eq (getf props :with) :frame)))
+                   (unless (eq (getf props :with) :frame)
+                     (error "~A: ~S goes :with ~S, and :frame is all there is" who (first entry) (getf props :with)))
+                   (when (or paces at)
                      (error "~A: ~S goes :with :frame, where the frames have a clock of their own" who (first entry)))
                    (setq withs (append withs (list step))))
                   (per
@@ -175,12 +190,14 @@
                   (t
                    ;; a step is every P/Q of the machine's clocks
                    (let* ((q (if (getf props :hz) (sound-number who (getf props :hz)) 1))
-                          (ps (mapcar (lambda (h) (or every-n (* (getf c :divider) (if (getf props :hz) h (getf props :div 1))))) hzs))
-                          (whole (sound-choice (mapcar (lambda (h p) (floor (+ (* 2 h q) p) (* 2 p))) hzs ps) conds))
+                          (ps (mapcar (lambda (h) (or every-n (* (getf c :divider) (if (getf props :hz) h div)))) hzs))
+                          (wholes (mapcar (lambda (h p) (floor (+ (* 2 h q) p) (* 2 p))) hzs ps))
+                          (whole (sound-choice wholes conds))
                           (body (cons step (when paces
                                              (if rate
                                                  (progn (push `(,phase u64) state) (sound-due phase rate whole `((,frame))))
                                                  `((,frame)))))))
+                     (when (member 0 wholes) (error "~A: ~S would step less than once in two seconds" who (first entry)))
                      (cond ((every (lambda (p) (= p q)) ps) (setq run `((dotimes (i clocks) ,@body))))
                            ((every (lambda (p) (= (mod p q) 0)) ps)
                             (push `(,var u32) state)
@@ -198,7 +215,12 @@
           (dolist (m mix)
             (unless (assoc (if (consp m) (first m) m) sources)
               (error "~A: ~S in :mix is none of ~{~S~^ ~}" who m (mapcar #'first sources)))
-            (when (consp m) (sound-words who '(:shift) (rest m))))
+            (when (consp m)
+              (sound-words who '(:shift) (rest m))
+              (unless (integerp (getf (rest m) :shift 0)) (error "~A: the shift of ~S in :mix is no whole number" who m))))
+          (dolist (s sources)
+            (unless (= 1 (count (first s) mix :key (lambda (m) (if (consp m) (first m) m))))
+              (error "~A: :mix has to name each chip once, ~S too" who (first s))))
           (flet ((f32 (v) (let ((x `(/ (float ,v 1.0) ,full))) (if (= bias 0.0) x `(+ ,x ,(float bias 1.0))))))
             `(progn
                (declaim (type u8 ,on) (type u64 ,made ,heard)

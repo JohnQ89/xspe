@@ -4,10 +4,10 @@
 (in-package :lib)
 (export '(define-machine-sound define-sound-out))
 (in-package :core)
-(import '(lib::define-machine-sound lib::define-sound-out))
+(import '(lib::define-machine-sound lib::define-sound-out dev.audio.fm::deffm dev.audio.fm::fm-step-op-eg))
 
 (defparameter *a* 0)
 (defparameter *b* 0)
 (defparameter *c* 0)
 (defvoice tone () (:every 5 :down *a*) (:toggle *b*) (:on-off (= *b* 1) 3))
-(defsoundchip beep :step (beep-step) :out ((beep-out)) :voices (tone))
+(defsoundchip beep :divider 1 :step (beep-step) :out ((beep-out)) :voices (tone))

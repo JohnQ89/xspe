@@ -284,6 +284,8 @@
   (setf (aref *cap-cnt* k) (logand v (if (logbitp 7 v) #x8F #x8E)))
   nil)
 
+;;; BY HAND (#4131): channels 1 and 3 past the mixer or into it, each side's source, and the capture of each side's sum.
+;;; Wanted: a form of a mix with routes and taps.
 (defun spu-side (source mix one three)
   "one side of the output by SOURCE (SOUNDCNT's two bits for it): the MIX, or channels 1 and 3's shares of that side"
   (declare (type u32 source) (type s64 mix one three))

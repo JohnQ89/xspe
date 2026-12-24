@@ -113,7 +113,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defsoundchip defvoice defvoices voices-sound voices-level voice-facts voice-fact voice-now voice-sound sound-chip sound-words sound-number))
+  (export '(defsoundchip defvoice defvoices voices-sound voices-level voice-facts voice-fact voice-now voice-sound sound-chip sound-words sound-number sound-count))
 
   (defparameter *sound-chips* nil "(NAME . plist) of each DEFSOUNDCHIP")
   (defparameter *sound-voices* nil "(NAME (INDEX COUNT) or NIL, line ...) of each DEFVOICE")
@@ -123,6 +123,7 @@
         (error "no sound chip ~S (DEFSOUNDCHIP); there are ~{~A~^, ~}" name (mapcar #'car *sound-chips*))))
 
   (defun sound-words (who words given)
+    (when (oddp (length given)) (error "~A: ~S in ~S has no value" who (first (last given)) given))
     (loop for (key) on given by #'cddr
           do (unless (member key words) (error "~A has no word ~S (~{~S~^ ~})" who key words))))
 
@@ -130,7 +131,13 @@
     "FORM's value now, a positive number"
     (let ((v (if (constantp form) (eval form) form)))
       (unless (and (numberp v) (> v 0)) (error "~A: ~S is no positive number known here" who form))
-      v)))
+      v))
+
+  (defun sound-count (who form)
+    "FORM's value now, a whole number from 1 on"
+    (let ((n (sound-number who form)))
+      (unless (integerp n) (error "~A: ~S is no whole number" who form))
+      n)))
 
 ;;; ---- voices --------------------------------------------------------------------------------------------
 
@@ -169,6 +176,28 @@
   (defun voice-keys (more)
     "MORE without the form that may stand before its keys"
     (if (keywordp (first more)) more (rest more)))
+
+  (defparameter *voice-sizes*
+    '((:while 1 2) (:from 1) (:held 3 3) (:toggle 1 2) (:shift 4 4) (:add 3 4) (:ramp 4) (:choose 2) (:fm 2 2) (:call 2 2)
+      (:sample 2 2) (:envelope 2) (:lasts 2 2) (:set 2 2) (:let 1) (:branch 1) (:pulse 1 2) (:keep 1 1) (:do 1 1)
+      (:down 3 3) (:through 3 3) (:up 3 3) (:match 4 4) (:less 4 4) (:by 4 5) (:at 4 4)
+      (:square 2) (:on-off 2) (:wave 2) (:level 1))
+    "(WORD FEWEST [MOST]): how much stands after each word of a line, or after :every by the way it counts, but for the last :while
+of :by and :at and the :shift of :wave")
+
+  (defun voice-check (who lines)
+    "each of LINES has what its word needs and no more: what is left over would be dropped without a word"
+    (dolist (l lines)
+      (let* ((args (rest l)) (way (if (eq (first l) :every) (second args) (first l))) (size (rest (assoc way *voice-sizes*)))
+             (tail (case way (:by (voice-keys (nthcdr 4 args))) (:at (nthcdr 4 args)) (:wave (member :shift args)) (t nil)))
+             (n (- (length args) (length tail))))
+        (unless (and (or (null size) (and (>= n (first size)) (<= n (or (second size) n))))
+                     (or (null tail) (and (= (length tail) 2) (eq (first tail) (if (eq way :wave) :shift :while))))
+                     (or (not (member way *voice-levels*)) (notany #'keywordp (subseq args 0 n)))
+                     (or (not (eq way :toggle)) (member (second args) '(nil :rising :falling)))
+                     (or (not (eq way :let)) (every (lambda (v) (and (consp v) (= (length v) 3))) args)))
+          (error "DEFVOICE ~S: ~S has too much, too little or a word that is not one of its own" who l))
+        (when (eq way :branch) (voice-check who args)))))
 
   (defun voice-clock (who lines)
     "LINES as forms, each inside what lets its clock through"
@@ -531,6 +560,7 @@
     (error "DEFVOICE ~S: after the name stands (INDEX COUNT) or (), not ~S" name index))
   (when (> (count-if (lambda (l) (member (first l) *voice-levels*)) lines) 1)
     (error "DEFVOICE ~S: more than one level" name))
+  (voice-check name lines)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *sound-voices* (cons '(,name ,index ,@lines) (remove ',name *sound-voices* :key #'car)))
      ',name))
@@ -553,11 +583,11 @@
 (defmacro voices-level (voices &optional (side 0))
   (voices-sum voices side nil))
 
-(defmacro defsoundchip (name &rest props &key (divider 1) reset step out voices gate latch shift clip)
+(defmacro defsoundchip (name &rest props &key divider reset step out voices gate latch shift clip)
   (sound-words name '(:divider :reset :step :out :voices :gate :latch :shift :clip) props)
-  (unless (and step (member (length out) '(1 2)))
-    (error "DEFSOUNDCHIP ~S: :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed" name))
-  (sound-number name divider)
+  (unless (and divider step (member (length out) '(1 2)))
+    (error "DEFSOUNDCHIP ~S: :divider N, :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed" name))
+  (sound-count name divider)
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (setq *sound-chips* (cons '(,name :divider ,divider :reset ,reset :step ,step :out ,out)
@@ -566,7 +596,11 @@
      ,@(when voices
          (dolist (v voices)
            (when (and (consp v) (not (and latch (eq (first v) :shift) (integerp (second v)) (cddr v))))
-             (error "DEFSOUNDCHIP ~S: ~S is no voice, and no (:shift N VOICE ...) of a chip with :latch" name v)))
+             (error "DEFSOUNDCHIP ~S: ~S is no voice, and no (:shift N VOICE ...) of a chip with :latch" name v))
+           (dolist (w (if (consp v) (cddr v) (list v)))
+             (let ((level (find-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of w)))))
+               (when (and level (> (length (voice-amps level)) (length out)))
+                 (error "DEFSOUNDCHIP ~S: the voice ~S has more sides than :out" name w)))))
          (let ((latches (if (and latch (= (length out) 2)) latch (when latch (list latch)))))
            (unless (and (= (length step) 1) (every (lambda (o) (= (length o) 1)) out))
              (error "DEFSOUNDCHIP ~S: the voices make the functions of :step and :out, without arguments" name))

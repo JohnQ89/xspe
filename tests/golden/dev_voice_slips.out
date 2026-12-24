@@ -21,24 +21,26 @@
 (progn (defvoice v () (:keep *a*) (:toggle *b*)) (defvoices f (v)))
   DEFVOICE V: :keep without a level
 (progn (defvoice v () (:while (= *a* 1) :silent) (:level *b*)) (defvoices f (v)))
-  DEFVOICE V: :silent and :fm are for a voice whose level is taken at each clock
+  DEFVOICE V: :silent, :fm and :call are for a voice whose level is taken at each clock
 (progn (defvoice v () (:toggle *a*) (:while (= *a* 1) :silent) (:level *b*)) (voices-sound (v) *c*))
   DEFVOICE V: :silent stands in the first line
 (defvoices f (nobody))
   no voice NOBODY (DEFVOICE)
-(defsoundchip c :step (c-step) :volume 3 :out ((c-out)))
+(defsoundchip c :divider 1 :step (c-step) :volume 3 :out ((c-out)))
   unknown keyword argument :VOLUME
-(defsoundchip c :step (c-step))
-  DEFSOUNDCHIP C: :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed
+(defsoundchip c :divider 1 :step (c-step))
+  DEFSOUNDCHIP C: :divider N, :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed
+(defsoundchip c :step (c-step) :out ((c-out)))
+  DEFSOUNDCHIP C: :divider N, :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed
 (defsoundchip c :step (c-step) :out ((c-out)) :divider 0)
   C: 0 is no positive number known here
-(defsoundchip c :step (c-step) :out ((c-out)) :voices ((:shift 1 tone)))
+(defsoundchip c :divider 1 :step (c-step) :out ((c-out)) :voices ((:shift 1 tone)))
   DEFSOUNDCHIP C: (:SHIFT 1 TONE) is no voice, and no (:shift N VOICE ...) of a chip with :latch
-(defsoundchip c :step (c-step 1) :out ((c-out)) :voices (tone))
+(defsoundchip c :divider 1 :step (c-step 1) :out ((c-out)) :voices (tone))
   DEFSOUNDCHIP C: the voices make the functions of :step and :out, without arguments
-(defsoundchip c :step (c-step) :out ((c-left) (c-right)) :voices (tone) :latch (*a* *b* *c*))
+(defsoundchip c :divider 1 :step (c-step) :out ((c-left) (c-right)) :voices (tone) :latch (*a* *b* *c*))
   DEFSOUNDCHIP C: :latch (*A* *B* *C*) is not one place for each of :out
-(defsoundchip c :step (c-step) :out ((c-out)) :clip 16)
+(defsoundchip c :divider 1 :step (c-step) :out ((c-out)) :clip 16)
   DEFSOUNDCHIP C: :gate and :latch are for :voices, :shift and :clip for :latch
 (define-machine-sound m (:clock 1000) (:chips (a nochip)) (:frames 100) (:full 1))
   no sound chip NOCHIP (DEFSOUNDCHIP); there are BEEP
@@ -57,7 +59,9 @@
 (define-machine-sound m (:clock 1000) (:chips (a beep :hz 3 :div 2)) (:frames 100) (:full 1))
   DEFINE-MACHINE-SOUND M: A has more than one clock
 (define-machine-sound m (:clock 1000) (:chips (a beep :with :line)) (:frames 100) (:full 1))
-  DEFINE-MACHINE-SOUND M: A goes :with :frame, where the frames have a clock of their own
+  DEFINE-MACHINE-SOUND M: A goes :with :LINE, and :frame is all there is
+(define-machine-sound m (:clock 1000) (:chips (a beep) (b beep :with :frame)) (:frames 100 :at a) (:full 1))
+  DEFINE-MACHINE-SOUND M: B goes :with :frame, where the frames have a clock of their own
 (define-machine-sound m (:clock 1000) (:chips (a :level *a* :div 2)) (:frames 100) (:full 1))
   DEFINE-MACHINE-SOUND M: A is no chip and has no clock
 (define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:mix a b))
@@ -70,3 +74,71 @@
   DEFINE-SOUND-OUT O: -1 is no positive number known here
 (define-sound-out o (:rate 48000) (:full 1) (:bits 16))
   DEFINE-SOUND-OUT O: (:BITS 16) is no clause of it
+(defvoice v () (:toggle *a* :sinking))
+  DEFVOICE V: (:TOGGLE *A* :SINKING) has too much, too little or a word that is not one of its own
+(defvoice v () (:every 5 :up))
+  DEFVOICE V: (:EVERY 5 :UP) has too much, too little or a word that is not one of its own
+(defvoice v () (:every 5 :down *a* 3))
+  DEFVOICE V: (:EVERY 5 :DOWN *A* 3) has too much, too little or a word that is not one of its own
+(defvoice v () (:every 5 :by 1 *a* 0 :until t))
+  DEFVOICE V: (:EVERY 5 :BY 1 *A* 0 :UNTIL T) has too much, too little or a word that is not one of its own
+(defvoice v () (:square t))
+  DEFVOICE V: (:SQUARE T) has too much, too little or a word that is not one of its own
+(defvoice v () (:on-off t 1 :shift 2))
+  DEFVOICE V: (:ON-OFF T 1 :SHIFT 2) has too much, too little or a word that is not one of its own
+(defvoice v () (:wave *a* 1 :shft 6))
+  DEFVOICE V: (:WAVE *A* 1 :SHFT 6) has too much, too little or a word that is not one of its own
+(defvoice v () (:branch (:set *a*)))
+  DEFVOICE V: (:SET *A*) has too much, too little or a word that is not one of its own
+(defvoice v () (:let (n u8)))
+  DEFVOICE V: (:LET (N U8)) has too much, too little or a word that is not one of its own
+(progn (defvoice v () (:square t 1 2 3)) (defsoundchip c :divider 1 :step (c-step) :out ((c-left) (c-right)) :voices (v)))
+  DEFSOUNDCHIP C: the voice V has more sides than :out
+(defsoundchip c :divider 1.5 :step (c-step) :out ((c-out)))
+  C: 1.5 is no whole number
+(define-machine-sound m (:clock 1000) (:chips (a beep) (a beep)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: two chips are named A
+(define-machine-sound m (:clock 1000) (:chips (a beep :div -1)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A: -1 is no positive number known here
+(define-machine-sound m (:clock 1000) (:chips (a beep :div 0)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A: 0 is no positive number known here
+(define-machine-sound m (:clock 1000) (:chips (a beep :every 2.5)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A: 2.5 is no whole number
+(define-machine-sound m (:clock 1000) (:chips (a beep :every 0)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A: 0 is no positive number known here
+(define-machine-sound m (:clock 1000) (:chips (a beep :hz 0.25)) (:frames 100 :at a) (:full 1))
+  DEFINE-MACHINE-SOUND M: A would step less than once in two seconds
+(define-machine-sound m (:clock 1000) (:chips (a beep :div)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M, A: :DIV in (:DIV) has no value
+(define-machine-sound m (:clock 1000 :line) (:chips (a beep)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: (:CLOCK 1000 :LINE) has too much, too little or what cannot stand there
+(define-machine-sound m (:clock 1000) (:chips (a beep) (b beep)) (:frames 100) (:full 1) (:mix a))
+  DEFINE-MACHINE-SOUND M: :mix has to name each chip once, B too
+(define-machine-sound m (:clock 1000) (:chips (a beep) (b beep)) (:frames 100) (:full 1) (:mix a b a))
+  DEFINE-MACHINE-SOUND M: :mix has to name each chip once, A too
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:mix))
+  DEFINE-MACHINE-SOUND M: (:MIX) has too much, too little or what cannot stand there
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:mix (a :shift *a*)))
+  DEFINE-MACHINE-SOUND M: the shift of (A :SHIFT *A*) in :mix is no whole number
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1 0.5 2))
+  DEFINE-MACHINE-SOUND M: (:FULL 1 0.5 2) has too much, too little or what cannot stand there
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1 *a*))
+  DEFINE-MACHINE-SOUND M: (:FULL 1 *A*) has too much, too little or what cannot stand there
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:tick a b))
+  DEFINE-MACHINE-SOUND M: (:TICK A B) has too much, too little or what cannot stand there
+(define-sound-out o (:rate 48000) (:full 1) (:rate 100))
+  DEFINE-SOUND-OUT O: :RATE is there twice
+(define-sound-out o (:rate 48000 0) (:full 1))
+  DEFINE-SOUND-OUT O: 0 is no positive number known here
+(define-sound-out o (:rate 48000 1 2) (:full 1))
+  DEFINE-SOUND-OUT O: (:RATE 48000 1 2) says too much
+(deffm f (ch 2 slot 4) (:algorithm 0) (:algorithm 1))
+  DEFFM F: :ALGORITHM is there twice
+(deffm f (ch 100 slot 4) (:algorithm 0))
+  DEFFM F: 100 channels of 4 operators are more than 256
+(deffm f (ch 2 slot 4) (:algorithm 0) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* fm-step-op-eg 1 2 3))
+  DEFFM F: FM-STEP-OP-EG takes AR D1R D2R D1L RR, not (1 2 3)
+(deffm f (ch 2 slot 2) (:algorithm 0 (((1) (0)))) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* law 1))
+  DEFFM F: in the row ((1) (0)) an operator is read before it has run
+(deffm f (ch 2 slot 2) (:algorithm 0 (((0) (1)) ((0)))) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* law 1))
+  DEFFM F: 2 operators, but a row of :algorithm has 1
