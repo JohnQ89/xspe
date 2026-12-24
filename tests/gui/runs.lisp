@@ -403,6 +403,10 @@ jobs=3
 
 (define-entry main "main" ()
   (setq *system* (system-number "unix"))
+  ;; the compiled tests share the folder WORK: what another one left there counts for nothing here (the files are made first, for a
+  ;; script needs its folder)
+  (test-files)
+  (sh "rm -rf WORK/d WORK/g1 WORK/g2 WORK/tree WORK/case.*")
   (test-files)
   (folder "WORK/tree/build-kit") (folder "WORK/tree/build-kit/xpsh266.lle")
   (file "WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle" "#!/bin/sh

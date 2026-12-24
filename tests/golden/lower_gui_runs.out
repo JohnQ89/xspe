@@ -606,19 +606,19 @@ said: XPS H266 of the tests was stopped.
 | games.1=WORK/g2
 | games.2=WORK/d
 | games.3=WORK/tree
-4 folders, 6 games
+4 folders, 5 games
 == the first one out there, and the second one out here
 -- the file after the save here
 | games.0=WORK/d
 | jobs=7
 | games.1=WORK/tree
-2 folders, 2 games
+2 folders, 1 games
 == one out here that is out there already
 This folder is not in the list any more: WORK/d
 -- the file after the save here
 | games.0=WORK/tree
 | jobs=7
-1 folders, 2 games
+1 folders, 1 games
 == a theme there, a folder here that is listed already, and another theme there
 -- the file after the save here
 | games.0=WORK/g1
