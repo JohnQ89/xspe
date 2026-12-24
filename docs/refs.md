@@ -8007,9 +8007,9 @@ No leaked Portfolio source is a source, and no 3DO header that is marked confide
 - **[3DOAIF]** 3DO Development Repo, "3DO AIF header",
   https://3dodev.com/documentation/file_formats/sdk/3do_aif_header, CC BY-SA 4.0, read 2026-12-24: the binary
   header at +`$80`. The SDK archive that the page links to is not a source.
-- **[ARMAIF]** ARM Limited, *ARM Developer Suite*, DUI 0041C, chapter 13 "ARM Image Format" (1997, 1998),
-  https://3dodev.com/_media/documentation/hardware/arm_image_format.pdf, ARM's copyright, facts only: the header's
-  words and how an image relocates and zeroes itself.
+- **[ARMAIF]** ARM Limited, *ARM Software Development Toolkit Version 2.50 Reference Guide*, DUI 0041C (1997, 1998),
+  chapter 13 "ARM Image Format", https://3dodev.com/_media/documentation/hardware/arm_image_format.pdf, ARM's
+  copyright, facts only: the header's words and how an image relocates and zeroes itself.
 
 - **[RUFFLE]** Ruffle (`ruffle-rs/ruffle`), https://github.com/ruffle-rs/ruffle,
   https://ruffle.rs, MIT or Apache-2.0 (`LICENSE.md`), commit
