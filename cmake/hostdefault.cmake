@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The CPU hosts (src/isa/<isa>/cpuhost.cmake: an ISA with one is a CPU host, its facts there), and the default
-# one (XSPE_HOST, src/files.cmake) from CMAKE_SYSTEM_PROCESSOR: the host whose PROCESSORS match it, x86 when none
-# does. tests/core/hostdefault.cmake holds xspe_default_host to its cases.
+# one (XSPE_HOST, src/files.cmake) from CMAKE_SYSTEM_PROCESSOR: the host whose PROCESSORS match it, empty when none
+# does (src/files.cmake then refuses). tests/core/hostdefault.cmake holds xspe_default_host to its cases.
 #   xspe_cpu_hosts(OUT)                    the CPU hosts, by name, their facts read
 #   xspe_default_host(OUT PROCESSOR)
 set(xspe_hostdefault_dir ${CMAKE_CURRENT_LIST_DIR})
@@ -26,7 +26,7 @@ macro(xspe_cpu_hosts out)
 endmacro()
 function(xspe_default_host out processor)
     xspe_cpu_hosts(hosts)
-    set(host x86)
+    set(host "")
     foreach(h ${hosts})
         if(processor MATCHES "${XSPE_CPU_HOST_PROCESSORS_${h}}")
             set(host ${h})

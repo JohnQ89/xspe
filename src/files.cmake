@@ -17,7 +17,11 @@ if(XSPE_PLATFORM STREQUAL "android")
 elseif(XSPE_PLATFORM STREQUAL "lv2")
     set(xspe_default_cpu_host ppc) # the PS3's PPU
 endif()
-set(XSPE_HOST ${xspe_default_cpu_host} CACHE STRING "the CPU host ISA: src/isa/<host>")
+if(xspe_default_cpu_host STREQUAL "" AND NOT DEFINED XSPE_HOST)
+    message(FATAL_ERROR "no CPU host for CMAKE_SYSTEM_PROCESSOR='${CMAKE_SYSTEM_PROCESSOR}': no "
+        "src/isa/*/cpuhost.cmake names it; pass -DXSPE_HOST=<host>")
+endif()
+set(XSPE_HOST "${xspe_default_cpu_host}" CACHE STRING "the CPU host ISA: src/isa/<host>")
 # the CPU hosts: the ISAs with a cpuhost.cmake, their facts (cmake/hostdefault.cmake)
 xspe_cpu_hosts(xspe_cpu_hosts)
 set_property(CACHE XSPE_HOST PROPERTY STRINGS ${xspe_cpu_hosts})
