@@ -750,19 +750,75 @@
                (ash (mem-read 8 (+ ,base (logand (+ a 2) ,mask))) 16)
                (ash (mem-read 8 (+ ,base (logand (+ a 3) ,mask))) 24)))))
 
-(defmacro define-machine-frame (run stop frame-limit insn-limit &key exit-code)
+(defmacro define-machine-frame (run stop frame-limit insn-limit &key exit-code slice ends)
   "Run to the next frame or instruction limit. Stop 1 is a limit, 2 a fault
-unless the machine has an exit code, in which case 2 exits and 3 faults."
+unless the machine has an exit code, in which case 2 exits and 3 faults.
+:SLICE (N COUNT): a machine with no picture, whose frame is a slice of N instructions, (RUN N), that COUNT counts:
+STOP and FRAME-LIMIT are NIL. :ENDS ((:FAULT TEST ITEM...) (:EXIT TEST)...): the run's end is read from the machine, in
+this order, in place of STOP's code (a stop at the very instruction of --insns is still one); a fault says its ITEMs."
   `(progn
      (defun machine-run (until)
        (declare (type u64 until) (ignore until))
-       (setq ,frame-limit (wrap 64 (+ (machine-frames) 1)) ,insn-limit *opt-insns* ,stop 0)
-       (,run)
-       (case ,stop
-         ,@(when exit-code '((2 +run-exit+)))
-         (,(if exit-code 3 2) +run-fault+)
-         (t +run-go+)))
+       (setq ,@(when frame-limit `(,frame-limit (wrap 64 (+ (machine-frames) 1)))) ,insn-limit *opt-insns*
+             ,@(when stop `(,stop 0)))
+       (,run ,@(when slice (list (first slice))))
+       ,@(when slice `((setq ,(second slice) (+ ,(second slice) 1))))
+       ,(if ends
+            `(cond ,@(loop for (end test . said) in ends
+                           collect `(,test ,@(when said `((say 0 ,@said)))
+                                           ,(ecase end (:fault '+run-fault+) (:exit '+run-exit+))))
+                   (t +run-go+))
+            `(case ,stop
+               ,@(when exit-code '((2 +run-exit+)))
+               (,(if exit-code 3 2) +run-fault+)
+               (t +run-go+))))
      ,@(when exit-code `((defun machine-exit-status () (wrap 32 ,exit-code))))))
+
+;; (define-machine-files "NAME" (EA ROOM) :before (FORM...) :image (LOAD ARG...) :streams (("--input" VAR MAX LOAD)...)
+;;  :loaded (COUNT "words") :after (FORM...)): the MACHINE-BOOT of a machine whose program and input are files read whole.
+;; BEFORE; IMAGE to EA (at most ROOM bytes) and (LOAD EA SIZE ARG...) -> a fmt- status; the file of each stream's option
+;; that was given, at most MAX bytes, (LOAD EA SIZE); then the line "NAME: COUNT words loaded", and AFTER. The first that
+;; fails is said and ends it.
+(defmacro define-machine-files (name (ea room) &key before image streams loaded after)
+  `(defun machine-boot ()
+     ,@before
+     (let ((r (with-path-arg (size *opt-image* ,ea ,room ,(format nil "~A: the image" name) " whole")
+                (,(first image) ,ea size ,@(rest image)))))
+       ,@(loop for (option var max load) in streams
+               collect `(when (and (= r fmt-ok) (/= ,var arg-none))
+                          (setq r (with-path-arg (size ,var ,ea ,max ,(format nil "~A: ~A" name option)
+                                                       ,(format nil " (max ~D bytes)" max))
+                                    (,load ,ea size)
+                                    fmt-ok))))
+       (when (= r fmt-ok)
+         (say 1 ,(format nil "~A: " name) (udec ,(first loaded)) ,(format nil " ~A loaded" (second loaded)))
+         ,@after)
+       r)))
+
+;; (define-machine-report "NAME" :line (ITEM...) :dump ((A START COUNT STEP) TEST ITEM)): what such a machine says of itself.
+;; REGISTERS: "NAME: ", then SAY's ITEMs; MACHINE-STATUS: the slices and instructions, then that line; MACHINE-SUMMARY:
+;; the instructions, the line, and unless START (an option's variable) is FFFFFFFFh "words" and ITEM for each of COUNT
+;; addresses A, STEP apart from START, where TEST holds.
+(defmacro define-machine-report (name &key line dump)
+  `(progn
+     (defun registers () (say 0 ,(format nil "~A: " name) ,@line) nil)
+     (defun machine-status ()
+       (say 0 "ok slice " (udec (machine-frames)) " insns " (udec (machine-insns)))
+       (registers))
+     (defun machine-summary (real-us)
+       (declare (type u64 real-us) (ignorable real-us))
+       (say 1 "run: instructions " (udec (machine-insns)))
+       (registers)
+       ,@(when dump
+           (destructuring-bind ((a start count step) test item) dump
+             `((unless (= ,start #xFFFFFFFF)
+                 (say-on 0 "words")
+                 (dotimes (i ,count)
+                   (let ((,a (+ ,start (* i ,step))))
+                     (declare (type u32 ,a))
+                     (when ,test (say-on 0 " " ,item))))
+                 (host-newline)))))
+       nil)))
 
 ;;; ---- the run --------------------------------------------------------------------------------
 

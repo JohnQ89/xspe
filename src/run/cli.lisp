@@ -129,6 +129,35 @@
     (setq *path-arg-len* (if (= i arg-none) 0 (wrap 32 (max 0 (host-arg i p 4096)))))
     p))
 
+(defconstant path-arg-shut -1 "read-path-arg: the file does not open")
+(defconstant path-arg-cut -2 "read-path-arg: it does not read whole, or is larger than the room for it")
+
+(defun read-path-arg (i ea room)
+  "the whole file that command-line argument I names to guest address EA -> its size, PATH-ARG-SHUT, or PATH-ARG-CUT past
+   ROOM bytes"
+  (declare (type u32 i ea room))
+  (let* ((p (stage-path-arg i)) (h (if (= *path-arg-len* 0) -1 (host-file-open p *path-arg-len*))))
+    (declare (type s32 h))
+    (if (< h 0)
+        path-arg-shut
+        (let* ((size (host-file-size h))
+               (whole (and (>= size 0) (<= size room)
+                           (or (= size 0) (= (host-file-read h 0 ea (wrap 32 size)) size)))))
+          (host-file-close h)
+          (if whole size path-arg-cut)))))
+
+;; (with-path-arg (SIZE I EA ROOM "WHAT" "WHOLE") BODY...): BODY with the file that command-line argument I names at EA,
+;; SIZE bytes of it -> BODY's value, or fmt-e-io after a line: "WHAT does not open", "WHAT does not readWHOLE"
+(defmacro with-path-arg ((size i ea room what whole) &body body)
+  (let ((n (gensym "N")))
+    `(let ((,n (read-path-arg ,i ,ea ,room)))
+       (declare (type s64 ,n))
+       (cond ((= ,n path-arg-shut) (say 0 ,what " does not open") fmt-e-io)
+             ((= ,n path-arg-cut) (say 0 ,what " does not read" ,whole) fmt-e-io)
+             (t (let ((,size (wrap 32 ,n)))
+                  (declare (type u32 ,size))
+                  ,@body))))))
+
 (defun digit-value (c base)
   "the value of character code C as a digit of BASE, or 255"
   (declare (type s32 c) (type u8 base))
