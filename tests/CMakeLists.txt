@@ -918,6 +918,10 @@ add_test(NAME cmake_host_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE
 # the host OS facts (cmake/hostos.cmake): every system that the net host's auto takes sockets on has an arm
 add_test(NAME cmake_host_os COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostos -P ${xspe_tests}/core/hostos.cmake)
+# an ISA with no cpuhost.cmake has no kit, also in an interpreter-only build (src/files.cmake, XSPE_HOST_MISSING)
+add_test(NAME cmake_cpu_host COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpuhost -DGENERATOR=${CMAKE_GENERATOR} -DCC=${CMAKE_C_COMPILER}
+    -P ${xspe_tests}/cmake/cpu_host.cmake)
 # XSPE_VK_LIMITS=auto fallback to spec without vulkaninfo; explicit device stays strict (cmake/vklimits.cmake)
 add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklimits_auto -P ${xspe_tests}/core/vklimits_auto.cmake)

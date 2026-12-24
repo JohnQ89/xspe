@@ -552,6 +552,10 @@ set(XSPE_PRESENT ${XSPE_PRESENT_VK})
 # parts that need what is missing (the emulator binary) are left out, with
 # this list as the reason.
 set(XSPE_HOST_MISSING)
+# the build's C compiler makes the kit for a CPU host alone, also when its guests run in their interpreters
+if(NOT XSPE_HOST IN_LIST xspe_cpu_hosts)
+    list(APPEND XSPE_HOST_MISSING "a CPU host declaration (src/isa/${xspe_host_isa}/cpuhost.cmake, docs/isa.md)")
+endif()
 # prices for its forms: models of its own (cost/<model>.lisp, or ia32/cost/<model>.lisp for IA-32),
 # or its forms priced by core's generic CPU model (cost.lisp, as RV64 and a64/cost.lisp do)
 file(GLOB xspe_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost/*.lisp

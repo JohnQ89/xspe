@@ -590,8 +590,9 @@ A guest ISA needs, beyond the shared description:
 
 ## As a host
 
-A CPU host needs four things before a build can select it with
-`-DXSPE_HOST=<isa>`. `src/files.cmake` checks for them and lists the ones
+A CPU host needs five things before a build can select it with
+`-DXSPE_HOST=<isa>`. One is its declaration, `src/isa/<isa>/cpuhost.cmake`.
+`src/files.cmake` checks for them and lists the ones
 missing in a configure warning (`XSPE_HOST_MISSING`); the emulator binary is
 then not built, while the descriptions and all their tests still are:
 
