@@ -122,6 +122,7 @@ struct dx12p_target {
 	int has_dsv;
 	int has_srv;
 	int is_uma_direct;
+	int used; /* a command list has taken it for something else than an upload */
 	uint32_t flags;
 	uint32_t gen;
 };
@@ -543,6 +544,8 @@ static void transition_target(struct dx12p_target *t, D3D12_RESOURCE_STATES want
 		return;
 	queue_transition_barrier(t->res, t->state, want);
 	t->state = want;
+	if (want != D3D12_RESOURCE_STATE_COPY_DEST)
+		t->used = 1;
 }
 
 static int create_committed_buf_props(UINT64 size, const D3D12_HEAP_PROPERTIES *hp,
@@ -1852,6 +1855,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	t->state = D3D12_RESOURCE_STATE_COPY_DEST;
 	t->is_depth = is_depth;
 	t->is_uma_direct = is_uma_direct;
+	t->used = 0;
 	t->flags = flags | 8u;
 
 	memset(&srv, 0, sizeof srv);
@@ -2281,8 +2285,9 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	}
 
 	/* UMA direct zero-copy path: write straight into L0 CPU-accessible texture memory,
-	   skipping the staging buffer copy and GPU CopyTextureRegion. */
-	if (t->is_uma_direct && !t->is_depth && !aspect && d == 1u) {
+	   skipping the staging buffer copy and GPU CopyTextureRegion. Only before its first use: draws that
+	   were recorded with the old content have not run yet, and a copy in the list keeps its place behind them. */
+	if (t->is_uma_direct && !t->used && !t->is_depth && !aspect && d == 1u) {
 		D3D12_BOX dst_box;
 		UINT subres = level + layer * t->levels;
 		dst_box.left = x;
