@@ -329,3 +329,5 @@
 (defun ym2413-sample ()
   "current signed 16-bit mono sample (-32768..+32767)"
   *opll-out*)
+
+(defsoundchip ym2413 :divider 72 :reset (ym2413-reset) :step (ym2413-step) :out ((ym2413-sample)))

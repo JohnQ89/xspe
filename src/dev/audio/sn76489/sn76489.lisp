@@ -130,3 +130,5 @@
       (declare (type s16 namp))
       (setq sum (+ sum (if (= (logand *sn-lfsr* 1) 1) namp (- namp)))))
     sum))
+
+(defsoundchip sn76489 :divider 16 :reset (sn-reset) :step (sn-step) :out ((sn-sample)))

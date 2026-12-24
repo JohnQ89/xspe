@@ -104,3 +104,6 @@
   "channel CH's level now, 0..15"
   (declare (type u8 ch))
   (if (= (logand (aref *tia-pulse* ch) 1) 0) (aref *tia-audv* ch) 0))
+
+(defsoundchip tiasound :divider 114 :reset (tiasound-reset) :step (tiasound-step)
+  :out ((+ (tiasound-level 0) (tiasound-level 1))))

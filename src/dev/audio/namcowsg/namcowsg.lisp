@@ -190,3 +190,5 @@
 (defun wsg-sample ()
   "return current mixed signed mono WSG sample"
   *wsg-out*)
+
+(defsoundchip namcowsg :divider 32 :reset (wsg-reset) :step (wsg-step) :out ((wsg-sample)))

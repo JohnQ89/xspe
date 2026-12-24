@@ -193,3 +193,5 @@
             (setq sum (+ sum amp))
             (setq sum (- sum amp)))))
     sum))
+
+(defsoundchip ay8910 :divider 8 :reset (ay-reset) :step (ay-step) :out ((ay-sample)))

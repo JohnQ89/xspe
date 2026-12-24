@@ -255,3 +255,5 @@
                 (setq acc (+ acc amp))
                 (setq acc (- acc amp)))))))
     acc))
+
+(defsoundchip pokey :divider 1 :reset (pokey-reset) :step (pokey-step-cycles 1) :out ((pokey-sample)))

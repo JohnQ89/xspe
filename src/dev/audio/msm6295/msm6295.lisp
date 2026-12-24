@@ -186,3 +186,5 @@
 (defun msm-sample ()
   "return latest mixed signed mono ADPCM sample (range -8192..+8192)"
   *msm-out*)
+
+(defsoundchip msm6295 :divider 132 :reset (msm-reset) :step (msm-step) :out ((msm-sample)))

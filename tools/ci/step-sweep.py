@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""step-sweep.py MACHINE - does what a machine steps (its sound's voices, clocks and mix) go as before?
+
+For somebody who turns hand-written stepping (a tag BY HAND) into a declaration (DEFINE-MACHINE-SOUND, DEFSOUNDCHIP,
+DEFVOICE). The file as it was at --base (default origin/main) and the one in the working tree get the same long row of
+calls: every function of the old file, with random arguments, and between them its inputs changed. No kit, no C, no
+configured build: ctil's evaluator, one run a side, seconds.
+
+    tools/ci/step-sweep.py sg1000 --ctil PATH                                      (src/sys/sg1000/audio.lisp)
+    tools/ci/step-sweep.py sg1000 --ctil PATH --file src/dev/audio/sn76489/sn76489.lisp
+
+Compared after each call: its result (of a function that gives one), every word written to memory and every block handed
+to the host (so each frame of sound, both sides, bit for bit), the calls into other files that change something, and each
+variable that both sides name.
+
+What stands behind the file is made up, the same on both sides. A chip's step counts, its levels are numbers made of how
+often it was stepped (silence, both ends of 16 bits and past them among them): so a step too many, too few or too late is
+heard. Another file's function that only reads answers a number that changes between the calls, and so does guest memory.
+
+Which inputs: each scalar that the file reads and another file declares. One that the file declares itself moves by the
+file's own functions; --shake '*dur*' lets the sweep set it as well (a counter that takes too long to run out), as it does
+*AUDIO-ON*, which only tests set. They take random numbers of their type, 0, 1, all ones, and each number that a condition compares with, and its neighbours.
+
+What passes: no difference, AND every condition of the old functions and of those that the declaration makes was seen
+both true and false, every clause of a CASE was taken, and each side of a MIN and a MAX. A condition that was not is named,
+and there is NO PASS. What a reader of the result has to believe instead is an option, and the output repeats it:
+
+    --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it
+    --never '(= p 0)'          the condition with this text never goes the other way here, for the reason that you give in
+                               the pull request
+
+Exit code 0: pass. 1: a difference, the first ones shown with the calls before it; or NO PASS. 2: could not run.
+"""
+
+import argparse
+import concurrent.futures
+import importlib.util
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+# what the sweep of a file takes as given, as its options
+GIVEN = {}
+ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up', re.I)
+RESETS = re.compile(r'reset|power-on', re.I)
+TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|"(?:[^"\\]|\\.)*"|[^\s()\'`,"]+)')
+
+
+def git(*args, cwd):
+    r = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def machine_files(root: Path, machine: str, work: Path):
+    spec = importlib.util.spec_from_file_location('check_machines', root / 'tools/ci/check-machines.py')
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    script = work / 'resolve.cmake'
+    script.write_text(cm.RESOLVE_CMAKE, encoding='utf-8')
+    _, files, why = cm.resolve(root, 'cmake', work, script, machine, 'sw', 120)
+    if why:
+        sys.exit(f'step-sweep: {why}')
+    return [f for f in files if Path(f).name not in ('main.lisp', 'show.lisp')]
+
+
+def without_comments(text: str) -> str:
+    out, i = [], 0
+    for m in re.finditer(r'#\\\S|"(?:[^"\\]|\\.)*"|;[^\n]*|#\|.*?\|#', text, flags=re.S):
+        if m.group(0)[0] == ';' or m.group(0).startswith('#|'):
+            out.append(text[i:m.start()])
+            i = m.end()
+    return ''.join(out) + text[i:]
+
+
+def bare(name: str) -> str:
+    return name.rsplit(':', 1)[-1].lower()
+
+
+def read_form(text: str, at: int):
+    """(form, end): the form of TEXT at AT, lists as lists, atoms as strings"""
+    m = TOKEN.match(text, at)
+    if not m:
+        return None, len(text)
+    token, at = m.group(1), m.end()
+    if token in ('(', '#('):
+        out = []
+        while (m := TOKEN.match(text, at)) and m.group(1) != ')':
+            form, at = read_form(text, at)
+            out.append(form)
+        return out, m.end() if m else len(text)
+    if token in ("'", '`', ',', ',@', "#'"):
+        form, at = read_form(text, at)
+        return ['quote', form], at
+    return token, at
+
+
+def top_forms(text: str):
+    """each form of TEXT that begins at the start of a line: (form, its text)"""
+    text = without_comments(text)
+    for m in re.finditer(r'^\(', text, re.M):
+        form, end = read_form(text, m.start())
+        yield form, text[m.start():end]
+
+
+def atoms(form):
+    if isinstance(form, list):
+        for f in form:
+            yield from atoms(f)
+    elif form is not None:
+        yield form
+
+
+def type_of(form):
+    """(bits, signed) of a declared scalar type, None for anything else"""
+    if isinstance(form, list):
+        head = str(form[0]).lower() if form else ''
+        return (int(form[1]), head == 'signed-byte') if head in ('unsigned-byte', 'signed-byte') and len(form) == 2 else None
+    m = re.fullmatch(r'([us])(\d+)', bare(form))
+    return (1, False) if bare(form) == 'bit' else (int(m.group(2)), m.group(1) == 's') if m else None
+
+
+def number(token):
+    if not isinstance(token, str):
+        return None
+    if m := re.fullmatch(r'#x([0-9a-f]+)', token, re.I):
+        return int(m.group(1), 16)
+    return int(token) if re.fullmatch(r'-?\d+', token) else None
+
+
+def compared(form, into):
+    """the numbers that a condition anywhere in FORM compares something with"""
+    if not isinstance(form, list) or not form:
+        return
+    head = bare(form[0]) if isinstance(form[0], str) else ''
+    if head in ('=', '/=', '<', '>', '<=', '>=', 'eql', 'max', 'min'):
+        into.update(n for x in form[1:] if (n := number(x)) is not None)
+    elif head in ('logbitp', 'logtest') and number(form[1]) is not None:
+        into.add(1 << number(form[1]) if head == 'logbitp' else number(form[1]))
+    elif head in ('case', 'ecase'):
+        into.update(n for c in form[2:] if isinstance(c, list) and c for x in atoms(c[0]) if (n := number(x)) is not None)
+    for f in form:
+        compared(f, into)
+
+
+class Text:
+    """what a file declares: functions {name: (parameters, form, text)}, variables {name: type or None}, chips, forms"""
+
+    def __init__(self, text):
+        self.package, self.functions, self.variables, self.declared, self.chips, self.forms, self.constants = None, {}, {}, set(), [], [], {}
+        for form, src in top_forms(text):
+            head = bare(form[0]) if isinstance(form[0], str) else ''
+            if head == 'in-package':
+                self.package = form[1]
+            elif head == 'defun' and isinstance(form[1], str):
+                self.functions[bare(form[1])] = (form[2], form, src)
+            elif head == 'defsoundchip':
+                self.chips.append(dict(zip([k.lower() for k in form[2::2]], form[3::2])) | {'name': bare(form[1])})
+            elif head in ('defparameter', 'defvar', 'defglobal'):
+                self.declared.add(bare(form[1]))
+            elif head == 'defconstant':
+                self.constants[bare(form[1])] = number(form[2])
+            if head not in ('defun', 'in-package', 'defpackage', 'declaim', 'defparameter', 'defvar', 'defconstant', 'defmacro'):
+                self.forms.append((form, src))
+            if head == 'declaim':
+                for d in form[1:]:
+                    if isinstance(d, list) and bare(d[0]) == 'type':
+                        self.variables.update((bare(v), d[1]) for v in d[2:])
+
+
+LISP = r"""
+(defparameter *sweep-epoch* 0)
+(defparameter *sweep-events* 0)
+(defparameter *sweep-shown* nil)
+(defparameter *sweep-show* nil)
+(defparameter *sweep-chips* (make-array 64 :initial-element 0))
+(defparameter *sweep-numbers* #(0))
+(defun sweep-mix (h x) (logand (logxor (* (+ h 1) 2654435769) x (ash h -7)) #xFFFFFFFF))
+(defun sweep-num (x)
+  (cond ((integerp x) (logand x #xFFFFFFFFFFFFFFFF)) ((null x) 1) ((eq x t) 2) ((floatp x) (sweep-num (truncate (* x 1048576)))) (t 3)))
+(defun sweep-event (&rest what)
+  (when *sweep-show* (push what *sweep-shown*))
+  (dolist (x what) (setq *sweep-events* (sweep-mix *sweep-events* (sweep-num x)))))
+(defun sweep-level (h)
+  "a chip's level made of H: silence, both ends of 16 bits and past them, small ones, any"
+  (case (logand h 15)
+    (0 0) (1 32767) (2 -32768) (3 (* 3 (logand (ash h -4) #x7FFF))) (4 (* -3 (logand (ash h -4) #x7FFF))) (5 1) (6 -1)
+    (t (- (logand (ash h -8) #xFFFF) 32768))))
+(defun sweep-answer (h)
+  "what a function answers that only reads: a number that something is compared with, 0, 1, or a byte"
+  (case (logand h 7)
+    (0 0) (1 1) ((2 3) (aref *sweep-numbers* (mod (ash h -3) (length *sweep-numbers*)))) (t (logand (ash h -9) 255))))
+(defun sweep-args (h args) (dolist (a args) (setq h (sweep-mix h (sweep-num a)))) h)
+(dolist (n '(8 16 32 64))
+  (let ((n n) (rd (find-symbol (format nil "HOST-MEM-READ~D" n) :core))
+        (wr (find-symbol (format nil "HOST-MEM-WRITE~D" n) :core)))
+    (when (and rd (fboundp rd))
+      (setf (symbol-function rd) (lambda (a) (logand (sweep-mix (sweep-mix *sweep-epoch* n) a) (1- (ash 1 n))))))
+    (when (and wr (fboundp wr))
+      (setf (symbol-function wr) (lambda (a v) (sweep-event 'mem n (logand a 2047) v))))))
+(setf (symbol-function 'lib::host-audio-block) (lambda (port ea channels level) (sweep-event 'block port channels level)))
+(setf (symbol-function 'lib::host-audio-period) (lambda (n) (sweep-event 'period n)))
+
+;;; ---- which conditions were seen
+(defparameter *sweep-seen* (make-array 4096 :initial-element 0))
+(defparameter *sweep-texts* nil)
+(defparameter *sweep-count* 0)
+(defun sweep-text (form)
+  (push form *sweep-texts*)
+  (setq *sweep-count* (1+ *sweep-count*))
+  (1- *sweep-count*))
+(defun sweep-saw (n v)
+  (setf (aref *sweep-seen* n) (logior (aref *sweep-seen* n) (if v 1 2)))
+  v)
+(defun sweep-took (n) (setf (aref *sweep-seen* n) 3) nil)
+(defun sweep-most (n a b) (sweep-saw n (> a b)) (max a b))
+(defun sweep-least (n a b) (sweep-saw n (< a b)) (min a b))
+(defun sweep-named-p (x name) (and (symbolp x) (string= (symbol-name x) name)))
+(defun sweep-see (form)
+  (cond ((or (eq form t) (null form)) form)
+        ((and (consp form) (member (car form) '(and or not))) (sweep-walk form))
+        (t (list 'sweep-saw (sweep-text form) (sweep-walk form)))))
+(defun sweep-binding (b) (if (and (consp b) (consp (cdr b))) (list (car b) (sweep-walk (cadr b))) b))
+(defun sweep-list (forms) (mapcar #'sweep-walk forms))
+(defun sweep-clause (key c whole)
+  (cons (car c) (cons (list 'sweep-took (sweep-text (list 'case key (car c)))) (sweep-list (cdr c)))))
+(defun sweep-loop (rest)
+  (let ((out nil) (test nil))
+    (dolist (x rest (reverse out))
+      (push (cond (test (sweep-see x)) (t (sweep-walk x))) out)
+      (setq test (or (sweep-named-p x "WHILE") (sweep-named-p x "UNTIL"))))))
+(defun sweep-pairs (rest)
+  (let ((out nil) (value nil))
+    (dolist (x rest (reverse out)) (push (if value (sweep-walk x) x) out) (setq value (not value)))))
+(defun sweep-walk (form)
+  "FORM with each condition in it watched"
+  (if (atom form)
+      form
+      (let ((head (car form)))
+        (case head
+          ((quote declare function) form)
+          (the (list 'the (cadr form) (sweep-walk (caddr form))))
+          (not (list 'not (sweep-see (cadr form))))
+          ((and or) (cons head (mapcar #'sweep-see (cdr form))))
+          ((if when unless) (cons head (cons (sweep-see (cadr form)) (sweep-list (cddr form)))))
+          (cond (cons head (mapcar (lambda (c) (cons (sweep-see (car c)) (sweep-list (cdr c)))) (cdr form))))
+          ((case ecase) (cons head (cons (sweep-walk (cadr form)) (mapcar (lambda (c) (sweep-clause (cadr form) c form)) (cddr form)))))
+          ((let let*) (cons head (cons (mapcar #'sweep-binding (cadr form)) (sweep-list (cddr form)))))
+          (dotimes (cons head (cons (list (car (cadr form)) (sweep-walk (cadr (cadr form)))) (sweep-list (cddr form)))))
+          ((setq setf) (cons head (sweep-pairs (cdr form))))
+          ((max min)
+           (if (= (length form) 3)
+               (list (if (eq head 'max) 'sweep-most 'sweep-least) (sweep-text form) (sweep-walk (cadr form)) (sweep-walk (caddr form)))
+               (sweep-walk (list head (cadr form) (cons head (cddr form))))))
+          (loop (cons head (sweep-loop (cdr form))))
+          (progn (cons head (sweep-list (cdr form))))
+          (t (if (and (symbolp head) (macro-function head))
+                 (sweep-walk (macroexpand-1 form))
+                 (cons head (sweep-list (cdr form)))))))))
+(defun sweep-define (form)
+  "FORM's functions again, watched"
+  (cond ((atom form) nil)
+        ((member (car form) '(progn eval-when)) (dolist (f (cdr form)) (sweep-define f)))
+        ((and (eq (car form) 'defun) (symbolp (cadr form)))
+         (let ((body (cdddr form)) (kept nil))
+           (loop while (and body (or (stringp (car body)) (and (consp (car body)) (eq (caar body) 'declare))) (cdr body))
+                 do (push (car body) kept) (setq body (cdr body)))
+           (eval (list 'setf (list 'symbol-function (list 'quote (cadr form)))
+                       (append (list 'lambda (caddr form)) (reverse kept) (sweep-list body))))))
+        ((and (symbolp (car form)) (macro-function (car form)) (not (member (car form) '(defmacro defconstant defparameter defvar declaim))))
+         (sweep-define (macroexpand-1 form)))
+        (t nil)))
+"""
+
+
+def program(package, forms, stubs, setters, calls, rows, numbers, common, show):
+    out = [f'(in-package {package})', LISP, f'(setq *sweep-numbers* #({" ".join(map(str, numbers))}))']
+    out += [f"(sweep-define '{f})" for f in forms]
+    for k, (name, kind, chip) in enumerate(stubs):
+        count = f'(aref *sweep-chips* {chip})'
+        body = {
+            'reset': f"(sweep-event {k} 'reset) (setf {count} 0) nil",
+            'step': f'(setf {count} (sweep-mix {count} (sweep-args {chip} args))) nil',
+            'level': f'(sweep-level (sweep-args (sweep-mix {k} {count}) args))',
+            'read': f'(sweep-answer (sweep-args (sweep-mix *sweep-epoch* {k}) args))',
+            'event': f'(apply #\'sweep-event {k} args) (sweep-answer (sweep-args {k} args))',
+        }[kind]
+        out.append(f"(when (fboundp '{name}) (setf (symbol-function '{name}) (lambda (&rest args) {body})))")
+    out.append('(defparameter *sweep-set* (vector ' + ' '.join(f'(lambda (i v) {s})' for s in setters) + '))')
+    out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(symbol-function '{c})" for c in calls) + '))')
+    out.append('(defun sweep-state (&optional show) (let ((h 5)) ' + ' '.join(
+        f'(let ((x {v})) (if (arrayp x) (dotimes (i (min (length x) 4096)) (setq h (sweep-mix h (sweep-num (aref x i))))) '
+        f'(setq h (sweep-mix h (sweep-num x)))) (when show (format t "at {v} ~S~%" (if (arrayp x) (list h) x))))' for v in common) + ' h))')
+    out.append(f'(defparameter *sweep-only* {show})')
+    out.append(r"""
+(defun sweep-row (n row)
+  (setq *sweep-epoch* n *sweep-events* 0 *sweep-shown* nil *sweep-show* (= n *sweep-only*))
+  (let ((r 0))
+    (dolist (op row)
+      (if (integerp (car op))
+          (dotimes (i (car op)) (setq r (sweep-num (apply (aref *sweep-call* (cadr op)) (cddr op)))))
+          (funcall (aref *sweep-set* (cadr op)) (caddr op) (cadddr op))))
+    (format t "r ~D ~X ~X ~X~%" n r *sweep-events* (sweep-state *sweep-show*))
+    (when *sweep-show* (format t "at events~{ ~S~}~%" (reverse *sweep-shown*)))))""")
+    out.append("(let ((n 0)) (dolist (row '(" + '\n'.join(rows) + ')) (sweep-row n row) (setq n (1+ n))))')
+    out.append(r'(let ((n *sweep-count*)) (dolist (x *sweep-texts*) (setq n (1- n)) (format t "c ~D ~S~%" (aref *sweep-seen* n) x)))')
+    return '\n'.join(out) + '\n'
+
+
+def run(ctil, root, files, text, path: Path, timeout):
+    path.write_text(text, encoding='utf-8')
+    r = subprocess.run([str(ctil), '--eval', '-P', str(root / 'tools/ctil/lisp/prelude.lisp'), *files, str(path)],
+                       capture_output=True, text=True, timeout=timeout)
+    return r.stdout, r.stderr.strip(), r.returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('machine')
+    ap.add_argument('--ctil', required=True, type=Path)
+    ap.add_argument('--root', type=Path, default=ROOT)
+    ap.add_argument('--base', default='origin/main', help='the revision with the hand-written stepping')
+    ap.add_argument('--file', help="the file that steps (default: the machine's audio.lisp)")
+    ap.add_argument('--rows', type=int, default=4000, help='calls in the row')
+    ap.add_argument('--clocks', type=int, default=3000, help='the most that one call advances by (two calls: 200 times that)')
+    ap.add_argument('--shake', action='append', default=[], metavar='VAR[=HEX,HEX]', help="the file's own variable, set by the sweep too")
+    ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable ever has')
+    ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
+    ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
+    ap.add_argument('--keep', type=Path, help='a folder for the two programs')
+    ap.add_argument('--timeout', type=int, default=600)
+    ap.add_argument('--lisp', type=Path, nargs='+', help="these files, in the order they load, in place of MACHINE's")
+    ap.add_argument('--was', type=Path, help='the old version of --file, in place of the one at --base')
+    argv = sys.argv[1:]
+    first = ap.parse_known_args(argv)[0]
+    file = first.file or f'src/sys/{first.machine}/audio.lisp'
+    args = ap.parse_args([*argv, *GIVEN.get(file, [])] if not first.lisp else argv)
+    root = args.root.resolve()
+    if not args.ctil.is_file():
+        print(f'step-sweep: no ctil at {args.ctil}', file=sys.stderr)
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix='step-sweep-') as tmp:
+        work = args.keep.resolve() if args.keep else Path(tmp)
+        work.mkdir(parents=True, exist_ok=True)
+        files = [Path(f).resolve() for f in args.lisp or machine_files(root, args.machine, work)]
+        base = (git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
+        changed = set((git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split())
+        new_side, old_side, texts = [], [], {}
+        old = None
+        for f in files:
+            rel = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
+            here = rel == file or str(f) == str(Path(file).resolve())
+            now = f.read_text(encoding='utf-8')
+            was = args.was.read_text(encoding='utf-8') if here and args.was else git('show', f'{base}:{rel}', cwd=root) if rel in changed or here else now
+            new_side.append(str(f))
+            if was is not None and was != now:
+                p = work / 'old' / rel.lstrip('/')
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(was, encoding='utf-8')
+                old_side.append(str(p))
+            elif was is not None or not args.lisp and rel not in (git('ls-tree', '-r', '--name-only', base, '--', rel, cwd=root) or rel):
+                old_side.append(str(f))
+            if here:
+                old, new = Text(was or ''), Text(now)
+            elif not rel.startswith(('src/core/', 'src/lib/')):
+                texts[rel] = Text(now)
+        if old is None:
+            print(f'step-sweep: {args.machine} does not load {file}', file=sys.stderr)
+            return 2
+
+        ours = [f for f in old.functions if f not in [bare(x) for x in args.skip]]
+        made = {bare(a) for form, _ in new.forms for a in atoms(form)}  # a declaration names, or begins, the functions it makes
+        makes = lambda f: f in new.functions or f in made or any(re.sub(r'-(advance|power-on|reset|step)$', '', f) == m for m in made)
+        # which of the old functions the new side has is known when it runs: a name that is not there ends the run, so ask
+        chips = {}
+        for t in [*texts.values(), new]:
+            for c in t.chips:
+                chips[c['name']] = c
+        stubs, seen = [], set(old.functions) | set(new.functions)
+        for number_of, c in enumerate(chips.values()):
+            if any(bare(a) in seen for k in (':reset', ':step', ':out') for a in atoms(c.get(k))):
+                continue  # this file's own chip: it runs
+            for key, kind in ((':reset', 'reset'), (':step', 'step'), (':out', 'level')):
+                for form in (c.get(key, []) if key == ':out' else [c[key]] if key in c else []):
+                    stubs.append((form[0], kind, number_of))
+                    seen.add(bare(form[0]))
+        used = [f[1] for f in old.functions.values()] + [f[1] for f in new.functions.values()] + [f for f, _ in new.forms]
+        named = {bare(a): a for f in used for a in atoms(f)}
+        where = {}
+        for t in texts.values():
+            for f, (_, form, src) in t.functions.items():
+                where.setdefault(f, (t.package, form, src))
+        for name in sorted(named):
+            if name in where and name not in seen:
+                package, form, src = where[name]
+                acts = re.search(r'\((?:setf|setq|incf|decf|mem-write|push)\b', src)
+                stubs.append((f'{package.lstrip(":").lstrip("#:")}::{name}', 'event' if acts else 'read', 0))
+                seen.add(name)
+
+        # the variables: this file's own, and what it reads of others
+        types, declared = {}, set()
+        for t in [*texts.values(), old, new]:
+            types.update(t.variables)
+            declared |= t.declared
+        home = {v: t.package for t in [*texts.values(), old, new] for v in t.declared}
+        variables = sorted(v for v in named if re.fullmatch(r'\*.+\*', v) and v in declared)
+        inputs = [v for v in variables if v not in old.declared and v not in new.declared]
+        shake = {bare(x.split('=')[0]): x.split('=')[1] if '=' in x else '' for x in args.shake}
+        if '*audio-on*' in variables:  # a test's switch
+            shake.setdefault('*audio-on*', '0,1')
+        among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
+        for v in [*shake, *among]:
+            if v not in variables:
+                print(f'step-sweep: {v} is no variable that {file} names', file=sys.stderr)
+                return 2
+        inputs += [v for v in shake if v not in inputs]
+        full = lambda v: f'{home[v].lstrip("#").lstrip(":")}::{v}'
+        numbers = set()
+        for f in used:
+            compared(f, numbers)
+        near = sorted({n + d for n in numbers for d in (-1, 0, 1)} | {0, 1})
+        rnd = random.Random(zlib.crc32(file.encode()))
+
+        def value(bits, signed, only):
+            if only:
+                return rnd.choice(only)
+            k = rnd.randrange(6)
+            n = rnd.choice(near) if k < 3 else rnd.getrandbits(bits) if k < 5 else rnd.choice((0, 1, (1 << bits) - 1, rnd.getrandbits(max(1, bits // 2))))
+            n &= (1 << bits) - 1
+            return n - (1 << bits) if signed and n >> (bits - 1) else n
+
+        setters, how, fixed = [], [], []
+        for v in inputs:
+            t = types.get(v)
+            scalar = type_of(t) if t is not None else None
+            element = type_of(t[1]) if isinstance(t, list) and bare(t[0]) in ('simple-array', 'array') else None
+            if not scalar and not element:
+                fixed.append(v)
+                continue
+            only = among.get(v) or [int(x, 16) for x in shake.get(v, '').split(',') if x]
+            setters.append(f'(setq {full(v)} v)' if scalar else f'(setf (aref {full(v)} (mod i (length {full(v)}))) v)')
+            how.append((*(scalar or element), only))
+
+        parameters = {}
+        for f in ours:
+            ps, form, _ = old.functions[f]
+            kinds = {}
+            for d in form[3:7]:
+                if isinstance(d, list) and d and d[0] == 'declare':
+                    for e in d[1:]:
+                        if isinstance(e, list) and bare(e[0]) in ('type',):
+                            kinds.update((bare(p), type_of(e[1])) for p in e[2:])
+            parameters[f] = [(bare(p if isinstance(p, str) else p[0]), kinds.get(bare(p if isinstance(p, str) else p[0]))) for p in ps if p != '&optional']
+
+        ask = '\n'.join([f'(in-package {old.package})', *[f"(format t \"~A ~D~%\" '{f} (if (fboundp '{f}) 1 0))" for f in ours],
+                         *[f"(format t \"~A ~D~%\" '{v} (if (boundp '{v}) 1 0))" for v in old.declared]])
+        o, e, c = run(args.ctil, root, new_side, ask + '\n', work / 'ask.lisp', args.timeout)
+        if c:
+            print(f'step-sweep: the new side does not load:\n{e[-2000:]}', file=sys.stderr)
+            return 2
+        there = {line.split()[0].lower(): line.split()[1] == '1' for line in o.splitlines() if len(line.split()) == 2}
+        calls = [f for f in ours if there.get(f)]
+        gone = [f for f in ours if not there.get(f)]
+        common = [full(v) for v in variables if v in inputs or v in old.declared and there.get(v)]
+        lost = [v for v in old.declared if not there.get(v)]
+        advances = [f for f in calls if ADVANCES.search(f) and not RESETS.search(f)]
+        resets = [f for f in calls if RESETS.search(f)]
+        others = [f for f in calls if f not in advances and f not in resets]
+        if not advances:
+            print(f'step-sweep: {file} has no function on both sides that advances ({" ".join(gone)} gone)', file=sys.stderr)
+            return 2
+
+        def call(f, clocks=0):
+            row, times = [], 1
+            if f in advances:
+                clocks = clocks or rnd.choice((1, 2, 3, rnd.randrange(1, 40), rnd.randrange(1, 300), rnd.randrange(1, args.clocks)))
+            if f in advances and not parameters[f]:
+                times = clocks
+            for p, t in parameters[f]:
+                bits, signed = t or (8, False)
+                row.append(clocks if f in advances else value(bits, signed, None))
+            return f'({times} {calls.index(f)}{"".join(f" {a}" for a in row)})'
+
+        rows = ['(' + call(f) + ')' for f in resets]
+        for n in range(args.rows):
+            row = []
+            if setters and rnd.randrange(3) == 0:
+                for _ in range(rnd.choice((1, 1, 2, 4))):
+                    k = rnd.randrange(len(setters))
+                    row.append(f'(set {k} {rnd.randrange(1 << 12)} {value(*how[k])})')
+            # the second half is one long run, with two calls that go far: a clock a little off is heard
+            if n in (args.rows * 5 // 8, args.rows * 6 // 8):
+                rows.append('(' + call(rnd.choice(advances), args.clocks * 200) + ')')
+            f = rnd.choice(resets) if resets and n < args.rows // 2 and rnd.randrange(300) == 0 else rnd.choice(others) if others and rnd.randrange(3) == 0 else rnd.choice(advances)
+            rows.append('(' + ' '.join([*row, call(f)]) + ')')
+
+        old_forms = [f[2] for f in old.functions.values()]
+        new_forms = [f[2] for f in new.functions.values()] + [s for f, s in new.forms if bare(f[0]).startswith(('define-machine-sound', 'defvoice', 'defsoundchip'))]
+
+        def both(show, tag):
+            sides = ((old_side, old_forms), (new_side, new_forms))
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show),
+                                    work / f'{tag}-{name}.lisp', args.timeout) for (s, forms), name in zip(sides, ('old', 'new'))]
+                return [f.result() for f in futs]
+
+        results = both(-1, 'sweep')
+        for (o, e, c), name in zip(results, ('old', 'new')):
+            if c:
+                print(f'step-sweep: the {name} side does not run:\n{e[-2000:]}\nafter {len([x for x in o.splitlines() if x.startswith("r ")])} rows', file=sys.stderr)
+                return 2
+        a, b = ([x for x in o.splitlines() if x.startswith('r ')] for o, _, _ in results)
+        print(f'step-sweep: {file} of {args.machine}: {len(rows)} calls of {" ".join(calls)}')
+        print(f'  varied: {" ".join(v for v in inputs if v not in fixed) or "nothing"}; made up: {" ".join(bare(s[0]) for s in stubs) or "nothing"}')
+        for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
+                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never)):
+            if what:
+                print(f'  {label}: {", ".join(what)}')
+        if a != b or len(a) != len(rows):
+            at = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+            n = sum(x != y for x, y in zip(a, b))
+            print(f'  DIFFERENT in {n} of {len(rows)} rows, the first is row {at}: {rows[at]}')
+            for k in range(max(0, at - 3), at):
+                print(f'    before it: {rows[k]}')
+            shown = [[x for x in o.splitlines() if x.startswith('at ')] for o, _, _ in both(at, 'show')]
+            for x, y in zip(*shown):
+                if x != y:
+                    print(f'    old {x[3:900]}\n    new {y[3:900]}')
+            return 1
+        bad = 0
+        never = {re.sub(r'\s+', ' ', x).lower() for x in args.never}
+        for (o, _, _), name in zip(results, ('old', 'new')):
+            seen_all = {}
+            for x in o.splitlines():
+                if x.startswith('c '):
+                    _, s, text = x.split(' ', 2)
+                    seen_all[text.strip()] = seen_all.get(text.strip(), 0) | int(s)
+            missed = {t: s for t, s in seen_all.items() if s != 3 and t.lower() not in never}
+            for t, s in missed.items():
+                print(f'  NO PASS, {name}: {("never seen", "never false", "never true")[s]}: {t}')
+            bad += len(missed)
+            print(f'  {name}: {len(seen_all) - len(missed)} of {len(seen_all)} conditions seen both ways')
+        for v in fixed:
+            print(f'  NO PASS: {v} is read and not varied (its type: {types.get(v)})')
+        if bad or fixed:
+            return 1
+        print('  no difference')
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

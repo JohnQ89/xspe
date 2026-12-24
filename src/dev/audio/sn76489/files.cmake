@@ -12,6 +12,7 @@ endif()
 if(NOT _sn_model IN_LIST _sn_models)
     message(FATAL_ERROR "XSPE_SN76489_MODEL=${_sn_model}: no such model in src/dev/audio/sn76489/model (${_sn_models})")
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/model/${_sn_model}.lisp

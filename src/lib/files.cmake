@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # File formats and codecs any machine may use, in load order.
+include(${CMAKE_CURRENT_LIST_DIR}/../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${XSPE_CORE_ADDRSPACE}
     ${XSPE_MACHINE_SPACE}
@@ -20,6 +21,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/hidpc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hidpath.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audout.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sound.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synchip.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media.lisp

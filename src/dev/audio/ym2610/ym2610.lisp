@@ -461,3 +461,6 @@
 
 (defun ym2610-sample-l () *opnb-out-l*)
 (defun ym2610-sample-r () *opnb-out-r*)
+
+(defsoundchip ym2610 :divider 144 :reset (ym2610-reset) :step (ym2610-step)
+  :out ((ym2610-sample-l) (ym2610-sample-r)))

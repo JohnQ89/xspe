@@ -334,3 +334,5 @@
 (defun tms5220-sample ()
   "current signed 16-bit PCM speech sample (-32768..+32767)"
   *tms5220-out*)
+
+(defsoundchip tms5220 :divider 80 :reset (tms5220-reset) :step (tms5220-step) :out ((tms5220-sample)))

@@ -230,3 +230,5 @@
 
 (defun ym2151-sample-l () *opm-out-l*)
 (defun ym2151-sample-r () *opm-out-r*)
+
+(defsoundchip ym2151 :divider 64 :reset (ym2151-reset) :step (ym2151-step) :out ((ym2151-sample-l) (ym2151-sample-r)))
