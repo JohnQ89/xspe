@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Check that xspe_rdna_cost_for gives each RDNA model a price table that exists, and these models the right one.
+# Check that xspe_rdna_cost_for gives each RDNA model a price table that exists, and these models the right one; and
+# that xspe_rdna_class_files finds the class prices that each table names.
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/cmake/rdnaplans.cmake)
 
@@ -12,6 +13,17 @@ foreach(mfile ${models})
     xspe_rdna_cost_for(tbl why ${model} ${opcodes})
     if(NOT EXISTS ${SRC}/src/isa/rdna/cost/${tbl}.lisp)
         list(APPEND failures "${model}: missing cost table ${tbl}.lisp")
+    endif()
+    xspe_rdna_class_files(cls ${SRC} ${tbl})
+    list(LENGTH cls cls_len)
+    if(NOT cls_len EQUAL 3)
+        list(APPEND failures "${model}: xspe_rdna_class_files returned ${cls_len} files, expected 3")
+    else()
+        foreach(cf ${cls})
+            if(NOT EXISTS ${cf})
+                list(APPEND failures "${model}: class file does not exist: ${cf}")
+            endif()
+        endforeach()
     endif()
 endforeach()
 

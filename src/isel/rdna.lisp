@@ -119,16 +119,12 @@
               (sort (remove nil (mapcar #'rdna-float-tile (isa.rdna:rdna-sem-list)))
                     #'string< :key (lambda (x) (getf x :op))))))
 
-  (defparameter *rdna-trans-ops*
-    '("v_rcp_f32" "v_rsq_f32" "v_sqrt_f32" "v_exp_f32" "v_log_f32" "v_sin_f32" "v_cos_f32")
-    "RDNA 2 quarter-rate transcendental VALU opcodes [RDNA2ISA]")
-
   (defun rdna-float-tile-cost (op kind)
     "cost units of float tile OP: *RDNA-COST* where present, else 4000 for quarter-rate transcendentals
      and 1000 for full-rate f32 VALU (in ucas :fadd = 1000 units)"
     (declare (ignore kind))
     (or (and isa.rdna:*rdna-cost* (isa.rdna:rdna-op-cost-units op))
-        (if (member op *rdna-trans-ops* :test #'string=) 4000 1000)))
+        (if (member op isa.rdna:*rdna-trans-ops* :test #'string=) 4000 1000)))
 
   (defun rdna-float-leaf-p (expr kind leaves)
     "a free operand of an RDNA float lane: a lane variable or a 32-bit constant's bits"
@@ -214,8 +210,10 @@
     (or *rdna-grv-tiles* (setq *rdna-grv-tiles* (mapcar #'rdna-grv-tile *rdna-grv-tile-specs*))))
 
   (defun rdna-grv-tile-cost (op kind)
+    "the units of tile OP's instruction on the chip the build has the prices of (ISA.RDNA's
+     RDNA-OP-PRICE)"
     (declare (ignore kind))
-    (or (getf (nthcdr 5 (assoc op *rdna-grv-tile-specs* :test #'string=)) :cost) 1))
+    (isa.rdna:rdna-op-price op))
 
   (defun rdna-grv-operand-value (kind x)
     (if (eq kind :u32) `(wrap 32 ,x) x))

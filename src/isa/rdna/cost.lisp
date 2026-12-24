@@ -1,4 +1,4 @@
-;;;; cost.lisp - RDNA's cost models: what an opcode costs on one GPU, for the ROCm host's tiles.
+;;;; cost.lisp - RDNA's cost models: what an opcode costs on one GPU, for the ROCm host's tiles and the raw AMD host's plans.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A model of this ISA prices opcodes, not classes of operation: a row is
@@ -382,23 +382,87 @@
              (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
              (:rdna-wait-for-idle      :cost 140   :domains (:all))))
 
+;;; The raw AMD host's prices (src/isel/rdna.lisp's :rdna-grv, src/isel/grvrdna.lisp), all in cost units (core's COST-UNITS).
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *rdna-grv-own-costs*
-    '(("popcnt" . 1) ("clz" . 2) ("fdiv" . 5) ("fmin2" . 2) ("fmax2" . 2)
-      ("fsin" . 5) ("fcos" . 5) ("ffract" . 2) ("fpow" . 9) ("fne" . 1)
-      ("f2h" . 3) ("h2f" . 1) ("fquant16" . 2) ("fpack-unorm8" . 6) ("funpack-unorm8" . 5)
-      ("zext64" . 2) ("sext64" . 2) ("trunc64" . 1) ("hi64" . 1) ("pack64" . 2)
-      ("add64" . 2) ("sub64" . 2) ("mul64" . 4)
-      ("and64" . 2) ("or64" . 2) ("xor64" . 2) ("not64" . 2)
-      ("shl64" . 2) ("shr64" . 2) ("asr64" . 2) ("select64" . 2)
-      ("eq64" . 1) ("ne64" . 1) ("ult64" . 1) ("ule64" . 1) ("slt64" . 1) ("sle64" . 1))
-    "Costs of RDNA :own and 64-bit grv kinds in rdna-grv-tile-cost units.")
+  (defparameter *rdna-trans-ops*
+    '("v_rcp_f32" "v_rsq_f32" "v_sqrt_f32" "v_exp_f32" "v_log_f32" "v_sin_f32" "v_cos_f32")
+    "RDNA 2 quarter-rate transcendental VALU opcodes [RDNA2ISA]")
+
+  (defun rdna-op-class-units (op model)
+    "-> the units of opcode OP's class on MODEL's chip, and the kind it was priced as: the SPIR-V model that MODEL names
+     (:spirv) prices the dearest kind of what OP's D computes (core's COST-SEM-KINDS, DEFCOSTKINDS :spirv), a
+     transcendental (*RDNA-TRANS-OPS*) as :ftrans. nil when that model is not loaded, or OP has no semantics"
+    (let ((sem (find-rdna-sem op)) (classes (find-cost-model (or (rdna-cost-prop :spirv model) "") nil))
+          (rows (getf (cdr (assoc :spirv *cost-kinds*)) :rows)) (best nil) (best-kind nil))
+      (when (and sem classes)
+        (dolist (k (cond ((member op *rdna-trans-ops* :test #'string=) '(:ftrans))
+                         ((remove :alu (cost-sem-kinds (list (first (rdnas-body sem))) 32)))
+                         (t '(:alu))))
+          (let ((u (cost-units (cost-class-entry classes (or (second (assoc k rows)) k)))))
+            (when (and u (or (null best) (> u best))) (setq best u best-kind k)))))
+      (values best best-kind)))
+
+  (defun rdna-op-price (op &optional (model *rdna-cost*))
+    "-> the units of opcode OP (a string) under MODEL, and where they are from: :row, its own, else the kind of
+     RDNA-OP-CLASS-UNITS. An opcode with neither stops the build"
+    (let ((row (rdna-op-cost-units op model)))
+      (if row
+          (values row :row)
+          (multiple-value-bind (units kind) (rdna-op-class-units op model)
+            (unless units (error "RDNA cost model ~A: no row and no class price for ~A" model op))
+            (values units kind)))))
+
+  (defparameter *rdna-grv-own-ops*
+    '(("popcnt" "v_bcnt_u32_b32")
+      ("clz" "v_ffbh_u32" "v_min_u32")
+      ("fdiv" "v_rcp_f32" "v_mul_f32")
+      ("fmin2" "v_cmp_lt_f32" "v_cndmask_b32")
+      ("fmax2" "v_cmp_lt_f32" "v_cndmask_b32")
+      ("fsin" "v_mul_f32" "v_sin_f32")
+      ("fcos" "v_mul_f32" "v_cos_f32")
+      ("ffract" "v_floor_f32" "v_sub_f32")
+      ("fpow" "v_log_f32" "v_mul_f32" "v_exp_f32")
+      ("f2h" "v_cvt_f16_f32" "v_mov_b32" "v_and_b32")
+      ("fquant16" "v_cvt_f16_f32" "v_cvt_f32_f16")
+      ("fpack-unorm8" "v_max_f32" "v_min_f32" "v_mov_b32" "v_mul_f32" "v_rndne_f32" "v_cvt_u32_f32")
+      ("funpack-unorm8" "v_mov_b32" "v_and_b32" "v_cvt_f32_u32" "v_mov_b32" "v_mul_f32")
+      ("zext64" "v_mov_b32" "v_mov_b32")
+      ("sext64" "v_mov_b32" "v_ashrrev_i32")
+      ("trunc64" "v_mov_b32")
+      ("hi64" "v_mov_b32")
+      ("pack64" "v_mov_b32" "v_mov_b32")
+      ("add64" "v_add_co_u32" "v_add_co_ci_u32" "v_mov_b32")
+      ("sub64" "v_sub_co_u32" "v_sub_co_ci_u32" "v_mov_b32")
+      ("mul64" "v_mul_lo_u32" "v_mul_hi_u32" "v_mul_lo_u32" "v_mul_lo_u32" "v_add3_u32" "v_mov_b32")
+      ("and64" "v_and_b32" "v_and_b32")
+      ("or64" "v_or_b32" "v_or_b32")
+      ("xor64" "v_xor_b32" "v_xor_b32")
+      ("not64" "v_not_b32" "v_not_b32")
+      ("shl64" "v_lshlrev_b64")
+      ("shr64" "v_lshrrev_b64")
+      ("asr64" "v_ashrrev_i64")
+      ("select64" "v_cndmask_b32" "v_cndmask_b32")
+      ("eq64" "v_cmp_eq_u64")
+      ("ne64" "v_cmp_ne_u64")
+      ("ult64" "v_cmp_lt_u64")
+      ("ule64" "v_cmp_le_u64")
+      ("slt64" "v_cmp_lt_i64")
+      ("sle64" "v_cmp_le_i64"))
+    "the instructions grvrdna.lisp writes for each kind that it lowers by hand (RD-EMIT-OWN32, the 64-bit kinds)")
+
+  (defun rdna-grv-kind-costs ()
+    "((kind . units) ...) of *RDNA-GRV-OWN-OPS* under *RDNA-COST*"
+    (loop for (kind . ops) in *rdna-grv-own-ops* collect (cons kind (loop for op in ops sum (rdna-op-price op)))))
+
+  ;; set by the plan file (cmake/grvrdna.lisp), as the class prices are loaded where the plans are made alone
+  (defvar *rdna-grv-own-costs* nil "((kind . units) ...): RDNA-GRV-KIND-COSTS where the plans were made")
+  (defvar *rdna-grv-mov-cost* 0 "the units of a v_mov_b32, a constant's that is not inline")
 
   (defun rdna-grv-leaf-cost (expr kind)
-    "Cost of materialising constant leaf EXPR of KIND in grvrdna.lisp (VOP3 inline [-16, 64] is free; else v_mov_b32)."
+    "Cost of materialising constant leaf EXPR of KIND in grvrdna.lisp (VOP3 inline [-16, 64] is free; else a v_mov_b32 a word)."
     (if (integerp expr)
         (case kind
-          (:u32 (if (or (<= 0 expr 64) (>= expr #xFFFFFFF0)) 0 1))
-          (:u64 (if (or (<= 0 expr 64) (>= expr #xFFFFFFFFFFFFFFF0)) 0 2))
+          (:u32 (if (or (<= 0 expr 64) (>= expr #xFFFFFFF0)) 0 *rdna-grv-mov-cost*))
+          (:u64 (if (or (<= 0 expr 64) (>= expr #xFFFFFFFFFFFFFFF0)) 0 (* 2 *rdna-grv-mov-cost*)))
           (t 0))
         0)))

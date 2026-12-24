@@ -309,8 +309,10 @@ foreach(m GFX902 GFX1033 GFX1036)
 endforeach()
 # grv on RDNA 2 (src/isel/grvrdna.lisp): SAT-proved plans and fusions on gfx1036's forms (cmake/grvrdna.lisp)
 set(rdna_grvplans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
+include(${PROJECT_SOURCE_DIR}/cmake/rdnaplans.cmake)
+xspe_rdna_class_files(rdna_grv_class ${PROJECT_SOURCE_DIR} amd/rdna2/navi22)
 set(rdna_grvplans_in ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
-    ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
+    ${rdna_grv_class} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
 list(TRANSFORM rdna_grvplans_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
 add_custom_command(OUTPUT ${rdna_grvplans}
@@ -331,6 +333,13 @@ xspe_eval_test(rdna_grvtheta ${rdna_grv_base} ${rdna_t}/grvtheta.lisp)
 # tests/grv/kernels.lisp's 15 float kernels on rdnaexec against GRV-FOLD; fdiv (v_rcp_f32, v_mul_f32) to its stated bound
 xspe_eval_test(rdna_grvfk ${rdna_grv_base} ${rdna_t}/grvfk.lisp)
 xspe_lower_test(grvrdna ${rdna_grv_base} ${rdna_t}/grvlow.lisp)
+# the prices of those plans (src/isa/rdna/cost.lisp): each instruction's on two chips, by its row or its class; and the
+# kinds lowered by hand are priced by the instructions that they write
+xspe_eval_test(rdna_prices ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${rdna_src}/cost/amd/rdna2/vangogh.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spirv/costk.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/vangogh.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${rdna_t}/prices.lisp)
+xspe_eval_test(rdna_ownops ${rdna_grv_base} ${rdna_t}/ownops.lisp)
 set(rdna_grv_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}

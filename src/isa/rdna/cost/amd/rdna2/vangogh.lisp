@@ -21,7 +21,7 @@
 (defrdnacost vangogh-rdna :unit :fadd
   :doc "AMD Van Gogh (Steam Deck, GFX1033, PCI 1002:1435, RDNA 2 APU, 8 CUs / 4 WGPs, wave32): empirically measured PM4 packet, cache invalidation, PKT3_DMA_DATA, wave32 dispatch, Linux amdgpu submit and DRAM refresh costs (etaniv71 probes) with RDNA 2 opcode costs"
   :props
-  (:ucas "vangogh"
+  (:ucas "vangogh" :spirv "vangogh"
    :pci-id (#x1002 #x1435)
    :amdgpu-family 144
    :gc-major 10 :gc-minor 3 :fusion t

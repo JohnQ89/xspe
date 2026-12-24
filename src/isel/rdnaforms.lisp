@@ -9,7 +9,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(rdna-grv-tile-emit *rdna-grv-tile-specs*))
 
-  ;; Each entry: (op rdna-sym class rkind okinds &key cost float approx)
+  ;; Each entry: (op rdna-sym class rkind okinds &key float approx)
   ;;   class: :vop1 :vop2 :vopc :vop3 :vop3-cnd :salu-bool
   ;;   op: string naming the tile in plans
   ;;   rdna-sym: symbol in ISA.RDNA (matching DEFRDNASEM and RDNA-ENCODE)
@@ -73,11 +73,11 @@
       ("v_cvt_f32_u32"  isa.rdna::v_cvt_f32_u32  :vop3 :u32 (:u32) :float t)
       ("v_cvt_f32_f16"  isa.rdna::v_cvt_f32_f16  :vop3 :u32 (:u32) :float t)
       ;; quarter-rate float transcendentals (approximate; matched for :approx-ok under unsafe float model)
-      ("v_rcp_f32"      isa.rdna::v_rcp_f32      :vop3 :u32 (:u32) :float t :approx "frcp" :cost 4)
-      ("v_rsq_f32"      isa.rdna::v_rsq_f32      :vop3 :u32 (:u32) :float t :approx "frsq" :cost 4)
-      ("v_sqrt_f32"     isa.rdna::v_sqrt_f32     :vop3 :u32 (:u32) :float t :approx "fsqrt" :cost 4)
-      ("v_exp_f32"      isa.rdna::v_exp_f32      :vop3 :u32 (:u32) :float t :approx "fex2" :cost 4)
-      ("v_log_f32"      isa.rdna::v_log_f32      :vop3 :u32 (:u32) :float t :approx "flg2" :cost 4)
+      ("v_rcp_f32"      isa.rdna::v_rcp_f32      :vop3 :u32 (:u32) :float t :approx "frcp")
+      ("v_rsq_f32"      isa.rdna::v_rsq_f32      :vop3 :u32 (:u32) :float t :approx "frsq")
+      ("v_sqrt_f32"     isa.rdna::v_sqrt_f32     :vop3 :u32 (:u32) :float t :approx "fsqrt")
+      ("v_exp_f32"      isa.rdna::v_exp_f32      :vop3 :u32 (:u32) :float t :approx "fex2")
+      ("v_log_f32"      isa.rdna::v_log_f32      :vop3 :u32 (:u32) :float t :approx "flg2")
       ;; 32-bit float compares (write wave32 SGPR lane mask)
       ("v_cmp_lt_f32"   isa.rdna::v_cmp_lt_f32   :vopc :bool (:u32 :u32) :float t)
       ("v_cmp_le_f32"   isa.rdna::v_cmp_le_f32   :vopc :bool (:u32 :u32) :float t)

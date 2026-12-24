@@ -24,7 +24,7 @@
 (defrdnacost picasso-rdna :unit :fadd
   :doc "AMD Radeon Vega 8 (Picasso, GFX902, PCI 1002:15d8, GCN 5.0 APU, 8 CUs, wave64): empirically measured GFX9 PM4 packet, cache invalidation, PKT3_DMA_DATA, wave64 dispatch, and Linux amdgpu KMD submit cost model including the compute-ring cs+wait trap (etaniv71 docs/ryzen5-3550h)"
   :props
-  (:pci-id (#x1002 #x15d8)
+  (:spirv "raven" :pci-id (#x1002 #x15d8)
    :amdgpu-family 142
    :gc-major 9 :gc-minor 0 :fusion t
    :cus 8 :warp 64 :compute-rings 4 :ib-align-bytes 32

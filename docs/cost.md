@@ -198,9 +198,19 @@ it out. The model is `:isa :rdna`, role `:gpu`, but it does not become
 `*cost-gpu*`: that one prices the build's SPIR-V, which a build with both
 hosts still writes; the ROCm host reads `isa.rdna:*rdna-cost*`
 (`-DXSPE_RDNA_COST=<vendor>/<family>/<chip>`, `amd/rdna2/navi22` by
-default). Against the table by name this replaced, one price moved:
-`v_bfi_b32` is `logic` (1000 units), not a shift (1005), as its D is three
-bitwise operations.
+default for this host). Against the table by name this replaced, one price
+moved: `v_bfi_b32` is `logic` (1000 units), not a shift (1005), as its D is
+three bitwise operations.
+
+The raw AMD host (`XSPE_GPU=amdgpu`) prices its plans with the table of
+`XSPE_RDNA_MODEL`'s chip, or of its nearest relative by name
+(`xspe_rdna_cost_for`, `cmake/rdnaplans.cmake`); configure says which. There
+an opcode without a row costs what its class does on the SPIR-V model that the
+table names (`:spirv`): the dearest kind of operation in its D, or `ftrans`
+for a transcendental. An opcode with neither stops the build. A kind that
+`src/isel/grvrdna.lisp` lowers by hand costs the sum of the instructions that
+it writes (`rdna-op-price`, `*rdna-grv-own-ops*`; tests `rdna_prices`,
+`rdna_ownops`).
 
 ## The generic models
 

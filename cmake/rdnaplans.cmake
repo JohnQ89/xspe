@@ -45,3 +45,17 @@ function(xspe_rdna_cost_for out why model opcodes)
     set(${out} ${_t} PARENT_SCOPE)
     set(${why} ${_w} PARENT_SCOPE)
 endfunction()
+
+# xspe_rdna_class_files(OUT src cost): the files that price a class of operation on the chip of price table COST
+# (amd/rdna2/vangogh): the SPIR-V model that the table names (:spirv "vangogh"), its package and the map of core's kinds.
+# The plan step alone loads them: the model also holds Vulkan command prices, which a kit must not see.
+function(xspe_rdna_class_files out src cost)
+    file(STRINGS ${src}/src/isa/rdna/cost/${cost}.lisp line REGEX ":spirv \"[a-z0-9]+\"" LIMIT_COUNT 1)
+    string(REGEX REPLACE ".*:spirv \"([a-z0-9]+)\".*" "\\1" name "${line}")
+    file(GLOB f ${src}/src/isa/spirv/cost/*/*/${name}.lisp)
+    list(LENGTH f n)
+    if(NOT line OR NOT n EQUAL 1)
+        message(FATAL_ERROR "xspe_rdna_class_files: cannot find SPIR-V cost file for cost table ${cost}")
+    endif()
+    set(${out} ${src}/src/isa/spirv/package.lisp ${src}/src/isa/spirv/costk.lisp ${f} PARENT_SCOPE)
+endfunction()

@@ -284,11 +284,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endforeach()
         include(${PROJECT_SOURCE_DIR}/cmake/rdnaplans.cmake)
         xspe_rdna_plan_files(kit_rdna_files ${kit_rdna_files})
+        xspe_rdna_class_files(kit_rdna_class ${PROJECT_SOURCE_DIR} ${XSPE_RDNA_COST})
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrdnaplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
             LOAD ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${PROJECT_SOURCE_DIR}/src/lib/amdsrc.lisp ${kit_rdna_files} ${XSPE_ISEL_CORE}
-                 ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
+                 ${kit_rdna_class} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
                  ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp at)
         if(at LESS 0)

@@ -474,6 +474,8 @@ set(kernplan_rdna_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
 set(kernplan_rdna_plans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
+include(${PROJECT_SOURCE_DIR}/cmake/rdnaplans.cmake)
+xspe_rdna_class_files(kernplan_rdna_class ${PROJECT_SOURCE_DIR} amd/rdna2/navi22)
 set(kernplan_rdna_extra
     ${kernplan_rdna_rt}
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/decode.lisp
@@ -482,6 +484,7 @@ set(kernplan_rdna_extra
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/unread-rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/cost/amd/rdna2/navi22.lisp
+    ${kernplan_rdna_class}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp)
 set(kernplan_sm89_rt
