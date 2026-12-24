@@ -50,6 +50,8 @@
 ;;;;   (:every LIMIT :by STEP COUNTER [RELOAD] [:while COND])    a pitch: COUNTER goes up by STEP; as often as it has
 ;;;;                             reached LIMIT, while COND holds, it falls by LIMIT (to RELOAD and what is over) and a clock
 ;;;;                             passes
+;;;;   (:every PERIOD :less STEP TIMER)  the other way round: TIMER, 32 bits with a sign, goes down by STEP; below 0 a clock
+;;;;                             passes and PERIOD is added, once more where it is still below 0
 ;;;;   (:every INTERVAL :at NEXT NOW [:while COND])      a voice that is brought up to the time NOW: a clock passes at each
 ;;;;                             time NEXT until then, and the one after it is INTERVAL later, or never without COND
 ;;;;   (:toggle PLACE :rising)   PLACE turns over, and the clock passes when it becomes 1; :falling: when it becomes 0
@@ -62,7 +64,8 @@
 ;;;;                             that holds: :again (from its start), :turn (UP turns over), :stay, :start or a value:
 ;;;;                             there, and FLAG becomes 1
 ;;;;   (:choose PLACE (COND KIND [FORM]) ...)    a flip-flop that registers feed from several waves: the first COND that
-;;;;                             holds says which, :square (it turns over), or :noise, :bits or :fm with the FORM of it
+;;;;                             holds says which, :square (it turns over), or :noise, :bits, :fm or :sample with the FORM
+;;;;                             of it; without a :square it is a selector
 ;;;;   (:fm OUT CALL)            the variable OUT, for the lines after it, is what CALL gives at this clock, a function that
 ;;;;                             DEFFM (src/dev/audio/fm) makes of a channel's operators, or one by hand; where the level is
 ;;;;                             taken at each clock
@@ -87,7 +90,7 @@
 ;;;; same note, as forms over the chip's registers: a list of
 ;;;;   :kinds ((COND KIND) ...)  :square :noise :bits :ramp :wave :sample :fm :dac, by the first COND that holds
 ;;;;   :num, :den                waves a second (of a noise: shifts) are the voice's clock * NUM / DEN; after :choose this is
-;;;;                             the square's, and the other kinds are looked at twice as often
+;;;;                             the square's, if it has one, and the other kinds are looked at twice as often
 ;;;;   :call CALL                of :fm and :sample; an :fm has its pitch, levels and envelopes there, not here
 ;;;;   :envelope ((N LAW COND M) ...)    its envelope's phases
 ;;;;   :clock ((COND DEN) ...)   the voice's clock is the chip's step / DEN; (WIRE N) for DEN: a pulse of the voice's own kind
@@ -189,13 +192,22 @@
                                    (setf ,next ,(if gate `(if ,gate ,after #xFFFFFFFFFFFFFFFF) after)))))))
                (:down `((if (<= ,c 1) (progn (setf ,c ,a) ,@then) (setf ,c (- ,c 1)))))
                (:through `((if (= ,c 0) (progn (setf ,c ,a) ,@then) (setf ,c (- ,c 1)))))
+               (:less (let ((timer (fourth args)))
+                        `((let ((,n (- (sext 32 ,timer) ,c)))
+                            (declare (type s32 ,n))
+                            (cond ((< ,n 0)
+                                   (setq ,n (+ ,n ,a))
+                                   (when (< ,n 0) (setq ,n (+ ,n ,a)))
+                                   (setf ,timer (wrap 32 ,n))
+                                   ,@then)
+                                  (t (setf ,timer (wrap 32 ,n))))))))
                (:up `((let ((,n (+ ,c 1)))
                         (declare (type u32 ,n))
                         (if (>= ,n ,a) (progn (setf ,c 0) ,@then) (setf ,c ,n)))))
                (:match `((if (/= ,c ,a)
                              (setf ,c (logand (+ ,c 1) ,(voice-mask (fourth args))))
                              (progn (setf ,c 0) ,@then))))
-               (t (error "DEFVOICE ~S: ~S counts neither :down, :through, :up, :match, :by nor :at" who (first lines)))))
+               (t (error "DEFVOICE ~S: ~S counts neither :down, :through, :up, :match, :by, :at nor :less" who (first lines)))))
             (:toggle `((setf ,a (logxor ,a 1)) ,@(if b `((when (= ,a ,(if (eq b :rising) 1 0)) ,@then)) then)))
             (:fm `((setq ,a ,b) ,@then))
             (:sample `(,b ,@then))
@@ -213,7 +225,7 @@
                                           (list (first c)
                                                 (case (second c)
                                                   (:square `(logxor ,a 1))
-                                                  ((:noise :bits :fm) (third c))
+                                                  ((:noise :bits :fm :sample) (third c))
                                                   (t (error "DEFVOICE ~S: ~S is no wave to :choose" who c)))))
                                         (rest args))))
                ,@then))
@@ -383,6 +395,7 @@
                                              (:by (list :per (if (or (null more) (keywordp (first more))) a `(- ,a ,(first more)))
                                                         (third args)))
                                              (:at a)
+                                             (:less (list :per a (third args)))
                                              (t `(max 1 ,a))))))
                (when (member (second args) '(:by :at))
                  (let ((gate (getf (voice-keys more) :while))) (when gate (setq gates (append gates (list gate))))))))
@@ -456,6 +469,7 @@
            (from-kind (second from))
            (args (third from))
            (call (find-if (lambda (m) (and from (equal (first m) (first from)) (member (second m) '(:fm :sample)))) moves))
+           (chosen (when (eq from-kind :choose) (find :sample (rest args) :key #'second)))
            (fm-p (eq (second call) :fm))
            (kinds (cond ((eq word :level) '((t :dac)))
                         ((and (eq from-kind :add) (member word '(:square :on-off))) '((t :square)))   ; a duty of its steps
@@ -478,10 +492,11 @@
                      (voice-times (append (voice-nums (fourth from)) (when (eq from-kind :add) (list (second args))))))
               :den (unless fm-p (voice-times (append (voice-dens (fourth from))
                                         (case from-kind
-                                          ((:toggle :choose) '(2))
+                                          (:toggle '(2))
+                                          (:choose (when (find :square (rest args) :key #'second) '(2)))
                                           (:add (list (ash 1 (+ 1 (voice-top (or (fourth args) (third args)))))))
                                           (:ramp (list `(+ 1 (abs (- ,(third args) ,(second args))))))))))
-              :call (second (third call))
+              :call (if chosen (third chosen) (second (third call)))
               :envelope (loop for l in (voice-lines name)
                               when (eq (first l) :envelope)
                                 return (mapcar (lambda (c) (list (first c) (voice-put lets (second c)) (getf (cddr c) :until)
