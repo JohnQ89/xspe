@@ -46,9 +46,9 @@
             (gfx-ref g attachment 0 layout) 0
             (gfx-ref g color-target 0 format) #x13000)
       (gfx-clear g 1 0 1.0 0.5 0.25 1.0 1.0 0 0 0 4 2)
-      (present-clear *present* g)
+      (present-nv-clear *present* g)
       (gfx-clear-masked g 1 0 #x5 0.0 1.0 0.0 1.0 1.0 0 0 0 2 1)
-      (present-clear *present* g)
+      (present-nv-clear *present* g)
       (setq m0 (mem-read 32 #x20000 :le)
             m1 (mem-read 32 #x20008 :le)
             m2 (mem-read 32 #x20014 :le))
@@ -68,7 +68,7 @@
             (gfx-ref g depth-attachment layout) 0
             (gfx-ref g depth-target format) #x13009)
       (gfx-clear g 2 0 0.0 0.0 0.0 0.0 1.0 0 0 0 4 2)
-      (present-clear *present* g)
+      (present-nv-clear *present* g)
       (setq z0 (mem-read 32 #x24000 :le)
             z2 (mem-read 32 #x24014 :le))
       (unless (and (= z0 #xFFFFFF33) (= (mem-read 32 #x24000 :be) #x33FFFFFF)
@@ -108,7 +108,7 @@
                        (= (host-d3dkmt-read-u32 out-cpu) #x4080)
                        (= (host-d3dkmt-read-u32 (+ out-cpu (* 7 4))) #x4087))
             (setq ok 0))))
-      ;; 4. Wave 2: Live RTX 4090 PRMT blit + Gouraud triangle + present-draw + HwQueue flush
+      ;; 4. Wave 2: Live RTX 4090 PRMT blit + Gouraud triangle + present-nv-draw + HwQueue flush
       (mem-write 32 #x30000 #xFF000010 :le)
       (mem-write 32 #x30004 #x00FF0020 :le)
       (mem-write 32 #x30008 #x0000FF30 :le)
@@ -147,7 +147,7 @@
             (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #xFF0000FF
             (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 0 (gfx-ref g immediate 1 color) #xFF00FF00
             (gfx-ref g immediate 2 x) 0 (gfx-ref g immediate 2 y) 8 (gfx-ref g immediate 2 color) #xFFFF0000)
-      (present-draw *present* g)
+      (present-nv-draw *present* g)
       (setq t0 (mem-read 32 #x32000 :le)
             t7 (mem-read 32 (+ #x32000 (* (+ 56 7) 4)) :le))
       (unless (and (= t0 #xDF0F0FFF) (= t7 #x11223344)) (setq ok 0))
@@ -164,7 +164,7 @@
             (gfx-ref g immediate 0 u) 0 (gfx-ref g immediate 0 v) 0
             (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 8
             (gfx-ref g immediate 1 u) 2 (gfx-ref g immediate 1 v) 2)
-      (present-draw *present* g)
+      (present-nv-draw *present* g)
       (present-flush *present*)
       (setq d0 (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le)
             d7 (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le))
@@ -182,9 +182,9 @@
             (gfx-ref g attachment 0 layout) 0
             (gfx-ref g color-target 0 format) #x13002)
       (gfx-clear g 1 0 1.0 0.0 0.0 1.0 1.0 0 0 0 4 2)
-      (present-clear *present* g)
+      (present-nv-clear *present* g)
       (gfx-clear-masked g 1 0 #x5 0.0 1.0 1.0 0.0 1.0 0 0 0 2 1)
-      (present-clear *present* g)
+      (present-nv-clear *present* g)
       (unless (and (= (mem-read 32 #x40000 :le) #x00FC00FC)
                    (= (mem-read 32 #x40004 :le) #x1F801F80)
                    (= (mem-read 32 #x40028 :le) #xFFFFFFFF))
@@ -228,7 +228,7 @@
             (gfx-ref g immediate count) 2
             (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #x664422FF
             (gfx-ref g immediate 1 x) 128 (gfx-ref g immediate 1 y) 160 (gfx-ref g immediate 1 color) #x664422FF)
-      (present-draw *present* g)
+      (present-nv-draw *present* g)
       (unless (and (= (mem-read 32 #x200000 :le) #xFF224466)
                    (= (mem-read 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) :le) #xFF224466)
                    (= *nv-gpu-draws* 3))

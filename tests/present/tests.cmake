@@ -1105,6 +1105,11 @@ set(present_mxgen_nvrm_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_lisp
 list(REMOVE_DUPLICATES present_mxgen_nvrm_lisp)
 xspe_eval_test(present_mxgen_nvrm ${present_mxgen_nvrm_lisp}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
+set(present_mxgen_d3dkmt_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${present_mxgen_lisp} ${XSPE_HOSTISA_D3DKMT_NV}
+    ${XSPE_PRESENT_D3DKMT_NV})
+list(REMOVE_DUPLICATES present_mxgen_d3dkmt_lisp)
+xspe_eval_test(present_mxgen_d3dkmt ${present_mxgen_d3dkmt_lisp}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)

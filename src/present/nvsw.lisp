@@ -1,4 +1,4 @@
-;;;; nvrmsw.lisp - who draws a machine's pictures on Linux NVIDIA RM (XSPE_GPU=nvrm): the CPU, all of them.
+;;;; nvsw.lisp - who draws a machine's pictures on a raw NVIDIA card (XSPE_GPU=nvrm, d3dkmt_nv): the CPU, all of them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The shared software rasterizer (swraster.lisp) takes the machine's clears, draws and flips. It keeps a target as
@@ -15,7 +15,8 @@
 (defun present-nv-sw-status ()
   "The rasterizer's counts when the presenter closes, where a machine drew with it."
   (when (or (> *sw-clears* 0) (> *sw-draws* 0) (> *sw-skipped* 0))
-    (host-write-string "present: nvrm: the machine's draws are the CPU's")
+    (host-write-string "present: ") (host-write-string (nv-label))
+    (host-write-string ": the machine's draws are the CPU's")
     (host-newline)
     (present-sw-status))
   nil)

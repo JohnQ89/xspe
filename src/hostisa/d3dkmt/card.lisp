@@ -9,7 +9,7 @@
   (b2 (make-d3dkmt-nv-buf) :type d3dkmt-nv-buf)
   (b3 (make-d3dkmt-nv-buf) :type d3dkmt-nv-buf)
   (refusal 0 :type u32)                ; 1 no adapter, 2 a place was asked for, 3 no channel, 4 a block over
-                                       ; 64 KiB, 5 no block, 6 work refused; from 100 on GPUCARD:SAY-REFUSED's
+                                       ; 64 KiB, 5 no block, 6 work refused, 7 no class for the chip; from 100 on GPUCARD:SAY-REFUSED's
   (detail 0 :type u32)
   (kinds 0 :type u32)                  ; of work that the open channel takes
   (status 0 :type u32))
@@ -43,6 +43,7 @@
     (4 (host-write-string "a block has at most 65536 bytes here, and not ") (host-write-udec (cd-detail c)))
     (5 (host-write-string "no block (status ") (host-write-hex (cd-detail c) 8) (host-write-string ")"))
     (6 (host-write-string "the queue did not take the work (status ") (host-write-hex (cd-detail c) 8) (host-write-string ")"))
+    (7 (host-write-string "no compute class is described for ") (d3dkmt-nv-say-sm (cd-detail c)))
     (t (host-write-string "an adapter is not chosen by its place on the bus yet")))
   nil)
 (defun card-say (c)
@@ -67,6 +68,10 @@
   (setf (cd-kinds c) 0)
   (cond ((= (logand kinds gpucard:+work-compute+) 0)
          (setf (cd-refusal c) gpucard:+refused-kind+ (cd-detail c) kinds)
+         0)
+        ;; before any channel: its context has no GPU timeout, so a program of another chip's could hold the card
+        ((= (hostisa.nvrm:nvrm-compute-class-for-sm (d3dnv-sm (cd-dev c))) 0)
+         (setf (cd-refusal c) 7 (cd-detail c) (d3dnv-sm (cd-dev c)))
          0)
         ((= (d3dkmt-nv-exec-open (cd-chan c) (cd-dev c) bytes) 0) (setf (cd-refusal c) 3) 0)
         (t (setf (cd-refusal c) 0 (cd-kinds c) gpucard:+work-compute+) gpucard:+work-compute+)))

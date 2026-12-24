@@ -44,10 +44,10 @@
           (gfx-ref g color-target 0 format) #x13000)
     ;; Full clear on 4x2 rect at (0,0) with (1.0, 0.5, 0.25, 1.0) -> LE 0xFF8040FF
     (gfx-clear g 1 0 1.0 0.5 0.25 1.0 1.0 0 0 0 4 2)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     ;; Masked clear (write-mask #x5 = R|B) on 2x1 rect at (0,0) with (0.0, 1.0, 0.0, 1.0) -> R=00, B=00 -> LE 0xFF800000
     (gfx-clear-masked g 1 0 #x5 0.0 1.0 0.0 1.0 1.0 0 0 0 2 1)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     (chk "guest-00-masked" (mem-read 32 #x20000 :le) #x008000FF)
     (chk "guest-00-masked-be" (mem-read 32 #x20000 :be) #xFF008000)
     (chk "guest-02-full" (mem-read 32 #x20008 :le) #xFF8040FF)
@@ -55,7 +55,7 @@
     (chk "guest-13-full" (mem-read 32 (+ #x20000 (* (+ 8 3) 4)) :le) #xFF8040FF)
     ;; Unsupported depth clear falls back and increments fallback counter
     (gfx-clear g 2 0 0.0 0.0 0.0 0.0 1.0 0 0 0 4 2)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     (chk "clears-gpu" *nv-gpu-clears* 2)
     (chk "clears-fb" *nv-fallback-clears* 1)
     ;; Depth/stencil clear packing and masked guest RAM depth clear (#x13008 = d32, #x13009 = x8d24, BE)
@@ -71,7 +71,7 @@
           (gfx-ref g depth-attachment layout) 0
           (gfx-ref g depth-target format) #x13009)
     (gfx-clear g 2 0 0.0 0.0 0.0 0.0 1.0 0 0 0 4 2)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     (chk "depth-00-le" (mem-read 32 #x24000 :le) #xFFFFFF33)
     (chk "depth-00-be" (mem-read 32 #x24000 :be) #x33FFFFFF)
     (chk "depth-05-oob" (mem-read 32 #x24014 :le) #xA5112233)
@@ -113,11 +113,11 @@
           (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #xFF0000FF
           (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 0 (gfx-ref g immediate 1 color) #xFF00FF00
           (gfx-ref g immediate 2 x) 0 (gfx-ref g immediate 2 y) 8 (gfx-ref g immediate 2 color) #xFFFF0000)
-    (present-draw *present* g)
+    (present-nv-draw *present* g)
     ;; Inside (0,0) pixel center (0.5, 0.5): R=223 (#xDF), G=15 (#x0F), B=15 (#x0F), A=255 (#xFF) -> #xDF0F0FFF
     (chk "draw-tri-00" (mem-read 32 #x32000 :le) #xDF0F0FFF)
     (chk "draw-tri-77-out" (mem-read 32 (+ #x32000 (* (+ 56 7) 4)) :le) #x11223344)
-    ;; Wave 2: Textured rectangle-list via present-draw -> BLIT kernel
+    ;; Wave 2: Textured rectangle-list via present-nv-draw -> BLIT kernel
     (setf (gfx-ref g primitive topology) (gfx-code topology rectangle-list)
           (gfx-ref g texture 0 enable) 1
           (gfx-ref g texture 0 layout) 0
@@ -131,7 +131,7 @@
           (gfx-ref g immediate 0 u) 0 (gfx-ref g immediate 0 v) 0
           (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 8
           (gfx-ref g immediate 1 u) 2 (gfx-ref g immediate 1 v) 2)
-    (present-draw *present* g)
+    (present-nv-draw *present* g)
     (chk "draw-tex-rect-44" (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le) #xFF0000FF)
     (chk "draw-tex-rect-77" (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le) #x808080FF)
     (present-flush *present*)
@@ -148,9 +148,9 @@
           (gfx-ref g attachment 0 layout) 0
           (gfx-ref g color-target 0 format) #x13002)
     (gfx-clear g 1 0 1.0 0.0 0.0 1.0 1.0 0 0 0 4 2)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     (gfx-clear-masked g 1 0 #x5 0.0 1.0 1.0 0.0 1.0 0 0 0 2 1)
-    (present-clear *present* g)
+    (present-nv-clear *present* g)
     (chk "clear16-masked" (mem-read 32 #x40000 :le) #x00FC00FC)
     (chk "clear16-full" (mem-read 32 #x40004 :le) #x1F801F80)
     (chk "clear16-oob" (mem-read 32 #x40028 :le) #xFFFFFFFF)
@@ -193,7 +193,7 @@
           (gfx-ref g immediate count) 2
           (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #x664422FF
           (gfx-ref g immediate 1 x) 128 (gfx-ref g immediate 1 y) 160 (gfx-ref g immediate 1 color) #x664422FF)
-    (present-draw *present* g)
+    (present-nv-draw *present* g)
     (chk "draw-tiled-00" (mem-read 32 #x200000 :le) #xFF224466)
     (chk "draw-tiled-bot" (mem-read 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) :le) #xFF224466)
     (chk "show-guest-ref" (present-show-guest #x20000 4 2 16 0 0) 0)

@@ -166,7 +166,8 @@ set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/mtlframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
 # on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/{d3dkmt,d3dkmt_nv}
-# and src/hostisa/d3dkmt/{wddm,nv}.lisp, pictures shown on the platform's screen (vdhosts.lisp)
+# and src/hostisa/d3dkmt/{wddm,nv}.lisp, pictures shown on the platform's screen (vdhosts.lisp). The machine's draws are
+# the software rasterizer's, on the CPU, as on nvrm (nvsw.lisp)
 set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/d3dkmt/card.lisp
@@ -175,11 +176,15 @@ set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 # on direct Linux NVIDIA RM (XSPE_GPU=nvrm): /dev/nvidiactl + /dev/nvidia* via tools/ctil/resolute/nvrm
 # and src/hostisa/nvrm/, sharing the presenter, nvframe.lisp, with d3dkmt_nv and showing pictures on vdhosts.lisp. The machine's draws
-# are the software rasterizer's (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp), all on the CPU (nvrmsw.lisp); the card
+# are the software rasterizer's (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp), all on the CPU (nvsw.lisp); the card
 # runs the compute programs (nvgrv.lisp)
 set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
@@ -192,7 +197,7 @@ set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/nvrmsw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 set(XSPE_PRESENT_NVRM_GRV ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
@@ -236,7 +241,7 @@ else()
 endif()
 # What a machine's pair can take of the presenter: its files.cmake reads these, never XSPE_GPU (check-sys.py)
 #   XSPE_PRESENT_SWRASTER      the shared software rasterizer takes the machine's draws (swraster.lisp, swshade.lisp's
-#                              hooks): on the CPU (with nvrm too), and where an AMD GPU or an Adreno draws its triangles
+#                              hooks): on the CPU (with nvrm and d3dkmt_nv too), and where an AMD GPU or an Adreno draws its triangles
 #   XSPE_PRESENT_GRV_FP        the GPU compiles the pair's fragment programs from its grv graphs (swshade.lisp's
 #                              PRESENT-GRV-FP-*: am3d.lisp, a8raster.lisp); the CPU's lanes are XSPE_GRVX64's (src/isel)
 #   XSPE_PRESENT_CLEARS_ONLY   the neutral interface's clears and pictures, no draw run (PRESENT-CLEAR, PRESENT-SKIP)
@@ -245,13 +250,13 @@ set(XSPE_PRESENT_SWRASTER OFF)
 set(XSPE_PRESENT_GRV_FP OFF)
 set(XSPE_PRESENT_CLEARS_ONLY OFF)
 set(XSPE_PRESENT_GUEST_MEMORY OFF)
-if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915|nvrm)$")
+if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|i915|nvrm|d3dkmt_nv)$")
     set(XSPE_PRESENT_SWRASTER ON)
 endif()
 if(XSPE_GPU_DRAWS_GRV)
     set(XSPE_PRESENT_GRV_FP ON)
 endif()
-if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv)$")
+if(XSPE_GPU STREQUAL "mtl")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
 if(XSPE_GPU STREQUAL "adreno")

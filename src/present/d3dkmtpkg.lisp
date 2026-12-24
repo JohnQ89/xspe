@@ -6,12 +6,26 @@
   (:export
     ;; the presenter (nvframe.lisp)
     #:present-open #:present-close #:present-poll #:present-video-mode
-    #:present-clear #:present-draw #:present-skip #:present-pair-summary
+    #:present-pair-summary
     #:present-frame #:present-frame-end #:present-flush
-    ;; direct NVIDIA WDDM SM89 GPU compute & clear surface (nvframe.lisp)
+    ;; the rasterizer (swraster.lisp): the state's clears, draws and flips, all on the CPU (nvsw.lisp). The names of
+    ;; the clears-only presenters (PRESENT-CLEAR, PRESENT-DRAW, PRESENT-SKIP) must not be here: a machine's neutral events
+    ;; (src/sys/nx/presentgen.lisp) take them before these
+    #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel
+    #:present-sw-write-back #:present-sw-gpu-show-guest
+    #:+sw-varyings+ #:+sw-targets+
+    ;; the programs (swshade.lisp): the hooks a machine's pair defines again, and what they read and write
+    #:present-sw-program-begin #:present-sw-vertex #:present-sw-fragment #:present-sw-sample #:present-sw-sample-3d
+    #:present-sw-texel-offset #:present-sw-texel-offset-3d #:+sw-no-offset+
+    #:sw-in-attr #:sw-set-attr #:sw-vs-out #:sw-fs-in #:sw-fs-out #:sw-fs-x #:sw-fs-y #:sw-fs-z #:sw-fs-w
+    #:sw-fs-facing #:sw-fs-set-depth #:*sw-varying-mask* #:*sw-varying-interp* #:*sw-fs-kills*
+    #:*sw-fs-writes-depth* #:*sw-vp-pass-clip* #:sw-shade #:+sw-reason-count+ #:sw-refuse
+    ;; the card's own clears and draws of guest memory: tested, used by no machine (nvframe.lisp)
     #:present-nv-clear #:present-nv-draw #:present-nv-skip
+    ;; direct Windows NVIDIA D3DKMT channel and SM75+ GPU compute & clear surface (nvframe.lisp + nvcommon.lisp)
     #:present-nv-gpu #:present-nv-sync
-    #:present-nv-buf #:present-nv-kern-off #:present-nv-cb0-off #:present-nv-buf-off #:present-nv-buf-gpu #:present-nv-buf-cap
+    #:present-nv-buf #:present-nv-kern-off #:present-nv-cb0-off
+    #:present-nv-buf-off #:present-nv-buf-gpu #:present-nv-buf-cap
     #:present-nv-fill-gpu #:present-nv-fill-guest
     #:present-nv-blit-gpu #:present-nv-blit-guest #:present-nv-draw-tri-gpu
     #:present-nv-compute #:present-nv-compute-at #:present-nv-status

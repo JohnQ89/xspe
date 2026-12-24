@@ -1,5 +1,8 @@
 ;;;; d3dkmtframe.lisp - what Windows gives the raw NVIDIA presenter, nvframe.lisp (XSPE_GPU=d3dkmt_nv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A machine's 3D clears and draws are not run by the card here: the CPU draws them (swraster.lisp; nvsw.lisp says
+;;;; why). PRESENT-NV-CLEAR and PRESENT-NV-DRAW stay for the tests and for the card's own rasterizer to come.
 
 (in-package :gpucard)
 (define-cards (0 :hostisa.d3dkmt.nv))
@@ -23,18 +26,4 @@
 (defconstant +nv-blit-off+ #x4000 "2 KiB")
 (defconstant +nv-tri-off+ #x4800 "6 KiB")
 
-(defun nv-draws-status () nil)
-
-;; a machine's clears and draws are the card's here
-(defun present-clear (p gfx)
-  (declare (type present p) (type gfx gfx))
-  (present-nv-clear p gfx)
-  nil)
-(defun present-draw (p gfx)
-  (declare (type present p) (type gfx gfx))
-  (present-nv-draw p gfx)
-  nil)
-(defun present-skip (p reason)
-  (declare (type present p) (type u32 reason))
-  (present-nv-skip p reason)
-  nil)
+(defun nv-draws-status () (present-nv-sw-status) nil)

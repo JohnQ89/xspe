@@ -8,7 +8,7 @@
     #:present-open #:present-close #:present-poll #:present-video-mode
     #:present-pair-summary
     #:present-frame #:present-frame-end #:present-flush
-    ;; the rasterizer (swraster.lisp): the state's clears, draws and flips, all on the CPU (nvrmsw.lisp). The names of
+    ;; the rasterizer (swraster.lisp): the state's clears, draws and flips, all on the CPU (nvsw.lisp). The names of
     ;; the clears-only presenters (PRESENT-CLEAR, PRESENT-DRAW, PRESENT-SKIP) must not be here: a machine's neutral events
     ;; (src/sys/nx/presentgen.lisp) take them before these
     #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel

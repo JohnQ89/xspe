@@ -1,7 +1,7 @@
 ;;;; nvrmframe.lisp - what Linux gives the raw NVIDIA presenter, nvframe.lisp (XSPE_GPU=nvrm).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A machine's 3D clears and draws are not run by the card here: the CPU draws them (swraster.lisp; nvrmsw.lisp says
+;;;; A machine's 3D clears and draws are not run by the card here: the CPU draws them (swraster.lisp; nvsw.lisp says
 ;;;; why). PRESENT-NV-CLEAR and PRESENT-NV-DRAW stay for the tests and for the 3D class to come.
 
 (in-package :gpucard)
