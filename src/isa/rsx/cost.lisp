@@ -102,7 +102,7 @@
   (defun rsx-clock-cost (class &optional (fallback 1))
     "Clock cost of CLASS from declarative RSX-NV47 cost model."
     (let ((e (cost-class-entry 'rsx-nv47 class)))
-      (if e (round (cost-rtp e)) fallback)))
+      (if e (max (cost-lat e) (ceiling (cost-rtp e))) fallback)))
 
   (defparameter *rsx-barrier-specs*
     '((:id :rsx-inv-vertex    :method NV4097_INVALIDATE_VERTEX_CACHE_FILE

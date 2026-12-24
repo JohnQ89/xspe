@@ -225,4 +225,49 @@
                       (second ver))))))
 (format t "joint cover (80 vs 100, >16 barriers), mid-stage state, unknown refusal: ok~%")
 
+;; 7. Issue #4470 regressions: trailing state write in first stage, interleaved cursor LOAD/WORD,
+;;    and caller-supplied cache invalidator between two draws
+;; 7a. Trailing state change (draw, MODE 7) in stage 1 followed by stage 2 draw: MODE 7 must NOT hoist before draw 1
+(multiple-value-bind (all ctx reps)
+    (cmdplan-solve-stages :test-joint '(((JT_DRAW_V 1) (JT_MODE 7))
+                                        ((JT_DRAW_T 2)))
+                          :complete-context t)
+  (declare (ignore ctx reps))
+  (let ((p-m0 (position '(JT_MODE 0) all :test #'equal))
+        (p-d1 (pos-of 'JT_DRAW_V all))
+        (p-m7 (position '(JT_MODE 7) all :test #'equal))
+        (p-d2 (pos-of 'JT_DRAW_T all)))
+    (check "first-stage trailing JT_MODE 7 stays after draw 1 and before stage 2 draw 2"
+           (and p-m0 p-d1 p-m7 p-d2 (< p-m0 p-d1 p-m7 p-d2)
+                (eq (car (cmdplan-verify :test-joint all)) :ok)))))
+
+;; 7b. Interleaved cursor pure-writers and read-modify-writers: LOAD 0, WORD A, LOAD 16, WORD B
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-dev '((DEV_SET_TARGET #x8000)
+                               (DEV_PROG_LOAD 0) (DEV_PROG_WORD #x1111)
+                               (DEV_PROG_LOAD 16) (DEV_PROG_WORD #x2222)
+                               (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0))
+                   :complete-context t)
+  (declare (ignore ctx rep))
+  (let ((p-l0 (position '(DEV_PROG_LOAD 0) ord :test #'equal))
+        (p-wa (position '(DEV_PROG_WORD #x1111) ord :test #'equal))
+        (p-l16 (position '(DEV_PROG_LOAD 16) ord :test #'equal))
+        (p-wb (position '(DEV_PROG_WORD #x2222) ord :test #'equal)))
+    (check "LOAD 0 < WORD A < LOAD 16 < WORD B order preserved"
+           (and p-l0 p-wa p-l16 p-wb (< p-l0 p-wa p-l16 p-wb)
+                (eq (car (cmdplan-verify :test-dev ord)) :ok)))))
+
+;; 7c. Caller's own cache invalidator between two draws stays between draw 1 and draw 2
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-joint '((JT_DRAW_V_WR_T 1) (JT_INV_T 0) (JT_DRAW_T 2))
+                   :complete-context t)
+  (declare (ignore ctx rep))
+  (let ((p-d1 (pos-of 'JT_DRAW_V_WR_T ord))
+        (p-inv (pos-of 'JT_INV_T ord))
+        (p-d2 (pos-of 'JT_DRAW_T ord)))
+    (check "caller JT_INV_T stays between writer draw 1 and reader draw 2"
+           (and p-d1 p-inv p-d2 (< p-d1 p-inv p-d2)
+                (eq (car (cmdplan-verify :test-joint ord)) :ok)))))
+(format t "issue #4470 core regressions (trailing state, interleaved cursor, caller inv): ok~%")
+
 (format t "core_cmdplan: ok~%")

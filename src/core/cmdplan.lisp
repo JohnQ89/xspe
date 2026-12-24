@@ -321,15 +321,28 @@
           (unless (gethash r first-read) (setf (gethash r first-read) idx))
           (setf (gethash r last-read) idx))
         (dolist (w (getf eff :writes))
-          (unless (gethash w first-write) (setf (gethash w first-write) idx))))
+          (unless (or (gethash w first-write)
+                      (member w (getf eff :reads) :test #'equal))
+            (setf (gethash w first-write) idx))))
       ;; A state is provided by WANTED-ITEMS only if its first writer precedes (or is on) its first reader,
-      ;; OR (scrambled single-group setup) no reader appears after its first writer (not a mid-stage change).
-      (maphash (lambda (w fw)
-                 (let ((fr (gethash w first-read))
-                       (lr (gethash w last-read)))
-                   (unless (and fr lr (< fr fw) (< fw lr))
-                     (pushnew w provided :test #'equal))))
-               first-write)
+      ;; OR (scrambled setup) no reader appears after its first writer AND the state either has no neutral
+      ;; default or its first reader is a setup/RMW op rather than a draw/sink op.
+      ;; Otherwise synthesize the neutral initializer before the first reader so a trailing state write
+      ;; (e.g. draw, SET_CULL_FACE x before a second stage) is never hoisted before the first draw.
+      (let ((evec (coerce effs 'vector)))
+        (maphash (lambda (w fw)
+                   (let* ((fr (gethash w first-read))
+                          (lr (gethash w last-read))
+                          (fr-eff (and fr (aref evec fr)))
+                          (fr-sink (and fr-eff
+                                        (not (member w (getf fr-eff :writes) :test #'equal))
+                                        (or (getf fr-eff :mem-writes) (getf fr-eff :mem-reads) (getf fr-eff :inside))))
+                          (has-def (some #'ces-has-initial (cmd-writers-of isa-name w))))
+                     (unless (and fr (< fr fw)
+                                  (or (and lr (< fw lr))
+                                      (and has-def fr-sink)))
+                       (pushnew w provided :test #'equal))))
+                 first-write))
       (dolist (eff effs)
         (dolist (r (getf eff :reads)) (pushnew r work :test #'equal)))
       (flet ((note-synth (it)
@@ -466,7 +479,7 @@
               (pushnew rc ni :test #'equal)))))
       (values (nreverse nf) (nreverse ni) (nreverse nd))))
 
-  (defun cmd-build-dag (items effs &optional ctx (synth-count 0))
+  (defun cmd-build-dag (items effs &optional ctx (synth-count 0) isa)
     "Build adjacency list ADJ (vector of index lists) and INDEG (vector of ints) over ITEMS/EFFS.
      Indices < SYNTH-COUNT are synthesized initial-state commands whose internal order is pure RAW
      and which precede all user commands (>= SYNTH-COUNT)."
@@ -497,11 +510,25 @@
                          (w (push i pure-w) (push i all-w))
                          (r (push i pure-r)))))
                (setq pure-w (nreverse pure-w) rw (nreverse rw) pure-r (nreverse pure-r) all-w (nreverse all-w))
-               ;; Pure writers precede read-modify-writers (e.g. LOAD before PROGRAM chunks)
-               (dolist (w pure-w)
-                 (dolist (m rw) (add-edge w m)))
-               ;; Preserve relative order among read-modify-writers (e.g. sequential program upload chunks)
-               (loop for (a b) on rw while b do (add-edge a b))
+               ;; Pure writers vs read-modify-writers (e.g. LOAD 0, PROGRAM A, LOAD 16, PROGRAM B):
+               ;; Synthesized pure writers (< synth-count) precede all RMWs. User pure writers are
+               ;; hoisted before RMWs ONLY for scrambled initial setup (no prior writer and ST unknown
+               ;; in CTX); otherwise preserve exact sequential interleaving across all user writers.
+               (when rw
+                 (let* ((synth-pw (remove-if-not (lambda (w) (< w synth-count)) pure-w))
+                        (user-pw (remove-if (lambda (w) (< w synth-count)) pure-w))
+                        (known-in-ctx (and ctx (member st (cmd-ctx-known ctx) :test #'equal)))
+                        (first-rw (first rw))
+                        (any-before-rw (or synth-pw (some (lambda (w) (< w first-rw)) user-pw))))
+                   (dolist (w synth-pw)
+                     (dolist (m rw) (add-edge w m)))
+                   (if (and user-pw (not any-before-rw) (not known-in-ctx))
+                       (progn
+                         (loop for (a b) on user-pw while b do (add-edge a b))
+                         (dolist (w user-pw) (dolist (m rw) (add-edge w m)))
+                         (loop for (a b) on rw while b do (add-edge a b)))
+                       (let ((user-all-w (remove-if (lambda (w) (< w synth-count)) all-w)))
+                         (loop for (a b) on user-all-w while b do (add-edge a b))))))
                ;; Writers vs pure readers
                (cond
                  ((null all-w) nil)
@@ -509,19 +536,28 @@
                   ;; Single writer of ST: synthesized initializers (< synth-count) always precede every reader.
                   ;; For a user writer (>= synth-count), if user readers appear BOTH before and after W
                   ;; (mid-stage state change such as draw1 -> SET_CULL_FACE -> draw2), NEVER hoist W before R1.
-                  ;; If all user readers precede W and ST was already known in CTX, preserve R -> W;
-                  ;; only reorder W before R for scrambled setup of unknown state.
+                  ;; If all user readers precede W and ST was already known in CTX (or ST has a neutral default
+                  ;; and every reader is a sink/draw op), preserve R -> W; only reorder W before R for
+                  ;; scrambled setup of unknown required state.
                   (let* ((w (first all-w))
                          (user-r (remove-if (lambda (r) (< r synth-count)) pure-r))
                          (has-before (and (>= w synth-count) (some (lambda (r) (< r w)) user-r)))
-                         (has-after (and (>= w synth-count) (some (lambda (r) (> r w)) user-r))))
+                         (has-after (and (>= w synth-count) (some (lambda (r) (> r w)) user-r)))
+                         (all-r-sink (and user-r
+                                          (every (lambda (r)
+                                                   (let ((er (aref effs r)))
+                                                     (or (getf er :mem-writes) (getf er :mem-reads) (getf er :inside))))
+                                                 user-r)))
+                         (has-def (and isa (some #'ces-has-initial (cmd-writers-of (cis-name isa) st)))))
                     (cond
                       ((< w synth-count)
                        (dolist (r pure-r) (add-edge w r)))
                       ((and has-before has-after)
                        (dolist (r pure-r)
                          (if (< r w) (add-edge r w) (add-edge w r))))
-                      ((and has-before (not has-after) ctx (member st (cmd-ctx-known ctx) :test #'equal))
+                      ((and has-before (not has-after)
+                            (or (and ctx (member st (cmd-ctx-known ctx) :test #'equal))
+                                (and has-def all-r-sink)))
                        (dolist (r pure-r) (add-edge r w)))
                       (t
                        (dolist (r pure-r) (add-edge w r))))))
@@ -532,27 +568,29 @@
                   ;; Multiple writers AND readers: distinguish interleaved or mid-stage writes from a
                   ;; scrambled initial setup group (all user writers after all user readers when ST is unknown).
                   (let* ((user-r (remove-if (lambda (r) (< r synth-count)) pure-r))
-                         (has-r-before-w (and (null rw) user-r
-                                              (some (lambda (r) (some (lambda (w) (and (>= w synth-count) (> w r))) pure-w)) user-r)))
-                         (has-w-before-r (and (null rw) user-r
-                                              (some (lambda (w) (some (lambda (r) (> r w)) user-r)) pure-w)))
+                         (has-r-before-w (and user-r
+                                              (some (lambda (r) (some (lambda (w) (and (>= w synth-count) (> w r))) all-w)) user-r)))
+                         (has-w-before-r (and user-r
+                                              (some (lambda (w) (some (lambda (r) (> r w)) user-r)) all-w)))
                          (known-in-ctx (and ctx (member st (cmd-ctx-known ctx) :test #'equal))))
+                    (when (null rw)
+                      (loop for (a b) on pure-w while b do (add-edge a b)))
                     (if (or (not has-r-before-w)
                             (and (not has-w-before-r) (not known-in-ctx)))
-                        (progn
-                          (loop for (a b) on pure-w while b do (add-edge a b))
-                          (dolist (w all-w)
-                            (dolist (r pure-r) (add-edge w r))))
-                        ;; Interleaved writes/reads (e.g. attr3 -> attr0 -> attr3 -> attr0, or synth-init +
-                        ;; draw1 -> w1 -> w2 -> draw2): each reader depends on its nearest preceding writer
-                        ;; (if any), and subsequent writers get WAR edges from that reader.
-                        (progn
-                          (loop for (a b) on pure-w while b do (add-edge a b))
-                          (dolist (r pure-r)
-                            (let ((prev (car (last (remove-if (lambda (w) (> w r)) pure-w))))
-                                  (next (find-if (lambda (w) (> w r)) pure-w)))
-                              (when prev (add-edge prev r))
-                              (when next (add-edge r next)))))))))))
+                        (dolist (w all-w)
+                          (dolist (r pure-r) (add-edge w r)))
+                        ;; Interleaved writes/reads (e.g. attr3 -> attr0 -> attr3 -> attr0, synth-init +
+                        ;; draw1 -> w -> draw2, or draw1 -> GET_REPORT -> draw2): synthesized readers (< synth-count)
+                        ;; depend on the synthesized writer (or first writer) regardless of BFS order in SYNTH;
+                        ;; user readers depend on their nearest preceding writer and precede subsequent writers.
+                        (dolist (r pure-r)
+                          (if (< r synth-count)
+                              (let ((sw (find-if (lambda (w) (< w synth-count)) all-w)))
+                                (add-edge (or sw (first all-w)) r))
+                              (let ((prev (car (last (remove-if (lambda (w) (> w r)) all-w))))
+                                    (next (find-if (lambda (w) (> w r)) all-w)))
+                                (when prev (add-edge prev r))
+                                (when next (add-edge r next)))))))))))
            states))
 
         ;; 2. Memory dependencies within a single unordered stage
@@ -579,6 +617,38 @@
                      ;; e.g. copy surface then clear it in one stage never flips clear before copy).
                      (if (< w r) (add-edge w r) (add-edge r w)))))))
            mems))
+
+        ;; 2b. Caller-supplied pure cache invalidators / flushes / drains (no state writes) preserve
+        ;;     causal position between preceding writers/dirties and subsequent readers (e.g. draw1 -> INVALIDATE_L2 -> draw2).
+        (loop for b from synth-count below n do
+          (let* ((eb (aref effs b))
+                 (invs (getf eb :cache-invalidates))
+                 (fls (getf eb :cache-flushes))
+                 (drs (getf eb :drains)))
+            (when (and (null (getf eb :writes)) (or invs fls drs))
+              ;; Preceding writers/dirties/in-flight reads stay before B
+              (loop for u from synth-count below b do
+                (let ((eu (aref effs u)))
+                  (unless (getf eu :post-op)
+                    (when (or (and fls (intersection fls (getf eu :cache-dirties) :test #'equal))
+                              (and invs (or (getf eu :cache-dirties)
+                                            (and isa
+                                                 (some (lambda (mw)
+                                                         (intersection invs (cmd-caches-for-mem isa mw :read) :test #'equal))
+                                                       (getf eu :mem-writes)))))
+                              (and drs (getf eu :mem-reads) (member (getf eu :queue) drs :test #'equal)))
+                      (add-edge u b)))))
+              ;; Subsequent cache/memory readers (and cross-queue writers) stay after B
+              (loop for v from (+ b 1) below n do
+                (let ((ev (aref effs v)))
+                  (when (or (and invs (intersection invs (getf ev :cache-reads) :test #'equal))
+                            (and fls isa
+                                 (some (lambda (mr)
+                                         (intersection fls (cmd-caches-for-mem isa mr :write) :test #'equal))
+                                       (getf ev :mem-reads)))
+                            (and drs (getf ev :mem-writes)
+                                 (not (member (getf ev :queue) drs :test #'equal))))
+                    (add-edge b v)))))))
 
         ;; 3. Scope constraints (:opens, :closes, :inside, :forbids)
         (let ((scopes (make-hash-table :test #'equal)))
@@ -641,9 +711,9 @@
                            ;; OP or an :inside op or CL feeds F -> must follow CL
                            ((reaches-p op (list f))
                             (add-edge cl f))
-                           ;; Pure cache invalidator (no drain/flush) -> before OP
+                           ;; Pure cache invalidator (no drain/flush): preserve position relative to scope pair
                            ((and (getf (aref effs f) :cache-invalidates) (not (getf (aref effs f) :drains)))
-                            (add-edge f op))
+                            (if (> f cl) (add-edge cl f) (add-edge f op)))
                            ;; Drain, flush, or declared :post-op fence/release -> after CL
                            ((or (getf (aref effs f) :drains)
                                 (getf (aref effs f) :cache-flushes)
@@ -801,7 +871,7 @@
              (ivec (coerce all-items 'vector))
              (evec (make-array n)))
         (dotimes (i n) (setf (aref evec i) (cmd-resolve-item isa (aref ivec i))))
-        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec ctx (length synth))
+        (multiple-value-bind (adj indeg) (cmd-build-dag all-items evec ctx (length synth) isa)
           (let* ((order (cmd-topo-sort n adj indeg evec))
                  (out nil)
                  (open-pos nil)        ; alist ((scope pos dirty stale in-flight) ...)
