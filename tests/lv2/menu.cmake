@@ -24,7 +24,7 @@ foreach(which menu kit hang)
     xspe_lv2_program(${OUT}/${which}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
         -isystem ${rt}/common/inc -I${rt}/unix -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
         -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE
-        -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x40000000u -DCTIL_LV2_LISP_HOST -Wno-unused-variable -Wno-unused-label
+        -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x20000000u -DCTIL_LV2_LISP_HOST -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${defs}
         -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${OUT}/lisp.c ${CMAKE_CURRENT_LIST_DIR}/menu.c)
 endforeach()
