@@ -2407,6 +2407,24 @@
             (:sat "a host float result may be a NaN")
             (t "host float results' NaN unknown (past the SAT budget)"))))))
 
+  (defun proved-answer (context)
+    "(:proved) with the exact cases the proof trusts (:exact) and HOST-FLOAT-LEMMA's (:lemma) under CONTEXT, or
+     (:unknown why) when such a case fails its samples in this run (fexact.lisp)"
+    (let ((lemma (host-float-lemma context))
+          (failed (and *prove-exact*
+                       (let ((checked (fexact-check)))
+                         (remove-if (lambda (c) (let ((e (cdr (assoc c checked :test #'string=)))) (and e (= (car e) 0))))
+                                    *prove-exact*)))))
+      (if failed
+          (list :unknown (format nil "it trusts exact cases whose samples differ or were not taken: ~{~A~^, ~}"
+                                 (mapcar (lambda (c) (let ((e (cdr (assoc c (fexact-check) :test #'string=))))
+                                                       (if e (format nil "~A (~D of ~D differ)" c (car e) (cdr e))
+                                                           (format nil "~A (not sampled)" c))))
+                                         (reverse failed))))
+          (append (list :proved)
+                  (and *prove-exact* (list :exact (reverse *prove-exact*)))
+                  (and lemma (list :lemma lemma))))))
+
   (defun miter (differ assume &key sides assume-test)
     "solve DIFFER (a literal) under ASSUME and memory as a function; a proof
      with float forms says which exact cases it used (:exact) and whether
@@ -2423,22 +2441,7 @@
                        :unsat)
                   (aig-sat-memo (aig-and differ context) *prove-budget*))))
       (case r
-        (:unsat (let ((lemma (host-float-lemma context))
-                      ;; each exact case the proof trusted, sampled in this run (fexact.lisp)
-                      (failed (and *prove-exact*
-                                   (let ((checked (fexact-check)))
-                                     (remove-if (lambda (c) (let ((e (cdr (assoc c checked :test #'string=))))
-                                                              (and e (= (car e) 0))))
-                                                *prove-exact*)))))
-                  (if failed
-                      (list :unknown (format nil "it trusts exact cases whose samples differ or were not taken: ~{~A~^, ~}"
-                                             (mapcar (lambda (c) (let ((e (cdr (assoc c (fexact-check) :test #'string=))))
-                                                                   (if e (format nil "~A (~D of ~D differ)" c (car e) (cdr e))
-                                                                       (format nil "~A (not sampled)" c))))
-                                                     (reverse failed))))
-                      (append (list :proved)
-                              (and *prove-exact* (list :exact (reverse *prove-exact*)))
-                              (and lemma (list :lemma lemma))))))
+        (:unsat (proved-answer context))
         (:sat (refute sides assume-test))
         (t (list :unknown)))))
 
@@ -2642,23 +2645,7 @@
       (multiple-value-bind (a2 b2 assume2 n) (core::abstract-common-field-exprs a b assume fields #'simp (and (fboundp 'field-immediate-range) (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
         (when (> n 0) (let* ((*prove-abstract-common* nil) (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots :assume assume2 :isa isa))) (when (eq (car r) :proved) (return-from prove-same r))))))
     (let ((sr (core::prove-small-field-split a b fields assume #'simp (lambda (as2 rf) (static-pre-unsat-p as2 rf reg-width slots isa)) (lambda (a2 b2 rf as2) (prove-same a2 b2 :fields rf :reg-width reg-width :slots slots :assume as2 :isa isa)) #'static-sides-proved))) (when sr (return-from prove-same sr)))
-    (labels ((miter-result (context)
-             (let ((lemma (host-float-lemma context))
-                   (failed (and *prove-exact*
-                                (let ((checked (fexact-check)))
-                                  (remove-if (lambda (c) (let ((e (cdr (assoc c checked :test #'string=))))
-                                                           (and e (= (car e) 0))))
-                                             *prove-exact*)))))
-               (if failed
-                   (list :unknown (format nil "it trusts exact cases whose samples differ or were not taken: ~{~A~^, ~}"
-                                          (mapcar (lambda (c) (let ((e (cdr (assoc c (fexact-check) :test #'string=))))
-                                                                (if e (format nil "~A (~D of ~D differ)" c (car e) (cdr e))
-                                                                    (format nil "~A (not sampled)" c))))
-                                                  (reverse failed))))
-                   (append (list :proved)
-                           (and *prove-exact* (list :exact (reverse *prove-exact*)))
-                           (and lemma (list :lemma lemma))))))
-           (prove-slices (va vb context slice-w sides assume-test &optional (refute-p t))
+    (labels ((prove-slices (va vb context slice-w sides assume-test &optional (refute-p t))
              (labels ((solve-range (lo width sw)
                         (let* ((diff (bv-slice-differ va vb lo width))
                                (r (aig-sat-memo (aig-and diff context) *prove-budget*)))
@@ -2727,7 +2714,7 @@
                            (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
                                  (sr nil))
                              (setq sr (prove-slices va vb context 32 sides assume))
-                             (if (eq sr :unsat) (miter-result context) sr))
+                             (if (eq sr :unsat) (proved-answer context) sr))
                            r))))))))
       (let ((r (or
                 ;; a division on each side (a guest's, a host's under a guarded divisor): as uninterpreted functions
