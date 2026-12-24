@@ -52,9 +52,9 @@
         (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
 
 ;; UNVERIFIED: Switch 2 MLE stub
-(defipc-command "nn::chat::IUserService" 3 "Cmd3"
+(defipc-command "nn::chat::IUserService" 3 "OpenVirtualCameraShimScopedObject"
   rc-ok)
 
 ;; UNVERIFIED: Switch 2 MLE stub
-(defipc-command "nn::chat::IUserShimScopedObject" 2 "Cmd2"
+(defipc-command "nn::chat::IUserShimScopedObject" 2 "AttachToRoomInfoChangedEvent"
   rc-ok)

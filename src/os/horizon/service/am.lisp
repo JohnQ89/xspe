@@ -2518,7 +2518,8 @@
   :out-objects ((out-obj0 "nn::am::service::ISystemProcessCommonFunctions"))
   (sysmisc-give out-obj0 "nn::am::service::ISystemProcessCommonFunctions"))
 
-(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 460 "Cmd460"
+;; UNVERIFIED: the name, as Liz gave it on 2026-12-24
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 460 "GetAppletAlternativeFunctions"
   :out-objects ((out-obj0 "nn::am::service::IAppletAlternativeFunctions"))
   (sysmisc-give out-obj0 "nn::am::service::IAppletAlternativeFunctions"))
 

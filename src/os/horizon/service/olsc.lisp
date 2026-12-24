@@ -154,7 +154,7 @@
   :outs ((out-raw (bytes #x1 1)))
   (sysh-zero-out out-raw 1) rc-ok)
 
-(defipc-command "nn::olsc::srv::IDaemonController" 13 "Cmd13"
+(defipc-command "nn::olsc::srv::IDaemonController" 13 "Unknown13_20_0_0_Plus"
   :out-objects ((out-obj0 "xspe::stub::IObject") (out-obj1 "xspe::stub::IObject"))
   (si-seq (sysmisc-give out-obj0 "xspe::stub::IObject") (sysmisc-give out-obj1 "xspe::stub::IObject")))
 
@@ -364,7 +364,8 @@
   :outs ((out-raw (bytes #x8 8)))
   (sysh-zero-out out-raw 8) rc-ok)
 
-(defipc-command "nn::olsc::srv::IOlscServiceForSystemService" 1000 "Cmd1000"
+;; UNVERIFIED: the name, as Liz gave it on 2026-12-24
+(defipc-command "nn::olsc::srv::IOlscServiceForSystemService" 1000 "UpdateIssueOld"
   :buffers ((buf0 #x5))
   :out-objects ((out-obj0 "xspe::stub::IObject"))
   (sysmisc-give out-obj0 "xspe::stub::IObject"))
@@ -541,7 +542,8 @@
   :outs ((out-raw (bytes #x4 4)))
   (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
 
-(defipc-command "nn::olsc::srv::IRemoteStorageController" 27 "Cmd27"
+;; UNVERIFIED: the name, as Liz gave it on 2026-12-24
+(defipc-command "nn::olsc::srv::IRemoteStorageController" 27 "GetDataInfoV2"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x38 8)))
   (sysh-zero-out out-raw 56) rc-ok)

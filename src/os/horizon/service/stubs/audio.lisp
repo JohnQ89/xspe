@@ -164,31 +164,33 @@
 (defipc-command "nn::audio::detail::ISpatialDownmixOutputModeManager" 0 "Cmd0"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 0 "Cmd0"
+;; UNVERIFIED: the names of nn::audio::devmgr's and nn::audio::sysmix's commands, as Liz gave them on 2026-12-24;
+;; IUserSession's 500 is a guess. A command that still says CmdN has no name that we know
+(defipc-command "nn::audio::devmgr::IUserSession" 0 "ListVirtualOutputDevices"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 100 "Cmd100"
+(defipc-command "nn::audio::devmgr::IUserSession" 100 "GetDefaultVirtualOutputDevice"
   :unserved t :nosig t :firmware "0.0.0+")
 
 (defipc-command "nn::audio::devmgr::IUserSession" 200 "Cmd200"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 300 "Cmd300"
+(defipc-command "nn::audio::devmgr::IUserSession" 300 "IsVirtualOutputDeviceStreamFormatSupported"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 401 "Cmd401"
+(defipc-command "nn::audio::devmgr::IUserSession" 401 "GetVirtualOutputDeviceProperties"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 500 "Cmd500"
+(defipc-command "nn::audio::devmgr::IUserSession" 500 "AcquireVirtualOutputDeviceStateEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
 (defipc-command "nn::audio::devmgr::IUserSession" 600 "Cmd600"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 700 "Cmd700"
+(defipc-command "nn::audio::devmgr::IUserSession" 700 "AttachStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSession" 800 "Cmd800"
+(defipc-command "nn::audio::devmgr::IUserSession" 800 "DetachStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
 (defipc-command "nn::audio::devmgr::IUserSession" 900 "Cmd900"
@@ -218,56 +220,56 @@
 (defipc-command "nn::audio::devmgr::IUserSession" 2301 "Cmd2301"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::devmgr::IUserSessionManager" 0 "Cmd0"
+(defipc-command "nn::audio::devmgr::IUserSessionManager" 0 "OpenUserSession"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 0 "Cmd0"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 0 "OpenStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 1 "Cmd1"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 1 "CloseStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 2 "Cmd2"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 2 "GetStreamState"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 3 "Cmd3"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 3 "GetStreamGain"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 4 "Cmd4"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 4 "SetStreamGain"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 5 "Cmd5"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 5 "AcquireStreamStateChangeEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 6 "Cmd6"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 6 "ReleaseStreamStateChangeEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 7 "Cmd7"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 7 "AcquireStreamDataEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 8 "Cmd8"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 8 "ReleaseStreamDataEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 9 "Cmd9"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 9 "ClockStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 10 "Cmd10"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 10 "PrimeStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 11 "Cmd11"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 11 "PurgeStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IExternalStreamSession" 12 "Cmd12"
+(defipc-command "nn::audio::sysmix::IExternalStreamSession" 12 "RenameStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IUserSession" 1 "Cmd1"
+(defipc-command "nn::audio::sysmix::IUserSession" 1 "CreateStream"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IUserSession" 2 "Cmd2"
+(defipc-command "nn::audio::sysmix::IUserSession" 2 "EngageStreams"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IUserSession" 3 "Cmd3"
+(defipc-command "nn::audio::sysmix::IUserSession" 3 "DisengageStreams"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::sysmix::IUserSessionManager" 0 "Cmd0"
+(defipc-command "nn::audio::sysmix::IUserSessionManager" 0 "OpenUserSession"
   :unserved t :nosig t :firmware "0.0.0+")
