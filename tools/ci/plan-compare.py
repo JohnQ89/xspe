@@ -9,9 +9,10 @@ set's plans is counted by instruction, and by the conditions of its variants (in
   cheaper, dearer   the same conditions at another price
   new               conditions, or an instruction, that only NEW has (its conditions are named when it has one variant)
   lost              an instruction, or conditions with none new beside them, that only OLD has; also a file or a set that NEW lacks
-  refused           an instruction without a plan on both sides, for another reason
-  not judged        everything else that differs, by name: conditions cut otherwise, another body at the same price, an
-                    instruction that is no longer searched, a tile that changed or is gone and still in use, each file that is
+  refused           an instruction without a plan on both sides, for another reason; or one with plans, less refused than before
+  not judged        everything else that differs, by name: conditions cut otherwise, another body at the same price, a
+                    body that leaves cases out now, an instruction with plans of which something else is refused, one that is
+                    no longer searched, a tile that changed or is gone and still in use, each file that is
                     no list of an instruction set's plans
 
 Prints a table in Markdown, each name of what is lost, dearer or not judged, and the first N of the others. Exit 0: all was
@@ -118,6 +119,10 @@ def parts(forms):
     return plans, refusals, items(tiles), (forms[0], let[2:], setq[1], var)
 
 
+def reason(refusal):
+    return words(refusal[-1]).strip('"')[:90]
+
+
 def nodes(x):
     """each list and word within X"""
     seen, todo = set(), [x]
@@ -128,6 +133,11 @@ def nodes(x):
             if isinstance(y, tuple):
                 todo.extend(y)
     return seen
+
+
+def gaps(body):
+    """the choices in BODY, (... :static TEST THEN ELSE), of which one branch is no plan"""
+    return {x for x in nodes(body) if isinstance(x, tuple) and ':STATIC' in x and NIL in x[x.index(':STATIC') + 2:]}
 
 
 def variants(a, b):
@@ -141,6 +151,8 @@ def variants(a, b):
         p, q = collections.Counter(new[k]) - collections.Counter(old[k]), collections.Counter(old[k]) - collections.Counter(new[k])
         if {x for x, _ in p} & {x for x, _ in q}:
             said.append(('not judged', 'another body at the same price'))
+        if set().union(*(gaps(x) for _, x in p)) - set().union(*(gaps(x) for _, x in q)):
+            said.append(('not judged', 'a body that leaves cases out now'))
         p, q = sorted(x for x, _ in new[k]), sorted(x for x, _ in old[k])
         up += [(x - y, y, x) for x, y in zip(p, q) if x > y]
         cheaper = cheaper or any(x < y for x, y in zip(p, q))
@@ -168,6 +180,10 @@ def differences(new, old):
         if i in new[0] and i in old[0]:
             for kind, text in dict.fromkeys(variants(new[0][i], old[0][i])) if new[0][i] != old[0][i] else ():
                 d[kind].append(text + '\t' + name if kind in WHY else name + text)
+            if new[1].get(i, []) != old[1].get(i, []):
+                more = [x for x in new[1].get(i, []) if x not in old[1].get(i, [])]
+                d['not judged' if more else 'refused'].append('%s\t%s' % (
+                    'refused in part: ' + reason(more[0]) if more else 'refused in part before, and not now', name))
         elif i in new[0]:
             only = new[0][i][0][1] if len(new[0][i]) == 1 else ()
             d['new'].append(name + (', only for %s' % ' '.join(sorted(map(words, only))).replace('COMMON-LISP:', '') if only else ''))
@@ -176,7 +192,7 @@ def differences(new, old):
         elif i not in new[1]:
             d['not judged'].append('refused before, and not searched now\t' + name)
         elif new[1][i] != old[1].get(i):
-            d['refused'].append('%s\t%s' % (words(new[1][i][0][-1]).strip('"')[:90], name))
+            d['refused'].append('%s\t%s' % (reason(new[1][i][0]), name))
     if new[2] != old[2]:
         used, tiles = nodes(tuple(v[2] for e in new[0].values() for v in e)), set(new[2])
         d['not judged'] += ['a tile changed or gone, and in use\t' + words(t[0]) for t in old[2] if t not in tiles and t[0] in used]
@@ -203,10 +219,10 @@ def compare(job):
             return name, file, 'same plans', {}
         x, y = parts(x), parts(y)
         if y and not x:
-            raise ValueError('NEW has no plans in it, and OLD has')
+            raise ValueError('OLD is a list of plans, and NEW is none, or is one of another form')
         d = differences(x, y) if x and y else {'not judged': ['no list of plans\tthe whole file']}
-    except (ValueError, TypeError, IndexError) as e:    # an exit here would leave the pool waiting
-        return name, file, 'unreadable', {'why': str(e)}
+    except Exception as e:    # each: a traceback ends in 1, which says "lost", and an exit here would leave the pool waiting
+        return name, file, 'unreadable', {'why': '%s: %s' % (type(e).__name__, e)}
     return name, file, 'differs' if d else 'same plans', d
 
 

@@ -20,6 +20,7 @@ def file(plans, notes='((ISA.T::HALT "no case"))', tiles=TILES, does='(setq V (c
 ADD = '(ISA.T::ADD (504 ((= ISA.T::RC 0) (/= ISA.T::RD 0)) (((:GPR ISA.T::RD) :OP ISA.X::ADD :I64 (:I64 :I64))) NIL))'
 SUB = '(ISA.T::SUB (252 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 0)) NIL) (756 ((= ISA.T::RC 1)) (((:GPR ISA.T::RD) :LEAF 1)) NIL))'
 MUL = '(ISA.T::MUL (100 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 0)) NIL) (200 ((= ISA.T::RC 0)) (((:GPR ISA.T::RD) :LEAF 1)) NIL))'
+PICK = '(ISA.T::SEL (504 NIL (((:GPR ISA.T::RD) :STATIC (= ISA.T::RC 0) (:LEAF 0) (:LEAF 1))) NIL))'
 BASE = file(ADD + ' ' + SUB)
 # the same with labels, a shared tail and a condition that stands twice, in another order
 SHARED = file('(ISA.T::ADD . #1=((504 ((/= ISA.T::RD . #2=(0)) (= ISA.T::RC . #2#) (/= ISA.T::RD 0)) (((:GPR . #3=(ISA.T::RD)) '
@@ -50,6 +51,13 @@ CASES = [  # what, NEW, OLD, exit, words that must stand in what it prints, word
     ('another body', BASE.replace(':LEAF 1)', ':LEAF NIL)'), BASE, 3, ['another body at the same price: sub'], [FINE]),
     ('another body beside a cheaper variant', BASE.replace(':LEAF 1)', ':LEAF NIL)').replace('(252 ', '(1 '), BASE, 3,
      ['**Cheaper**', 'another body at the same price: sub'], [FINE]),
+    ('cheaper, and a case left out', file(PICK.replace('(504 ', '(252 ').replace('(:LEAF 1))', 'NIL)')), file(PICK), 3,
+     ['**Cheaper**', 'a body that leaves cases out now: sel'], [FINE]),
+    ('cheaper, and the case was out before', file(PICK.replace('(504 ', '(252 ').replace('(:LEAF 1))', 'NIL)')), file(PICK.replace('(:LEAF 1))', 'NIL)')), 0,
+     ['**Cheaper**', FINE], []),
+    ('a case refused beside a plan', file(ADD, '((ISA.T::ADD "no covering of one of its cases"))'), file(ADD, 'NIL'), 3,
+     ['refused in part: no covering of one of its cases: add', 'Not judged'], [FINE]),
+    ('and refused no more', file(ADD, 'NIL'), file(ADD, '((ISA.T::ADD "no covering of one of its cases"))'), 0, ['refused in part before, and not now: add', FINE], []),
     ('variants in another order', file(MUL), file('(ISA.T::MUL ' + ' '.join(reversed(['(100' + MUL.split('(100')[1].split(' (200')[0],
                                                                                     '(200' + MUL.split('(200')[1][:-1]])) + ')'), 3, ['in another order: mul'], [FINE]),
     ('refused for another reason', file(ADD, '((ISA.T::HALT "past the budget"))'), file(ADD), 0, ['**Refused**', 'past the budget: halt', FINE], []),
@@ -59,14 +67,15 @@ CASES = [  # what, NEW, OLD, exit, words that must stand in what it prints, word
     ('a tile changed that a plan uses', file(ADD, tiles=TILES.replace(':OP 1', ':OP 7')), file(ADD), 3, ['in use: ISA.X::ADD'], [FINE]),
     ('the plans go elsewhere', file(ADD, does='(setq V p)'), file(ADD), 3, ['what the file does with its plans'], [FINE]),
     ('another kind of file', OTHER.replace('1025', '999999'), OTHER, 3, ['no list of plans: the whole file', 'Not judged'], [FINE]),
-    ('empty', '', BASE, 2, ['NEW has no plans in it, and OLD has'], [FINE]),
-    ('cut after its first form', HEAD, BASE, 2, ['NEW has no plans in it'], [FINE]),
-    ('cut before its last form', BASE[:BASE.index('(setq W')], BASE, 2, ['NEW has no plans in it'], [FINE]),
+    ('empty', '', BASE, 2, ['OLD is a list of plans, and NEW is none, or is one of another form'], [FINE]),
+    ('cut after its first form', HEAD, BASE, 2, ['OLD is a list of plans, and NEW is none, or is one of another form'], [FINE]),
+    ('cut before its last form', BASE[:BASE.index('(setq W')], BASE, 2, ['OLD is a list of plans, and NEW is none, or is one of another form'], [FINE]),
     ('cut within a list', BASE[:-20], BASE, 2, ['the file ends within a list'], [FINE]),
     ('a label that is not there', BASE.replace(':LEAF 1', ':LEAF #7#'), BASE, 2, ['#7# stands before what it names'], [FINE]),
     ('no text', BASE.encode() + b'\xff', BASE, 2, ['cannot be read', 'a.lisp in s:'], [FINE]),
     ('a price that is none', BASE.replace('(756 ', '(X '), BASE, 2, ['SUB has a variant that is no (price'], [FINE]),
 ]
+SHUT = None    # a file that nobody may read
 TREES = [  # what, NEW, OLD, each {set: {file: text}}, arguments, then as above
     ('no set in common', {'s': {'a.lisp': BASE}}, {'t': {'a.lisp': BASE}}, [], 2, ['no set * in common'], []),
     ('a file new', {'s': {'a.lisp': BASE, 'b.lisp': BASE}}, {'s': {'a.lisp': BASE}}, [], 0, ['Only in NEW: `b.lisp`', FINE], []),
@@ -76,6 +85,7 @@ TREES = [  # what, NEW, OLD, each {set: {file: text}}, arguments, then as above
     ('a set lost', {'s': {'a.lisp': BASE}}, {'s': {'a.lisp': BASE}, 't': {'a.lisp': BASE}}, [], 1, ['sets that only OLD has: t', 'Something is lost.'], [FINE]),
     ('but not asked for', {'s': {'a.lisp': BASE}}, {'s': {'a.lisp': BASE}, 't': {'a.lisp': BASE}}, ['--kits', 's*'], 0, [FINE], ['only OLD']),
     ('each lost name', {'s': {'a.lisp': file('')}}, {'s': {'a.lisp': BASE}}, ['--names', '1'], 1, ['add, in 1', 'sub, in 1'], ['more']),
+    ('a file that cannot be opened', {'s': {'a.lisp': SHUT}}, {'s': {'a.lisp': BASE}}, [], 2, ['cannot be read', 'a.lisp in s:'], [FINE]),
     ('the first of the others', {'s': {'a.lisp': BASE}}, {'s': {'a.lisp': file('')}}, ['--names', '1'], 0, ['and 1 more', FINE], []),
 ]
 
@@ -86,8 +96,13 @@ def run(new, old, args):
             for s, files in sets.items():
                 os.makedirs(os.path.join(d, side, s, 'planfiles'))
                 for f, text in files.items():
-                    with open(os.path.join(d, side, s, 'planfiles', f), 'wb') as o:
-                        o.write(text if isinstance(text, bytes) else text.encode())
+                    path = os.path.join(d, side, s, 'planfiles', f)
+                    with open(path, 'wb') as o:
+                        o.write(text if isinstance(text, bytes) else (text or '').encode())
+                    if text is SHUT:
+                        os.chmod(path, 0)
+                        if os.access(path, os.R_OK):    # root may read it all the same
+                            return None
         r = subprocess.run([sys.executable, SCRIPT, os.path.join(d, 'new'), os.path.join(d, 'old')] + args, capture_output=True, text=True, timeout=60)
         return r.returncode, r.stdout + r.stderr
 
@@ -97,6 +112,9 @@ def main():
     trees = [(w, {'s': {'a.lisp': n}}, {'s': {'a.lisp': o}}, [], c, h, x) for w, n, o, c, h, x in CASES] + TREES
     for what, new, old, args, code, has, hasnot in trees:
         got = run(new, old, args)
+        if got is None:
+            print('not tried here: %s' % what)
+            continue
         bad = ['exit %d, not %d' % (got[0], code)] if got[0] != code else []
         bad += ['no "%s"' % h for h in has if h not in got[1]] + ['"%s"' % h for h in hasnot if h in got[1]]
         if bad:
