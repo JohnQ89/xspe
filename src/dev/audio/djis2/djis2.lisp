@@ -194,37 +194,40 @@
   (djis2-sync-irq d)
   nil)
 
+;;; ---- the four voices: signed 16-bit PCM from DMEM, one sample a frame ----------------------------------
+
+(defun djis2-fetch (d ch)
+  "channel CH's sample at its position in DMEM"
+  (declare (type djis2 d) (type u32 ch))
+  (let ((a (logand (+ (aref (djis2-ch-base d) ch) (* (aref (djis2-ch-pos d) ch) 2)) #x7FFFF))
+        (dmem (djis2-dmem d)))
+    (declare (type u32 a))
+    (sext 16 (logior (aref dmem a) (ash (aref dmem (logand (+ a 1) #x7FFFF)) 8)))))
+
+;; control: bit 0 runs, bit 1 loops; the end of a channel that does not loop raises IRQ_FRAME
+(defvoice djis2-voice (ch 4)
+  (:while (and (logbitp 0 (aref (djis2-ch-ctrl d) ch)) (> (aref (djis2-ch-len d) ch) 0)) :silent)
+  (:sample (aref (dch-out (djis2-voices d)) ch) (setf (aref (dch-out (djis2-voices d)) ch) (djis2-fetch d ch)))
+  (:wave (aref (dch-out (djis2-voices d)) ch) (aref (djis2-ch-gain d) ch) :shift -15)   ; the Q15 gain
+  (:set (aref (dch-out (djis2-voices d)) ch)                                           ; what the channel gave
+        (aud-q15 (aref (dch-out (djis2-voices d)) ch) (aref (djis2-ch-gain d) ch)))
+  (:every (aref (djis2-ch-len d) ch) :up (aref (djis2-ch-pos d) ch))
+  (:while (not (logbitp 1 (aref (djis2-ch-ctrl d) ch))))
+  (:set (aref (djis2-ch-ctrl d) ch) (logand (aref (djis2-ch-ctrl d) ch) (lognot 1)))
+  (:do (setf (djis2-irq-stat d) (logior (djis2-irq-stat d) 4))))
+
 (defun djis2-tick (d &optional (frames 1))
   "Advance FRAMES PCM frames, mixing enabled DMEM channels via core AUD-Q15 / AUD-SAT16."
   (declare (type djis2 d) (type u32 frames))
   (when (= (logand (djis2-ctrl d) 1) 0)
     (setf (djis2-last-out d) 0)
     (return-from djis2-tick 0))
-  (let ((dmem (djis2-dmem d))
-        (out 0))
+  (let ((out 0))
     (declare (type s32 out))
     (dotimes (f frames)
       (let ((acc 0))
         (declare (type s32 acc))
-        (dotimes (ch 4)
-          (let ((cctrl (aref (djis2-ch-ctrl d) ch))
-                (clen (aref (djis2-ch-len d) ch)))
-            (when (and (logbitp 0 cctrl) (> clen 0))
-              (let* ((pos (aref (djis2-ch-pos d) ch))
-                     (baddr (logand (+ (aref (djis2-ch-base d) ch) (* pos 2)) #x7FFFF))
-                     (raw (logior (aref dmem baddr)
-                                  (ash (aref dmem (logand (+ baddr 1) #x7FFFF)) 8)))
-                     (smp (aud-q15 (sext 16 raw) (aref (djis2-ch-gain d) ch))))
-                (setf (aref (dch-out (djis2-voices d)) ch) smp)
-                (setq acc (+ acc smp))
-                (let ((npos (+ pos 1)))
-                  (if (>= npos clen)
-                      (if (logbitp 1 cctrl)
-                          (setf (aref (djis2-ch-pos d) ch) 0)
-                          (setf (aref (djis2-ch-pos d) ch) 0
-                                (aref (djis2-ch-ctrl d) ch) (logand cctrl (lognot 1))
-                                (djis2-irq-stat d) (logior (djis2-irq-stat d) 4)))
-                      (setf (aref (djis2-ch-pos d) ch) npos)))))))
+        (voices-sound (djis2-voice) acc)
         (setq out (aud-sat16 (aud-q15 acc (djis2-master-gain d))))
         (setf (djis2-last-out d) out
               (djis2-samples-out d) (+ (djis2-samples-out d) 1))))
