@@ -90,9 +90,28 @@ list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/rdnaexec.lisp ${CMAKE_CURRENT_LI
 set(XSPE_ISEL_FAMILY_rdna gpu)
 # its pairs' family as a guest: GCN's and RDNA's onto SPIR-V share src/isel/amdspv.lisp and amdspvt.lisp
 set(XSPE_ISEL_GUEST_FAMILY_rdna amd)
-# the cost model the ROCm host prices its tiles with (cost.lisp; cost/<vendor>/<family>/<chip>.lisp, by
-# tools/costgen from ucas: opcodes at their classes' prices). XSPE_RDNA_COST: the chip, navi22 (the RX 6700 XT)
-set(XSPE_RDNA_COST amd/rdna2/navi22 CACHE STRING "the RDNA cost model: src/isa/rdna/cost/<vendor>/<family>/<chip>.lisp")
+# the cost model of the ROCm host's tiles and of the raw AMD host's plans. The raw host's is the table of
+# XSPE_RDNA_MODEL's chip or of its nearest relative (cmake/rdnaplans.cmake); the ROCm host prices an opcode without a
+# row out, so it keeps navi22, which has one for each of its integer tiles
+include(${PROJECT_SOURCE_DIR}/cmake/rdnaplans.cmake)
+if(XSPE_GPU STREQUAL "amdgpu")
+    xspe_rdna_cost_for(xspe_rdna_cost_default xspe_rdna_cost_why ${XSPE_RDNA_MODEL} ${xspe_rdna_opcodes})
+else()
+    set(xspe_rdna_cost_default amd/rdna2/navi22)
+    set(xspe_rdna_cost_why "the ROCm host's, whatever the model")
+endif()
+if(COMMAND xspe_model_key)
+    xspe_model_key(XSPE_RDNA_COST ${xspe_rdna_cost_default} "the RDNA cost model: src/isa/rdna/cost/<vendor>/<family>/<chip>.lisp")
+else()
+    set(XSPE_RDNA_COST ${xspe_rdna_cost_default} CACHE STRING "the RDNA cost model: src/isa/rdna/cost/<vendor>/<family>/<chip>.lisp")
+endif()
+if(NOT XSPE_RDNA_COST STREQUAL xspe_rdna_cost_default)
+    set(xspe_rdna_cost_why "set by hand")
+endif()
+if(XSPE_GPU MATCHES "^(amdgpu|rocm|vk-rocm)$" AND NOT xspe_rdna_cost_logged STREQUAL "${XSPE_RDNA_MODEL} ${XSPE_RDNA_COST}")
+    set(xspe_rdna_cost_logged "${XSPE_RDNA_MODEL} ${XSPE_RDNA_COST}")
+    message(STATUS "RDNA prices: ${XSPE_RDNA_COST} for ${XSPE_RDNA_MODEL} (${xspe_rdna_cost_why})")
+endif()
 if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${XSPE_RDNA_COST}.lisp)
     message(FATAL_ERROR "XSPE_RDNA_COST=${XSPE_RDNA_COST}: no src/isa/rdna/cost/${XSPE_RDNA_COST}.lisp")
 endif()

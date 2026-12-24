@@ -222,6 +222,8 @@ xspe_eval_test(rdna_pm4_inval_gfx12 ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${
 add_test(NAME rdna_model_auto
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_model_auto
         -P ${rdna_t}/modelauto.cmake)
+# the price table that each RDNA model gets (cmake/rdnaplans.cmake)
+add_test(NAME rdna_cost_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${rdna_t}/costauto.cmake)
 # Samsung's Xclipse (src/isa/rdna/sgpu.lisp, model/xclipse*.lisp): sgpu against amdgpu on a model that is not an
 # Xclipse; each Xclipse model with its table, on the reference kernel's :sgpu answers; the steps lowered with the
 # amdgpu resolute on a host with no Xclipse (not where an amdgpu GPU is: /dev/kfd)
