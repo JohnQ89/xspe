@@ -930,12 +930,12 @@
 (defun mxgfx-mip-bh (bh rows level)
   "Per-mip block-linear height (log2 GOBs) for level LEVEL with ROWS texel rows."
   (declare (type (unsigned-byte 32) bh rows level))
-  (dev.gpu.nvgpu::mx-mip-bh bh rows level))
+  (dev.gpu.nvgpu:mx-mip-bh bh rows level))
 
 (defun mxgfx-mip-bd (bd depth level)
   "Per-mip block-linear depth (log2 GOBs) for level LEVEL with DEPTH slices."
   (declare (type (unsigned-byte 32) bd depth level))
-  (dev.gpu.nvgpu::mx-mip-bd bd depth level))
+  (dev.gpu.nvgpu:mx-mip-bd bd depth level))
 
 (defun mxgfx-target-span (width height pitch layout tile-mode bpp)
   "Guest memory byte span of a render target (linear or block-linear)."

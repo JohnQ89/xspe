@@ -1649,7 +1649,7 @@
     (present-sw-pixels-begin gfx)
     (dotimes (u 20)
       (when (= (aref *sw-tx-on* u) 1)
-        (present-sw-write-back (aref *sw-tx-address* u))))
+        (present-sw-texture-back u)))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
     ;; Prepare CPU fragment lanes lazily on the main thread before parallel tile workers run
     (present-sw-quads-p)
@@ -1869,6 +1869,14 @@
         (setq *sw-written-back* (wrap 32 (+ *sw-written-back* 1)))
         (return-from sw-write-back-slot 1))))
   0)
+
+(declaim (notinline present-sw-texture-back))
+(defun present-sw-texture-back (u)
+  "before the pixels of a draw that samples unit U: a target drawn where its texture lies goes back into the memory. A
+   machine whose addresses are not the guest's 32 bits defines it again"
+  (declare (type u32 u))
+  (present-sw-write-back (aref *sw-tx-address* u))
+  nil)
 
 (defun present-sw-write-back (address)
   "the colour or depth surface that holds guest ADDRESS, when drawn since it was last written back,

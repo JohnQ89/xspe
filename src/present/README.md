@@ -414,7 +414,8 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   the PS3's at each flip and at a sync, as its Vulkan host), each pixel through `TEXFMT-STORE-FORM`.
 - **Programs** (`swshade.lisp`): the machine's own, run on core's shading machine (`SHADE`) by the
   machine's reference interpreter. The pair defines three hooks again: `present-sw-program-begin`,
-  `present-sw-vertex` and `present-sw-fragment`; each worker has its own `SHADE` and rows
+  `present-sw-vertex` and `present-sw-fragment`, and `present-sw-pixels-begin` when its fragment program has its
+  constants and textures where the vertex program had its own; each worker has its own `SHADE` and rows
   (`(par-worker)`). The PS3's pair is `src/sys/ps3/raster.lisp` (the RSX's `VP-RUN` and `FP-RUN`).
   Not SPIR-V on the CPU: the GPU hosts translate a machine's programs into their own language, and
   the reference interpreters are what those translations are checked against already, so the CPU
@@ -429,7 +430,9 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   machine's layouts and levels (the hook `present-sw-texel-offset`: the PS3's from
   `src/isa/rsx/texture.lisp`), the level of detail of the specification (explicit, gradients, the
   biases, the sampler's clamp; mipmap modes nearest and linear), nearest and bilinear filters, every
-  address mode, the swizzle and the unit's sRGB and expand controls.
+  address mode, the swizzle and the unit's sRGB and expand controls. A machine whose textures lie in an address space
+  of their own (the Switch's, `src/sys/nx/raster.lisp`) defines `present-sw-texel-value` again, with
+  `present-sw-layout-p`, `present-sw-levels-p` and `present-sw-texture-back`.
 - **Named gaps**, each said once and counted in the closing summary: the implicit level of detail
   (a quad's derivatives: the interpreters run one fragment at a time; the compiled programs will
   run quads in lanes), cube and 3D textures, BC4 to BC7 and other codecs, other layouts, instances

@@ -29,7 +29,7 @@
     ;; block-linear GOB layout (gob.lisp)
     #:+gob-size-x+ #:+gob-size-y+ #:+gob-size+ #:+gob-block-log2-max+
     #:mx-gob-x #:mx-gob-y #:mx-bl-gobs-x #:mx-bl-block-rows #:mx-bl-block-size
-    #:mx-bl-x #:mx-bl-yz #:mx-bl-offset #:mx-bl-size
+    #:mx-bl-x #:mx-bl-yz #:mx-bl-offset #:mx-bl-size #:mx-mip-bh #:mx-mip-bd
     #:mx-band-step #:mx-stage-bl-gob-rows #:mx-stage-bl-slice
     ;; GMMU page tables (gen/gmmu.lisp, mmu.lisp)
     #:+gmmu-va-bits+ #:+gmmu-va-limit+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:mx-valid-va-p

@@ -17,6 +17,13 @@
 ;;;;       interpolated (SW-FS-IN W k c), (SW-FS-X W) ... (SW-FS-FACING W); colour target t to
 ;;;;       (SW-FS-OUT W t c), a depth it writes by SW-FS-SET-DEPTH
 ;;;;
+;;;;   (present-sw-pixels-begin gfx) between the draw's vertices and its pixels: for a machine whose
+;;;;       fragment program has its constants and textures where the vertex program had its own
+;;;;   (present-sw-layout-p layout), (present-sw-levels-p u cube), (present-sw-texel-value u level x y z
+;;;;       face), (present-sw-texture-back u) for a machine whose textures lie in an address space of
+;;;;       their own: which layouts and levels it places, a texel's value, and what becomes of a target
+;;;;       that a draw samples (swraster.lisp)
+;;;;
 ;;;; Textures: core's SHADE-SAMPLE (the hook every interpreter calls) is defined here over the draw's
 ;;;; texture units, a snapshot of the state's TEXTURE and SAMPLER groups taken when the draw begins
 ;;;; (SW-TEXTURES-TAKE), so a worker reads no state that changes. A texel is read through its
@@ -64,6 +71,7 @@
       (+sw-r-size+ "a target larger than the surface memory: the draw skipped")
       (+sw-r-viewport+ "a viewport beyond the 16384-pixel guard: the draw skipped")
       (+sw-r-layout+ "a texture layout other than linear and morton: not sampled, (0 0 0 1)")
+      (+sw-r-tex-op+ "a texture array, a depth compare, a texel fetch, gather, gradient or query, or a texture past the units: 0")
       (+sw-r-texture-rect+ "a texture drawn over a rectangle with no vertices (DRAW_TEXTURE): not drawn"))))
 
 (defmacro define-sw-reasons ()
