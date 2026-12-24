@@ -38,6 +38,7 @@
 ;;;;   (:held COND PLACE VALUE)  while COND holds PLACE is VALUE and the clock stops
 ;;;;   (:every PERIOD :down COUNTER)     one clock in PERIOD passes: COUNTER counts down and takes PERIOD at its end, so
 ;;;;                             a new period is heard when the running one is over
+;;;;   (:every LAST :through COUNTER)    COUNTER counts down to 0 and takes LAST at the clock after: LAST + 1 clocks
 ;;;;   (:every PERIOD :up COUNTER)       COUNTER counts up from 0 and is compared with PERIOD at each clock
 ;;;;   (:every LAST :match COUNTER BITS) COUNTER counts up from 0 in BITS bits; the clock at which it is LAST passes,
 ;;;;                             LAST + 1 clocks after the one before; a LAST that it has gone past is met after the wrap
@@ -153,13 +154,14 @@
             (:every
              (case b
                (:down `((if (<= ,c 1) (progn (setf ,c ,a) ,@then) (setf ,c (- ,c 1)))))
+               (:through `((if (= ,c 0) (progn (setf ,c ,a) ,@then) (setf ,c (- ,c 1)))))
                (:up `((let ((,n (+ ,c 1)))
                         (declare (type u32 ,n))
                         (if (>= ,n ,a) (progn (setf ,c 0) ,@then) (setf ,c ,n)))))
                (:match `((if (/= ,c ,a)
                              (setf ,c (logand (+ ,c 1) ,(voice-mask (fourth args))))
                              (progn (setf ,c 0) ,@then))))
-               (t (error "DEFVOICE ~S: ~S counts neither :down nor :up nor :match" who (first lines)))))
+               (t (error "DEFVOICE ~S: ~S counts neither :down, :through, :up nor :match" who (first lines)))))
             (:toggle `((setf ,a (logxor ,a 1)) ,@(if (eq b :rising) `((when (= ,a 1) ,@then)) then)))
             (:shift
              (let ((in (fourth args)))
@@ -264,7 +266,7 @@
             (:from (setq clock args))
             (:held (push (list (second args) word args periods gates clock) out)
              (setq gates (append gates (list `(not ,a)))))
-            (:every (setq periods (append periods (list (if (eq (second args) :match) `(+ ,a 1) `(max 1 ,a))))))
+            (:every (setq periods (append periods (list (if (member (second args) '(:match :through)) `(+ ,a 1) `(max 1 ,a))))))
             (:let (let ((new (mapcar (lambda (v) (cons (first v) (voice-put lets (third v)))) args)))
                     (setq lets (append new lets))))
             (:branch (dolist (m (voice-moves args nil periods gates clock)) (push m out)))

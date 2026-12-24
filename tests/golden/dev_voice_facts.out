@@ -1,0 +1,52 @@
+(SN-TONE 2): 40 said, 40 counted; amplitude 1026 said, level -1026 to 1026
+(SN-TONE 3): 40 said, 40 counted; amplitude 1026 said, level -1026 to 1026
+(SN-TONE 100): 40 said, 40 counted; amplitude 1026 said, level -1026 to 1026
+(SN-TONE 1023): 40 said, 40 counted; amplitude 1026 said, level -1026 to 1026
+(SN-NOISE 4): 50 said, 50 counted; amplitude 648 said, level -648 to 648
+(SN-NOISE 6): 50 said, 50 counted; amplitude 648 said, level -648 to 648
+(SN-NOISE 7): 50 said, 50 counted; amplitude 648 said, level -648 to 648
+(AY-TONE 1): 20 said, 20 counted; amplitude 936 said, level -936 to 936
+(AY-TONE 2): 20 said, 20 counted; amplitude 936 said, level -936 to 936
+(AY-TONE 300): 20 said, 20 counted; amplitude 936 said, level -936 to 936
+(AY-TONE 4095): 20 said, 20 counted; amplitude 936 said, level -936 to 936
+(AY-NOISE 0): 60 said, 60 counted
+(AY-NOISE 1): 60 said, 60 counted
+(AY-NOISE 31): 60 said, 60 counted
+(AY-ENVELOPE 1): 6 said, 6 counted
+(AY-ENVELOPE 9): 6 said, 6 counted
+(AY-ENVELOPE 260): 6 said, 6 counted
+(TIA-CHANNEL 0): 40 said, 40 counted; amplitude 9 said, level 0 to 9
+(TIA-CHANNEL 1): 40 said, 40 counted; amplitude 9 said, level 0 to 9
+(TIA-CHANNEL 31): 40 said, 40 counted; amplitude 9 said, level 0 to 9
+(POKEY-CHANNEL 0 0 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 0 40 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 0 255 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 1 0 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 1 40 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 1 255 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 64 0 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 64 40 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+(POKEY-CHANNEL 64 255 SQUARE): 5 said, 5 counted; amplitude 1536 said, level -1536 to 1536
+AUDC 160: SQUARE
+AUDC 32: SQUARE
+AUDC 192: NOISE
+AUDC 128: NOISE
+(WSG-VOICE 1000): 19 said, 20 counted
+(WSG-VOICE 65536): 20 said, 20 counted
+(WSG-VOICE 262143): 19 said, 20 counted
+(TOY 0): 10 said, 10 counted; amplitude 12 said, level 0 to 12
+(TOY 1): 10 said, 10 counted; amplitude 12 said, level 0 to 12
+(TOY 6): 10 said, 10 counted; amplitude 12 said, level 0 to 12
+SN-TONE hides nothing
+SN-NOISE hides nothing
+AY-TONE hides nothing
+AY-NOISE hides nothing
+AY-ENVELOPE hides nothing
+TIA-CHANNEL hides (KINDS)
+POKEY-POLYS hides nothing
+POKEY-BASE hides (KINDS NUM)
+POKEY-CHANNEL hides nothing
+WSG-VOICE hides nothing
+TOY hides nothing
+0 wrong
+[exit 0]
