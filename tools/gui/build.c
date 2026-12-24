@@ -1027,14 +1027,22 @@ static int cc_works(const char *cc, const char *out, int next)
 	}
 	fclose(f);
 	char *argv[] = {(char *)cc, "-o", exe, src, NULL};
-	rc = run_capture(argv, NULL, NULL, NULL, 0);
+	char *said = NULL, *wrong = NULL;
+	rc = run_capture(argv, NULL, &said, &wrong, 0);
+	/* gcc without a word: the cc1 that it started ended before main, as Windows found no DLL for it (0xC0000135) */
+	const char *words = !said || *said || *wrong ? "its messages are above"
+			    : GUI_PATH_DOS  ? "it printed nothing, as gcc does when Windows does not find a DLL of its: the whole "
+					      "folder of the compiler must be there and on the PATH, not its .exe alone"
+					    : "it printed nothing";
+	printf("%s%s", said ? said : "", wrong ? wrong : "");
+	free(said);
+	free(wrong);
 	if (rc && next) {
-		printf("-- passed over: %s cannot make a program of CMakeFiles/cctest.c: exit status %d (its messages are above)\n",
-		       cc, rc);
+		printf("-- passed over: %s cannot make a program of CMakeFiles/cctest.c: exit status %d (%s)\n", cc, rc, words);
 	} else if (rc) {
 		snprintf(conf_err, sizeof conf_err, "the C compiler cannot make a program of CMakeFiles/cctest.c: exit "
 			 "status %d", rc);
-		printf("error: %s (%s, its messages are above)\n", conf_err, cc);
+		printf("error: %s (%s, %s)\n", conf_err, cc, words);
 	} else {
 		printf("-- Check for working C compiler: %s - works\n", cc);
 		cc_ptr = 0;
