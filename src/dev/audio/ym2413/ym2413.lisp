@@ -111,10 +111,6 @@
       (aref *opll-regs* (logand idx 7))
       (aref *opll-patches* (+ (ash (logand inst #x0F) 3) (logand idx 7)))))
 
-(defun opll-atten (val atten10)
-  (declare (type s32 val) (type u32 atten10))
-  (fm-atten val atten10 768))
-
 (defun ym2413-write-addr (reg)
   (declare (type u8 reg))
   (setq *opll-addr* (logand reg #x3F)
@@ -211,123 +207,102 @@
              (setf (aref *opll-eg-state* slot) 0)))))))
   nil)
 
-(defun opll-step-noise ()
-  (let* ((n *opll-noise*)
-         (b (logand (logxor n (ash n -14) (ash n -15) (ash n -22)) 1)))
-    (declare (type u32 n b))
-    (setq *opll-noise* (logior (ash n -1) (ash b 22)))
-    (logand n 1)))
+;;; ---- the two operators, as DEFFM asks for them ------------------------------------------------------------------
 
-(defun opll-step-channel (ch tick-eg)
-  "step melodic 2-operator FM channel CH (0..8) and return signed sample"
-  (declare (type u32 ch) (type u8 tick-eg))
-  (let* ((r10 (aref *opll-regs* (+ #x10 ch)))
-         (r20 (aref *opll-regs* (+ #x20 ch)))
-         (r30 (aref *opll-regs* (+ #x30 ch)))
-         (inst (logand (ash r30 -4) #x0F))
-         (vol (logand r30 #x0F))
-         (fnum (logior r10 (ash (logand r20 1) 8)))
-         (blk (logand (ash r20 -1) 7))
-         (sus (logand (ash r20 -5) 1))
-         (p0 (opll-patch-byte inst 0))
-         (p1 (opll-patch-byte inst 1))
-         (p2 (opll-patch-byte inst 2))
-         (p3 (opll-patch-byte inst 3))
-         (p4 (opll-patch-byte inst 4))
-         (p5 (opll-patch-byte inst 5))
-         (p6 (opll-patch-byte inst 6))
-         (p7 (opll-patch-byte inst 7))
-         (s0 (ash ch 1))
-         (s1 (+ s0 1))
-         (base-inc (ash fnum blk))
-         (inc0 (ash (* base-inc (aref *opll-mult* (logand p0 #x0F))) -2))
-         (inc1 (ash (* base-inc (aref *opll-mult* (logand p1 #x0F))) -2)))
-    (declare (type u32 r10 r20 r30 inst vol fnum blk sus p0 p1 p2 p3 p4 p5 p6 p7 s0 s1 base-inc inc0 inc1))
-    ;; Advance phases
-    (setf (aref *opll-phase* s0) (logand (+ (aref *opll-phase* s0) inc0) #xFFFFF)
-          (aref *opll-phase* s1) (logand (+ (aref *opll-phase* s1) inc1) #xFFFFF))
-    ;; Advance envelope generators
-    (when (/= tick-eg 0)
-      (opll-step-slot-eg s0 (ash p4 -4) (logand p4 #x0F) (ash p6 -4) (logand p6 #x0F)
-                         (logand (ash p0 -5) 1) sus)
-      (opll-step-slot-eg s1 (ash p5 -4) (logand p5 #x0F) (ash p7 -4) (logand p7 #x0F)
-                         (logand (ash p1 -5) 1) sus))
-    (if (= (aref *opll-eg-state* s1) 0)
-        0
-        (let* ((fb (logand p3 7))
-               (fb-mod (fm-feedback fb (aref *opll-fb0* ch) (aref *opll-fb1* ch) 9))
-               (mod-p (logand (+ (ash (aref *opll-phase* s0) -12) fb-mod) #xFF))
-               (mod-raw (fm-sine mod-p (logand (ash p3 -3) 1)))
-               (mod-att (+ (aref *opll-eg* s0) (ash (logand p2 #x3F) 3)))
-               (mod-out (opll-atten mod-raw mod-att))
-               (car-p (logand (+ (ash (aref *opll-phase* s1) -12) (ash mod-out -4)) #xFF))
-               (car-raw (fm-sine car-p (logand (ash p3 -4) 1)))
-               (car-att (+ (aref *opll-eg* s1) (ash vol 5))))
-          (declare (type u32 fb mod-p mod-att car-p car-att) (type s32 fb-mod mod-raw mod-out car-raw))
-          (setf (aref *opll-fb1* ch) (aref *opll-fb0* ch)
-                (aref *opll-fb0* ch) (fm-clamp16 mod-out))
-          (opll-atten car-raw car-att)))))
+(defmacro opll-patch (ch idx)
+  "byte IDX of channel CH's instrument"
+  `(opll-patch-byte (logand (ash (aref *opll-regs* (+ #x30 ,ch)) -4) #x0F) ,idx))
 
-(defun opll-step-rhythm (tick-eg)
-  "step 5-channel rhythm section (BD, SD, TOM, TCY, HH) and return signed mix"
-  (declare (type u8 tick-eg))
-  (let ((acc 0)
-        (nbit (opll-step-noise))
-        (v-bd  (logand (aref *opll-regs* #x36) #x0F))
-        (v-hh  (logand (ash (aref *opll-regs* #x37) -4) #x0F))
-        (v-sd  (logand (aref *opll-regs* #x37) #x0F))
-        (v-tom (logand (ash (aref *opll-regs* #x38) -4) #x0F))
-        (v-tcy (logand (aref *opll-regs* #x38) #x0F)))
-    (declare (type s32 acc) (type u32 nbit v-bd v-hh v-sd v-tom v-tcy))
-    ;; Decay envelopes for 5 rhythm voices (BD, SD, TOM, TCY, HH)
-    (when (/= tick-eg 0)
-      (dotimes (k 5)
-        (let ((e (aref *opll-rhy-env* k)))
-          (declare (type u32 e))
-          (when (< e 1023)
-            (let ((rate (cond ((= k 0) 10) ((= k 1) 18) ((= k 2) 14) ((= k 3) 8) (t 24))))
-              (declare (type u32 rate))
-              (setf (aref *opll-rhy-env* k) (min 1023 (+ e rate))))))))
-    ;; BD (k=0): low-frequency sine thump
-    (when (< (aref *opll-rhy-env* 0) 768)
-      (setf (aref *opll-rhy-phase* 0) (logand (+ (aref *opll-rhy-phase* 0) 1400) #xFFFFF))
-      (setq acc (+ acc (opll-atten (fm-sine (ash (aref *opll-rhy-phase* 0) -12) 0)
-                                   (+ (aref *opll-rhy-env* 0) (ash v-bd 5))))))
-    ;; SD (k=1): white noise burst
-    (when (< (aref *opll-rhy-env* 1) 768)
-      (setq acc (+ acc (opll-atten (if (/= nbit 0) 3072 -3072)
-                                   (+ (aref *opll-rhy-env* 1) (ash v-sd 5))))))
-    ;; TOM (k=2): medium pitched sine
-    (when (< (aref *opll-rhy-env* 2) 768)
-      (setf (aref *opll-rhy-phase* 2) (logand (+ (aref *opll-rhy-phase* 2) 3200) #xFFFFF))
-      (setq acc (+ acc (opll-atten (fm-sine (ash (aref *opll-rhy-phase* 2) -12) 0)
-                                   (+ (aref *opll-rhy-env* 2) (ash v-tom 5))))))
-    ;; TCY (k=3) & HH (k=4): metallic noise
-    (when (< (aref *opll-rhy-env* 3) 768)
-      (setq acc (+ acc (opll-atten (if (/= nbit 0) 2400 -2400)
-                                   (+ (aref *opll-rhy-env* 3) (ash v-tcy 5))))))
-    (when (< (aref *opll-rhy-env* 4) 768)
-      (setq acc (+ acc (opll-atten (if (/= nbit 0) 2000 -2000)
-                                   (+ (aref *opll-rhy-env* 4) (ash v-hh 5))))))
-    acc))
+(defun opll-inc (ch slot)
+  "what operator SLOT of channel CH goes on by: F-number and block, times its multiplier"
+  (declare (type u32 ch slot))
+  (let* ((r20 (aref *opll-regs* (+ #x20 ch)))
+         (fnum (logior (aref *opll-regs* (+ #x10 ch)) (ash (logand r20 1) 8)))
+         (base (ash fnum (logand (ash r20 -1) 7))))
+    (declare (type u32 r20 fnum base))
+    (ash (* base (aref *opll-mult* (logand (opll-patch ch slot) #x0F))) -2)))
 
-(defun ym2413-step ()
-  "advance YM2413 by one FM sample (~49716 Hz at 3.579545 MHz / 72)"
-  (setq *opll-eg-div* (logand (+ *opll-eg-div* 1) 3))
-  (let* ((tick-eg (if (= *opll-eg-div* 0) 1 0))
-         (rhy-on (/= (logand (aref *opll-regs* #x0E) #x20) 0))
-         (n-mel (if rhy-on 6 9))
-         (mix 0))
-    (declare (type u8 tick-eg) (type u32 n-mel) (type s32 mix))
-    (dotimes (ch n-mel)
-      (setq mix (+ mix (opll-step-channel ch tick-eg))))
-    (when rhy-on
-      (setq mix (+ mix (opll-step-rhythm tick-eg))))
-    (setq *opll-out* (fm-clamp16 (ash mix -1))))
-  nil)
+(defun opll-wave (ph att silent half)
+  "the sine at 8-bit phase PH, its negative half cut when HALF is 1, attenuated; silent from SILENT on"
+  (declare (type u32 ph att silent) (type u8 half))
+  (fm-atten (fm-sine ph half) att silent))
 
-(defun ym2413-sample ()
-  "current signed 16-bit mono sample (-32768..+32767)"
-  *opll-out*)
+(defmacro opll-eg-op (egs states op ar dr sl rr eg-type sus)
+  "OPLL-STEP-SLOT-EG in the order that DEFFM calls it; its arrays are the two it names"
+  (declare (ignore egs states))
+  `(opll-step-slot-eg ,op ,ar ,dr ,sl ,rr ,eg-type ,sus))
 
-(defsoundchip ym2413 :divider 72 :reset (ym2413-reset) :step (ym2413-step) :out ((ym2413-sample)))
+;; The feedback goes in unshifted and the modulator's output >> 4: said as FB 5 with the input shifted -4, which is
+;; the same floor. The modulator's output is kept in the feedback as it is: a quarter sine times its attenuation
+;; never leaves 16 bits, so the clamp that stood there never acted.
+(deffm opll-fm (ch 9 slot 2)
+  (:algorithm 0 (((0) (1))))
+  (:feedback (logand (opll-patch ch 3) 7) 5 *opll-fb0* *opll-fb1*)
+  (:phase *opll-phase* (opll-inc ch slot) -4)
+  (:level (if (= slot 0) (logand (opll-patch ch 2) #x3F) (ash (logand (aref *opll-regs* (+ #x30 ch)) #x0F) 2))
+          *opll-eg* 768)
+  (:wave (opll-wave (logand (ash (opll-patch ch 3) (- (+ 3 slot))) 1)) 8)
+  (:envelope *opll-eg-state* opll-eg-op
+             (ash (opll-patch ch (+ 4 slot)) -4) (logand (opll-patch ch (+ 4 slot)) #x0F)
+             (ash (opll-patch ch (+ 6 slot)) -4) (logand (opll-patch ch (+ 6 slot)) #x0F)
+             (logand (ash (opll-patch ch slot) -5) 1) (logand (ash (aref *opll-regs* (+ #x20 ch)) -5) 1))
+  (:envelope-while (= *opll-eg-div* 0))
+  (:gate (/= (aref *opll-eg-state* (+ (* ch 2) 1)) 0)))
+
+;;; ---- the voices: nine melodic channels, or six and the five drums -------------------------------------------------
+
+(defmacro opll-rhythm-p () `(logbitp 5 (aref *opll-regs* #x0E)))
+
+(defvoice opll-clock ()                 ; the envelopes every fourth sample
+  (:set *opll-eg-div* (logand (+ *opll-eg-div* 1) 3)))
+
+(defvoice opll-noise ()                 ; goes on only while the drums are on; clocked after them
+  (:while (opll-rhythm-p))
+  (:shift *opll-noise* :right 23
+          (logand (logxor *opll-noise* (ash *opll-noise* -14) (ash *opll-noise* -15) (ash *opll-noise* -22)) 1)))
+
+(defvoice opll-drum-decay (k 5)         ; BD, SD, TOM, TCY, HH, each at its own rate
+  (:while (opll-rhythm-p))
+  (:while (= *opll-eg-div* 0))
+  (:while (< (aref *opll-rhy-env* k) 1023))
+  (:set (aref *opll-rhy-env* k)
+        (min 1023 (+ (aref *opll-rhy-env* k) (cond ((= k 0) 10) ((= k 1) 18) ((= k 2) 14) ((= k 3) 8) (t 24))))))
+
+(defvoice opll-channel (ch 9)
+  (:while (or (< ch 6) (not (opll-rhythm-p))) :silent)
+  (:fm out (opll-fm ch))
+  (:wave out 1))
+
+(defvoice opll-bd ()                    ; a low sine
+  (:while (and (opll-rhythm-p) (< (aref *opll-rhy-env* 0) 768)) :silent)
+  (:set (aref *opll-rhy-phase* 0) (logand (+ (aref *opll-rhy-phase* 0) 1400) #xFFFFF))
+  (:level (opll-wave (ash (aref *opll-rhy-phase* 0) -12)
+                     (+ (aref *opll-rhy-env* 0) (ash (logand (aref *opll-regs* #x36) #x0F) 5)) 768 0)))
+
+(defvoice opll-sd ()                    ; noise
+  (:while (and (opll-rhythm-p) (< (aref *opll-rhy-env* 1) 768)) :silent)
+  (:square (logbitp 0 *opll-noise*)
+           (fm-atten 3072 (+ (aref *opll-rhy-env* 1) (ash (logand (aref *opll-regs* #x37) #x0F) 5)) 768)))
+
+(defvoice opll-tom ()                   ; a middle sine
+  (:while (and (opll-rhythm-p) (< (aref *opll-rhy-env* 2) 768)) :silent)
+  (:set (aref *opll-rhy-phase* 2) (logand (+ (aref *opll-rhy-phase* 2) 3200) #xFFFFF))
+  (:level (opll-wave (ash (aref *opll-rhy-phase* 2) -12)
+                     (+ (aref *opll-rhy-env* 2) (ash (logand (ash (aref *opll-regs* #x38) -4) #x0F) 5)) 768 0)))
+
+(defvoice opll-tcy ()                   ; metallic noise
+  (:while (and (opll-rhythm-p) (< (aref *opll-rhy-env* 3) 768)) :silent)
+  (:square (logbitp 0 *opll-noise*)
+           (fm-atten 2400 (+ (aref *opll-rhy-env* 3) (ash (logand (aref *opll-regs* #x38) #x0F) 5)) 768)))
+
+(defvoice opll-hh ()
+  (:while (and (opll-rhythm-p) (< (aref *opll-rhy-env* 4) 768)) :silent)
+  (:square (logbitp 0 *opll-noise*)
+           (fm-atten 2000 (+ (aref *opll-rhy-env* 4) (ash (logand (ash (aref *opll-regs* #x37) -4) #x0F) 5)) 768)))
+
+;; one FM sample a step (~49716 Hz at 3.579545 MHz / 72); the mix is halved and clipped to 16 bits
+(defsoundchip ym2413 :divider 72 :reset (ym2413-reset) :step (ym2413-step) :out ((ym2413-sample))
+  :voices (opll-clock opll-drum-decay
+           (:shift -1 opll-channel opll-bd opll-sd opll-tom opll-tcy opll-hh)
+           opll-noise)        ; last: the drums read its bit before it moves
+  :latch *opll-out* :clip 16)

@@ -59,6 +59,16 @@
       (when (/= (ym2413-sample) 0) (setq nz-rhy (+ nz-rhy 1))))
     (chk "rhy-nz" (if (> nz-rhy 100) 1 0) 1))
 
+  ;; 5. The snare alone: each sample's sign is the noise bit from before it moves
+  (ym2413-reset)
+  (wr #x37 #x00)
+  (wr #x0E #x28)
+  (let ((signs 0))
+    (dotimes (i 24)
+      (ym2413-step)
+      (setq signs (+ (* signs 2) (if (> (ym2413-sample) 0) 1 0))))
+    (chk "snare-noise" signs 8388610))
+
   (format t "dev_ym2413: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2413 failed")))
 
