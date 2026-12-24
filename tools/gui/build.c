@@ -902,10 +902,42 @@ static int run_graph(Graph *g, Node *root, int jobs)
 
 /* ---- the compiler ---- */
 
-static char *which(const char *name)
+static char cc_layer[PATH_MAX]; /* the first compiler of MSYS2's or Cygwin's POSIX layer that was passed over */
+
+/* PATH is a C compiler that can make a kit: on Windows not one of the POSIX layer, whose programs are not Windows' */
+static int cc_runs(const char *path)
+{
+	if (!prog_runs(path))
+		return 0;
+	char *argv[] = {(char *)path, "-dumpmachine", NULL}, *out = NULL;
+	int layer = GUI_PATH_DOS && run_capture(argv, NULL, &out, NULL, 1) == 0 && out && prog_posix_layer(out);
+	free(out);
+	if (layer && !cc_layer[0])
+		snprintf(cc_layer, sizeof cc_layer, "%s", path);
+	return !layer;
+}
+
+static char *which_cc(const char *name, const char *list)
 {
 	char out[PATH_MAX];
-	return prog_find(name, getenv("PATH"), GUI_PATH_DOS, prog_runs, out, sizeof out) ? xstrdup(out) : NULL;
+	return prog_find(name, list, GUI_PATH_DOS, cc_runs, out, sizeof out) ? xstrdup(out) : NULL;
+}
+
+/* the folder of the compiler CC first on the PATH: on Windows its own programs, and those it makes, find their DLLs there */
+static void cc_folder_first(const char *cc)
+{
+	size_t parent, last;
+	const char *old = getenv("PATH");
+	path_split(cc, GUI_PATH_DOS, &parent, &last);
+	if (!GUI_PATH_DOS || !parent || (old && !strncmp(old, cc, parent) && (old[parent] == ';' || !old[parent])))
+		return;
+	size_t size = parent + (old ? strlen(old) : 0) + 2;
+	char *path = malloc(size);
+	if (!path)
+		return;
+	snprintf(path, size, "%.*s%s%s", (int)parent, cc, old ? ";" : "", old ? old : "");
+	setenv("PATH", path, 1);
+	free(path);
 }
 
 /* CMAKE_C_COMPILER_ID and CMAKE_C_COMPILER_VERSION from the compiler's own words */
@@ -1051,22 +1083,42 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 		if (!strncmp(*d, "CMAKE_C_COMPILER=", 17))
 			ccdef = *d + 17;
 	char *cc = NULL;
+	cc_layer[0] = 0;
 	if (ccdef && !strcmp(ccdef, "xcc")) {
 		cc = find_xcc(o->self);
 	} else {
 		static const char *const names[] = {"cc", "gcc", "clang"};
-		if (ccdef && *ccdef)
-			cc = which(ccdef);
-		for (size_t i = 0; !cc && !(ccdef && *ccdef) && i < sizeof names / sizeof *names; i++)
-			cc = which(names[i]);
-		if (!cc && !(ccdef && *ccdef)) {
-			cc = find_xcc(o->self);
-			if (cc)
-				printf("-- no cc, gcc or clang on the PATH: the C compiler is xcc, %s\n", cc);
+		const size_t n = sizeof names / sizeof *names;
+		char bins[PATH_MAX];
+		if (ccdef && *ccdef) {
+			cc = which_cc(ccdef, getenv("PATH"));
+			if (cc && strpbrk(ccdef, "/\\"))
+				cc_folder_first(cc);
+		} else {
+			for (size_t i = 0; !cc && i < n; i++)
+				cc = which_cc(names[i], getenv("PATH"));
+			if (!cc && cc_layer[0] && prog_msys_bins(cc_layer, bins, sizeof bins)) {
+				for (size_t i = 0; !cc && i < n; i++)
+					cc = which_cc(names[i], bins);
+				if (cc) {
+					printf("-- %s makes programs of MSYS2, not of Windows: the C compiler is %s\n", cc_layer, cc);
+					cc_folder_first(cc);
+				}
+			}
+			if (!cc && !cc_layer[0]) {
+				cc = find_xcc(o->self);
+				if (cc)
+					printf("-- no cc, gcc or clang on the PATH: the C compiler is xcc, %s\n", cc);
+			}
 		}
 	}
 	if (!cc) {
-		if (ccdef && *ccdef)
+		if (cc_layer[0])
+			printf("error: %s makes programs of MSYS2 or Cygwin, not of Windows, and so no kit. Install a C compiler for "
+			       "Windows, MSYS2's of UCRT64 (pacman -S mingw-w64-ucrt-x86_64-gcc) or llvm-mingw, and put the folder of "
+			       "its gcc.exe or clang.exe on the PATH\n",
+			       cc_layer);
+		else if (ccdef && *ccdef)
 			printf("error: no C compiler: -D CMAKE_C_COMPILER=%s was not found\n", ccdef);
 		else
 			printf("error: no C compiler: none of cc, gcc and clang is on the PATH, nor xcc beside this program "

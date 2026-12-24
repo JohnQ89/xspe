@@ -102,9 +102,53 @@ static int prog_cases(void)
 	return bad;
 }
 
+/* Windows with MSYS2, whose cc of the POSIX layer (C:/msys64/usr/bin) build.c passes over: the search goes on along the
+   PATH, and then in the folders of MSYS2's other compilers */
+static const char *const msys_files[] = {"C:/msys64/usr/bin/cc.exe", "C:/msys64/usr/bin/gcc.exe", "C:/msys64/ucrt64/bin/gcc.exe",
+					 "D:/llvm/bin/cc.exe", NULL};
+static int in_msys(const char *path) { return in_files(path) && !strstr(path, "/usr/bin/"); }
+
+static int msys_cases(void)
+{
+	static const struct {
+		const char *name, *cc, *list, *want;
+	} c[] = {
+		{"cc", NULL, "C:\\msys64\\usr\\bin;D:\\llvm\\bin", "D:/llvm/bin/cc.exe"},
+		{"cc", NULL, "C:\\msys64\\usr\\bin", ""},
+		{"C:/msys64/usr/bin/cc.exe", NULL, "D:\\llvm\\bin", ""},
+		{"gcc", "C:/msys64/usr/bin/cc.exe", NULL, "C:/msys64/ucrt64/bin/gcc.exe"},
+		{"cc", "C:/msys64/usr/bin/cc.exe", NULL, ""},
+		{"gcc", "C:/cygwin/bin/cc.exe", NULL, ""},
+		{"gcc", "C:/msys64/usr/bin/x/cc.exe", NULL, ""},
+	};
+	static const char *const machines[] = {"x86_64-pc-msys\n", "x86_64-pc-cygwin\n", "x86_64-w64-mingw32\n",
+					       "x86_64-w64-windows-gnu\n", "aarch64-w64-windows-gnu\n", "x86_64-pc-linux-gnu\n"};
+	int bad = 0;
+	char out[128], bins[128];
+	files = msys_files;
+	for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+		const char *list = c[i].list;
+		if (c[i].cc)
+			list = prog_msys_bins(c[i].cc, bins, sizeof bins) ? bins : "";
+		prog_find(c[i].name, list, 1, in_msys, out, sizeof out);
+		if (strcmp(out, c[i].want)) {
+			printf("FAIL MSYS2 \"%s\" on \"%s\": found \"%s\", want \"%s\"\n", c[i].name, list, out, c[i].want);
+			bad++;
+		}
+	}
+	for (size_t i = 0; i < sizeof machines / sizeof machines[0]; i++)
+		if (!prog_posix_layer(machines[i]) != (i > 1)) {
+			printf("FAIL the POSIX layer: %s", machines[i]);
+			bad++;
+		}
+	if (!bad)
+		printf("prog: the compiler of MSYS2's POSIX layer is passed over\n");
+	return bad;
+}
+
 int main(void)
 {
-	int bad = prog_cases();
+	int bad = prog_cases() + msys_cases();
 	size_t n = sizeof cases / sizeof cases[0];
 	for (size_t i = 0; i < n; i++) {
 		const char *p = cases[i].path;

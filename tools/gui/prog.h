@@ -50,6 +50,26 @@ static inline int prog_find(const char *name, const char *list, int dos, ProgRun
 	return 0;
 }
 
+/* MACHINE, a compiler's answer to -dumpmachine, is the POSIX layer of MSYS2 or Cygwin: what it makes is no program of
+   Windows (x86_64-pc-msys, x86_64-pc-cygwin; of Windows: x86_64-w64-mingw32) */
+static inline int prog_posix_layer(const char *machine) { return strstr(machine, "-msys") || strstr(machine, "-cygwin"); }
+
+/* the folders of MSYS2's compilers for Windows, a PATH, by CC, its compiler of the POSIX layer (<MSYS2>/usr/bin/cc.exe);
+   0 and none when CC does not stand so */
+static inline int prog_msys_bins(const char *cc, char *out, size_t size)
+{
+	const char *at = NULL;
+	for (const char *p = cc; (p = strstr(p, "/usr/bin/")); p++)
+		at = p;
+	int n = (int)(at ? at - cc : 0), k = -1;
+	if (at && !strchr(at + 9, '/'))
+		k = snprintf(out, size, "%.*s/ucrt64/bin;%.*s/clang64/bin;%.*s/mingw64/bin", n, cc, n, cc, n, cc);
+	if (k > 0 && (size_t)k < size)
+		return 1;
+	out[0] = 0;
+	return 0;
+}
+
 /* xcc beside SELF (a dist's; libxcc.so in an Android app's native library folder, tools/dist/dist.sh), else in LIST */
 static inline int prog_xcc(const char *self, const char *list, int dos, ProgRuns *runs, char *out, size_t size)
 {
