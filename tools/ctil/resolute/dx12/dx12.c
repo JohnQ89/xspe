@@ -442,10 +442,13 @@ int CTIL_N(dx12_attach_info_queue)(ID3D12Device *dev)
 	{
 		/* Suppress clear-value mismatch noise (id=820/821): console games clear
 		 * the same render target to varying colors/depths across passes, while
-		 * keeping a default pOptimizedClearValue enables hardware fast-clear. */
+		 * keeping a default pOptimizedClearValue enables hardware fast-clear.
+		 * And the pipeline library's "no pipeline of this name" (id=971): each
+		 * pipeline is asked for there before it is made for the first time. */
 		D3D12_MESSAGE_ID deny_ids[] = {
 			D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
-			D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE
+			D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE,
+			D3D12_MESSAGE_ID_LOADPIPELINE_NAMENOTFOUND
 		};
 		D3D12_INFO_QUEUE_FILTER filter;
 		memset(&filter, 0, sizeof filter);
