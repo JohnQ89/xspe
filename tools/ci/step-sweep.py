@@ -26,7 +26,7 @@ What passes: no difference, AND every condition of the old functions and of thos
 both true and false, every clause of a CASE was taken, and each side of a MIN and a MAX. A condition that was not is named,
 and there is NO PASS. What a reader of the result has to believe instead is an option, and the output repeats it:
 
-    --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it
+    --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it. Also a parameter, by its name: ch=0,1
     --never '(= p 0)'          the condition with this text never goes the other way here, for the reason that you give in
                                the pull request
 
@@ -46,7 +46,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # what the sweep of a file takes as given, as its options
-GIVEN = {}
+GIVEN = {
+    'src/dev/audio/tiasound/tiasound.lisp': ['--among', 'ch=0,1'],
+    # 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
+    'src/dev/audio/ay8910/ay8910.lisp': ['--never', '(= next 0)'],
+}
 ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up', re.I)
 RESETS = re.compile(r'reset|power-on', re.I)
 TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|"(?:[^"\\]|\\.)*"|[^\s()\'`,"]+)')
@@ -303,7 +307,7 @@ def program(package, forms, stubs, setters, calls, rows, numbers, common, show):
   (let ((r 0))
     (dolist (op row)
       (if (integerp (car op))
-          (dotimes (i (car op)) (setq r (sweep-num (apply (aref *sweep-call* (cadr op)) (cddr op)))))
+          (dotimes (i (car op)) (setq r (sweep-mix r (sweep-num (apply (aref *sweep-call* (cadr op)) (cddr op))))))
           (funcall (aref *sweep-set* (cadr op)) (caddr op) (cadddr op))))
     (format t "r ~D ~X ~X ~X~%" n r *sweep-events* (sweep-state *sweep-show*))
     (when *sweep-show* (format t "at events~{ ~S~}~%" (reverse *sweep-shown*)))))""")
@@ -329,7 +333,7 @@ def main() -> int:
     ap.add_argument('--rows', type=int, default=4000, help='calls in the row')
     ap.add_argument('--clocks', type=int, default=3000, help='the most that one call advances by (two calls: 200 times that)')
     ap.add_argument('--shake', action='append', default=[], metavar='VAR[=HEX,HEX]', help="the file's own variable, set by the sweep too")
-    ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable ever has')
+    ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable, or a parameter, ever has')
     ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
     ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
@@ -415,10 +419,6 @@ def main() -> int:
         if '*audio-on*' in variables:  # a test's switch
             shake.setdefault('*audio-on*', '0,1')
         among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
-        for v in [*shake, *among]:
-            if v not in variables:
-                print(f'step-sweep: {v} is no variable that {file} names', file=sys.stderr)
-                return 2
         inputs += [v for v in shake if v not in inputs]
         full = lambda v: f'{home[v].lstrip("#").lstrip(":")}::{v}'
         numbers = set()
@@ -458,6 +458,11 @@ def main() -> int:
                             kinds.update((bare(p), type_of(e[1])) for p in e[2:])
             parameters[f] = [(bare(p if isinstance(p, str) else p[0]), kinds.get(bare(p if isinstance(p, str) else p[0]))) for p in ps if p != '&optional']
 
+        for v in [*shake, *among]:
+            if v not in variables and not (v in among and any(v == p for ps in parameters.values() for p, _ in ps)):
+                print(f'step-sweep: {v} is no variable or parameter that {file} names', file=sys.stderr)
+                return 2
+
         ask = '\n'.join([f'(in-package {old.package})', *[f"(format t \"~A ~D~%\" '{f} (if (fboundp '{f}) 1 0))" for f in ours],
                          *[f"(format t \"~A ~D~%\" '{v} (if (boundp '{v}) 1 0))" for v in old.declared]])
         o, e, c = run(args.ctil, root, new_side, ask + '\n', work / 'ask.lisp', args.timeout)
@@ -484,7 +489,7 @@ def main() -> int:
                 times = clocks
             for p, t in parameters[f]:
                 bits, signed = t or (8, False)
-                row.append(clocks if f in advances else value(bits, signed, None))
+                row.append(clocks if f in advances else value(bits, signed, among.get(p)))
             return f'({times} {calls.index(f)}{"".join(f" {a}" for a in row)})'
 
         rows = ['(' + call(f) + ')' for f in resets]
@@ -497,8 +502,10 @@ def main() -> int:
             # the second half is one long run, with two calls that go far: a clock a little off is heard
             if n in (args.rows * 5 // 8, args.rows * 6 // 8):
                 rows.append('(' + call(rnd.choice(advances), args.clocks * 200) + ')')
-            f = rnd.choice(resets) if resets and n < args.rows // 2 and rnd.randrange(300) == 0 else rnd.choice(others) if others and rnd.randrange(3) == 0 else rnd.choice(advances)
-            rows.append('(' + ' '.join([*row, call(f)]) + ')')
+            if resets and n < args.rows // 2 and rnd.randrange(300) == 0:
+                row.append(call(rnd.choice(resets)))
+            row += [call(rnd.choice(others)) for _ in range(rnd.randrange(min(8, 2 * len(others) + 1)))]
+            rows.append('(' + ' '.join([*row, call(rnd.choice(advances))]) + ')')
 
         old_forms = [f[2] for f in old.functions.values()]
         new_forms = [f[2] for f in new.functions.values()] + [s for f, s in new.forms if bare(f[0]).startswith(('define-machine-sound', 'defvoice', 'defsoundchip'))]

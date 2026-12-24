@@ -82,28 +82,17 @@
         (2 (logxor (logand noise 1) 1))
         (t (if (and (= (logand pulse 2) 0) (or (= (logand pulse 4) 0) (= (logand pulse 8) 8))) 1 0)))))
 
-(defun tiasound-step ()
-  "advance both channels by one audio clock (two a scanline)"
-  (dotimes (ch 2)
-    (let ((div (aref *tia-div* ch)))
-      (declare (type u8 div))
-      (if (/= div (aref *tia-audf* ch))
-          (setf (aref *tia-div* ch) (logand (+ div 1) #x1F))
-          (let* ((audc (aref *tia-audc* ch))
-                 (noise (aref *tia-noise* ch))
-                 (pulse (aref *tia-pulse* ch)))
-            (declare (type u8 audc noise pulse))
-            (setf (aref *tia-div* ch) 0
-                  (aref *tia-noise* ch) (logior (ash noise -1) (ash (tia-noise-in audc noise pulse) 4)))
-            (when (= (tia-pulse-shifts-p audc noise) 1)
-              (setf (aref *tia-pulse* ch)
-                    (logior (ash pulse -1) (ash (tia-pulse-in audc noise pulse) 3))))))))
-  nil)
+(defvoice tia-channel (ch 2)
+  (:every (aref *tia-audf* ch) :match (aref *tia-div* ch) 5)
+  (:let (audc u8 (aref *tia-audc* ch)) (noise u8 (aref *tia-noise* ch)) (pulse u8 (aref *tia-pulse* ch)))
+  (:shift (aref *tia-noise* ch) :right 5 (tia-noise-in audc noise pulse))
+  (:while (= (tia-pulse-shifts-p audc noise) 1))
+  (:shift (aref *tia-pulse* ch) :right 4 (tia-pulse-in audc noise pulse))
+  (:level (tiasound-level ch)))
 
 (defun tiasound-level (ch)
   "channel CH's level now, 0..15"
   (declare (type u8 ch))
   (if (= (logand (aref *tia-pulse* ch) 1) 0) (aref *tia-audv* ch) 0))
 
-(defsoundchip tiasound :divider 114 :reset (tiasound-reset) :step (tiasound-step)
-  :out ((+ (tiasound-level 0) (tiasound-level 1))))
+(defsoundchip tiasound :divider 114 :reset (tiasound-reset) :step (tiasound-step) :out ((tiasound-mix)) :voices (tia-channel))

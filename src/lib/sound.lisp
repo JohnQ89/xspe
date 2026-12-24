@@ -25,7 +25,8 @@
 ;;;;   :per N          N steps for each of the machine's clocks (a line)
 ;;;;   :with :frame    a step before each frame, where nobody has said what clocks it
 ;;;;
-;;;; and (NAME :level FORM) is a source without a chip: a bit or a DAC that a register holds.
+;;;; and there are two sources without a chip: (NAME :level FORM), a bit or a DAC that a register holds, and (NAME :voice VOICE),
+;;;; a voice of the board itself (DEFVOICE), whose clock is the frames.
 ;;;;
 ;;;; gives (PREFIX-POWER-ON) and (PREFIX-ADVANCE CLOCKS), and the machine's *AUDIO-ON* (0: nothing goes to the host),
 ;;;; *AUDIO-SAMPLES* and *AUDIO-NONZERO* (frames made, and those that were not silent).
@@ -90,7 +91,7 @@
 
 (defmacro define-machine-sound (prefix &rest clauses)
   (let ((who (format nil "DEFINE-MACHINE-SOUND ~A" prefix))
-        (state nil) (resets nil) (runs nil) (withs nil) (sources nil) (paced nil))
+        (state nil) (resets nil) (runs nil) (withs nil) (sources nil) (paced nil) (levels nil))
     (dolist (c clauses)
       (unless (and (consp c) (member (first c) '(:clock :chips :frames :mix :full :power-on :tick)))
         (error "~A: ~S is no clause of it" who c))
@@ -116,11 +117,16 @@
         (when (and at (not (assoc at (needed :chips)))) (error "~A: frames at ~S, which is no chip of it" who at))
         (unless (or at (and rate (not line))) (error "~A: frames need a rate and a clock in Hz, or :at a chip" who))
         (dolist (entry (needed :chips))
-          (if (eq (second entry) :level)
+          (if (member (second entry) '(:level :voice))
               (progn
                 (unless (and (= (length entry) 3) (not (eq (first entry) at)))
-                  (error "~A: ~S is a level and has no clock" who (first entry)))
-                (push (list (first entry) (third entry)) sources))
+                  (error "~A: ~S is no chip and has no clock" who (first entry)))
+                (if (eq (second entry) :level)
+                    (push (list (first entry) (third entry)) sources)
+                    (let ((level (name "~A-LEVEL" (first entry))))
+                      (push level levels)
+                      (push (list (first entry) level) sources)
+                      (setq withs (append withs (voice-sound (third entry) level))))))
               (let* ((props (cddr entry)) (c (sound-chip (second entry))) (step (getf c :step)) (paces (eq (first entry) at))
                      (every-n (getf props :every)) (per (getf props :per)) (var (name "*~A-CLOCKS*" (first entry)))
                      (run nil))
@@ -179,15 +185,17 @@
                  ,@(clause :power-on)
                  nil)
                (defun ,frame ()
-                 ,@withs
-                 (let ((left ,(sound-sum mix sources 0 saturate))
-                       ,@(when stereo `((right ,(sound-sum mix sources 1 saturate)))))
-                   (declare (type s32 left ,@(when stereo '(right))))
-                   (setq ,made (+ ,made 1))
-                   (when ,(if stereo `(or (/= left 0) (/= right 0)) `(/= left 0))
-                     (setq ,heard (+ ,heard 1)))
-                   (when (= ,on 1)
-                     (sound-frame ,(f32 'left) ,(f32 (if stereo 'right 'left)))))
+                 (let ,(mapcar (lambda (l) (list l 0)) levels)
+                   ,@(when levels `((declare (type s32 ,@levels))))
+                   ,@withs
+                   (let ((left ,(sound-sum mix sources 0 saturate))
+                         ,@(when stereo `((right ,(sound-sum mix sources 1 saturate)))))
+                     (declare (type s32 left ,@(when stereo '(right))))
+                     (setq ,made (+ ,made 1))
+                     (when ,(if stereo `(or (/= left 0) (/= right 0)) `(/= left 0))
+                       (setq ,heard (+ ,heard 1)))
+                     (when (= ,on 1)
+                       (sound-frame ,(f32 'left) ,(f32 (if stereo 'right 'left))))))
                  nil)
                (defun ,advance (clocks)
                  (declare (type u32 clocks))
