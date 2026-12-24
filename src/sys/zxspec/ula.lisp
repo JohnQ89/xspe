@@ -9,10 +9,7 @@
 
 (in-package :sys.zxspec)
 
-(declaim (type (simple-array u32 (16)) *zx-palette*)
-         (type u8 *audio-on*)
-         (type u32 *aud-buf* *aud-n*)
-         (type u64 *aud-phase* *aud-periods* *audio-samples* *audio-nonzero*))
+(declaim (type (simple-array u32 (16)) *zx-palette*))
 
 ;; Authentic 16-colour ZX Spectrum palette: 0..7 normal, 8..15 bright (#x00RRGGBB)
 (defparameter *zx-palette*
@@ -22,54 +19,21 @@
                                   #x000000 #x0000FF #xFF0000 #xFF00FF
                                   #x00FF00 #x00FFFF #xFFFF00 #xFFFFFF)))
 
-(defparameter *audio-on* 1)
-(defparameter *aud-buf* 0)
-(defparameter *aud-n* 0)
-(defparameter *aud-phase* 0)
-(defparameter *aud-periods* 0)
-(defparameter *audio-samples* 0)
-(defparameter *audio-nonzero* 0)
+;; The beeper swings 0.7 of the host's full scale about 0: the EAR bit is 0 or 7 tenths, less 0.35.
+(define-machine-sound ula-audio
+  (:clock +cpu-hz+)
+  (:chips (ear :level (if (= *ula-ear* 1) 7 0)))
+  (:frames 48000)
+  (:full 10 -0.35))
 
 (defun ula-power-on ()
   "reset ULA border, beeper, framebuffer and 48 kHz resampler"
-  (setq *ula-border* 7 *ula-ear* 0 *ula-mic* 0
-        *aud-n* 0 *aud-phase* 0 *aud-periods* 0
-        *audio-samples* 0 *audio-nonzero* 0)
+  (setq *ula-border* 7 *ula-ear* 0 *ula-mic* 0)
+  (ula-audio-power-on)
   (let ((white (aref *zx-palette* 7)))
     (declare (type u32 white))
     (dotimes (i (* +screen-w+ +screen-h+))
       (mem-write 32 (+ +screen+ (* i 4)) white :le)))
-  nil)
-
-(defun ula-audio-emit (ear)
-  "emit one 48 kHz stereo f32 frame from 1-bit ULA EAR speaker level (0 or 1)"
-  (declare (type u8 ear))
-  (setq *audio-samples* (+ *audio-samples* 1))
-  (when (/= ear 0)
-    (setq *audio-nonzero* (+ *audio-nonzero* 1)))
-  (when (= *audio-on* 1)
-    (when (= *aud-buf* 0)
-      (setq *aud-buf* (stage-alloc 2048)))
-    (let* ((s (if (= ear 1) 0.35 -0.35))
-           (bits (f32-bits s))
-           (ea (+ *aud-buf* (* 8 *aud-n*))))
-      (declare (type u32 bits ea))
-      (mem-write 32 ea bits)
-      (mem-write 32 (+ ea 4) bits))
-    (setq *aud-n* (+ *aud-n* 1))
-    (when (>= *aud-n* 256)
-      (host-audio-block 0 *aud-buf* 2 #x3F800000)
-      (host-audio-period *aud-periods*)
-      (setq *aud-periods* (+ *aud-periods* 1) *aud-n* 0)))
-  nil)
-
-(defun ula-audio-advance (tstates)
-  "advance 1-bit EAR beeper resampler by TSTATES Z80 cycles (at 3.5 MHz)"
-  (declare (type u32 tstates))
-  (setq *aud-phase* (+ *aud-phase* (* (the u64 tstates) 48000)))
-  (loop while (>= *aud-phase* +cpu-hz+) do
-    (setq *aud-phase* (- *aud-phase* +cpu-hz+))
-    (ula-audio-emit *ula-ear*))
   nil)
 
 (defun ula-render-line (scanline)
