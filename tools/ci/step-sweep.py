@@ -14,9 +14,13 @@ Compared after each call: its result (of a function that gives one), every word 
 to the host (so each frame of sound, both sides, bit for bit), the calls into other files that change something, and each
 variable that both sides name.
 
-What stands behind the file is made up, the same on both sides. A chip's step counts, its levels are numbers made of how
+What stands behind the file is made up, the same on both sides, over the other files as they are now (one that lost a name
+which the old file asks for is as it was, and that is said). A chip's step counts, its levels are numbers made of how
 often it was stepped (silence, both ends of 16 bits and past them among them, and rows in which all are silent): so a step
-too many, too few or too late is heard. Another file's function that only reads answers a number that changes between the calls, and so does guest memory.
+too many, too few or too late is heard. A function of the chip's file that steps it so and so often runs as written, over the
+step that counts; a chip that the file has and nobody steps is no pass. Another file's function that only reads answers a
+number that changes between the calls, and so does guest memory; one that changes something, itself or through another, is
+an event that both sides must have in the same order with the same arguments.
 
 Which inputs: each scalar that the file reads and another file declares. One that the file declares itself moves by the
 file's own functions; --shake '*dur*' lets the sweep set it as well (a counter that takes too long to run out), as it does
@@ -63,6 +67,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = Path(__file__).with_suffix('.txt')
 ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up|render|sample-event|(?:^|-)run$', re.I)
+ACTS = re.compile(r'\((?:setf|setq|incf|decf|push|pop|fill|replace|mem-write|say|(?:host|aud|sound)-[\w-]+)(?=[\s)])', re.I)
 RESETS = re.compile(r'reset|power-on', re.I)
 TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|"(?:[^"\\]|\\.)*"|[^\s()\'`,"]+)')
 
@@ -439,6 +444,7 @@ def program(package, unchanged, forms, stubs, setters, calls, rows, numbers, com
     out = [f'(in-package {package})', LISP, f'(setq *sweep-numbers* #({" ".join(map(str, numbers))}))']
     out += [f"(sweep-define '{f})" for f in unchanged] + ['(setq *sweep-asked* *sweep-count*)'] + [f"(sweep-define '{f})" for f in forms]
     out += [f'(setq {holds} {form})' if '::' in holds else f'(defparameter {holds} {form})' for _, holds, form in objects]
+    out.append(f'(defparameter *sweep-made* (make-array {len(stubs) + 1} :initial-element 0))')
     for k, (name, kind, chip) in enumerate(stubs):
         count = f'(aref *sweep-chips* {chip})'
         body = {
@@ -449,7 +455,7 @@ def program(package, unchanged, forms, stubs, setters, calls, rows, numbers, com
             'read': f'(sweep-answer (sweep-args (sweep-mix *sweep-epoch* {k}) args))',
             'event': f'(apply #\'sweep-event {k} args) (sweep-answer (sweep-args {k} args))',
         }[kind]
-        out.append(f"(when (fboundp '{name}) (setf (symbol-function '{name}) (lambda (&rest args) {body})))")
+        out.append(f"(if (fboundp '{name}) (setf (symbol-function '{name}) (lambda (&rest args) (incf (aref *sweep-made* {k})) {body})) (setf (aref *sweep-made* {k}) nil))")
     out.append('(defparameter *sweep-set* (vector ' + ' '.join(f'(lambda (i v) {s})' for s in setters) + '))')
     out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(lambda (&rest args) (apply '{c} args) nil)" if c in void else hands[c] if c in hands else f"(symbol-function '{c})" for c in calls) + '))')
     out.append('(defun sweep-state (&optional show) (let ((h 5)) ' + ' '.join(
@@ -467,6 +473,7 @@ def program(package, unchanged, forms, stubs, setters, calls, rows, numbers, com
     (format t "r ~D ~X ~X ~X~%" n r *sweep-events* (sweep-state *sweep-show*))
     (when *sweep-show* (format t "at events~{ ~S~}~%" (reverse *sweep-shown*)))))""")
     out.append("(let ((n 0)) (dolist (row '(" + '\n'.join(rows) + ')) (sweep-row n row) (setq n (1+ n))))')
+    out.append('(format t "m~{ ~A~}~%" (coerce *sweep-made* (quote list)))')  # how often each was called, NIL: there is none
     out.append(r'(let ((n *sweep-count*)) (dolist (x *sweep-texts*) (setq n (1- n)) (format t "~A ~D ~S~%" (if (< n *sweep-asked*) "u" "c") (aref *sweep-seen* n) x)))')
     return '\n'.join(out) + '\n'
 
@@ -523,11 +530,23 @@ def main() -> int:
         changed = set((git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split())
         new_side, old_side, texts, structs = [], [], {}, {}
         old, elsewhere = None, set()
+        before = args.was.read_text(encoding='utf-8') if args.was else git('show', f'{base}:{file}', cwd=root) or ''
+        asked = {bare(a) for form, _ in top_forms(before) for a in atoms(form)}
         for f in files:
             rel = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
             here = rel == file or str(f) == str(Path(file).resolve())
             now = f.read_text(encoding='utf-8')
             was = args.was.read_text(encoding='utf-8') if here and args.was else git('show', f'{base}:{rel}', cwd=root) if rel in changed or here else now
+            if was != now and not here and not args.lisp:
+                # both sides stand on the files as they are now, if those still have what the old file asks of them: their own change has its own
+                # run, and an old chip has no step that is made up
+                there = Text(now)
+                there = there.sources.keys() | {bare(a) for form, _ in there.forms if bare(form[0]) in ('defsoundchip', 'defvoice') for a in atoms(form)}
+                gone_there = Text(was or '').sources.keys() & asked - there
+                if gone_there:
+                    print(f'step-sweep: {rel} is as it was for the old side, which asks for {" ".join(sorted(gone_there))}')
+                else:
+                    was = now
             new_side.append(str(f))
             structs_of(now, None, structs)
             if was is not None and was != now:
@@ -537,7 +556,7 @@ def main() -> int:
                 old_side.append(str(p))
                 if not here:
                     elsewhere |= Text(was).sources.keys() | Text(now).sources.keys()
-            elif was is not None or not args.lisp and rel not in (git('ls-tree', '-r', '--name-only', base, '--', rel, cwd=root) or rel):
+            elif was is not None:
                 old_side.append(str(f))
             if here:
                 old, new = Text(was or ''), Text(now)
@@ -570,7 +589,7 @@ def main() -> int:
         chips = {}
         for t in [*texts.values(), new]:
             for c in t.chips:
-                chips[c['name']] = c
+                chips[c['name']] = c | {'package': t.package.lstrip('#').lstrip(':')}
         real = {bare(x) for x in args.real}
         for x in real - set(chips) - {Path(t).stem for t in texts}:
             print(f'step-sweep: --real {x}: {args.machine} has no such chip or file', file=sys.stderr)
@@ -587,9 +606,10 @@ def main() -> int:
                 forms = c.get(key, []) if key == ':out' else [c[key]] if key in c else []
                 # a level that is a sum: its terms are what is made up, not +
                 for form in [g for f in forms for g in (f[1:] if f[0] == '+' else [f]) if isinstance(g, list)]:
-                    if any(n == form[0] for n, _, _ in stubs):
+                    f = f'{c["package"]}::{bare(form[0])}'  # a chip need not export its step
+                    if any(n == f for n, _, _ in stubs):
                         continue
-                    stubs.append((form[0], kind, number_of))
+                    stubs.append((f, kind, number_of))
                     seen.add(bare(form[0]))
         for f in map(bare, args.made):
             if f not in old.functions:
@@ -602,11 +622,22 @@ def main() -> int:
         for t in texts.values():
             for f, (_, form, src) in t.functions.items():
                 where.setdefault(f, (t.package, form, src))
+        calls_of = {f: {bare(a) for a in atoms(form)} for f, (_, form, _) in where.items()}
+        def leading(to):  # TO and the functions that call one of them, whatever lies between
+            to = set(to)
+            while more := {f for f, c in calls_of.items() if f not in to and c & to}:
+                to |= more
+            return to
+        # a function of a chip's file that steps the chip so and so often runs as written, over the step that is made up
+        over = set()
+        for t in texts.values():
+            steps_of = {bare(c[':step'][0]) for c in t.chips if ':step' in c} & seen
+            over |= {f for f in leading(steps_of) - steps_of if f in t.functions and f in named and f not in seen}
+        seen |= over
+        acting = leading(f for f, (_, _, src) in where.items() if ACTS.search(src))
         for name in sorted(named):
             if name in where and name not in seen:
-                package, form, src = where[name]
-                acts = re.search(r'\((?:setf|setq|incf|decf|mem-write|push)\b', src)
-                stubs.append((f'{package.lstrip(":").lstrip("#:")}::{name}', 'event' if acts else 'read', 0))
+                stubs.append((f'{where[name][0].lstrip("#").lstrip(":")}::{name}', 'event' if name in acting else 'read', 0))
                 seen.add(name)
 
         # the variables: this file's own, and what it reads of others
@@ -765,6 +796,8 @@ def main() -> int:
         a, b = ([x for x in o.splitlines() if x.startswith('r ')] for o, _, _ in results)
         print(f'step-sweep: {file} of {args.machine}: {len(rows)} calls of {" ".join(calls)}')
         print(f'  varied: {" ".join(v for v in inputs if v not in fixed) or "nothing"}; made up: {" ".join(bare(s[0]) for s in stubs) or "nothing"}')
+        if over:
+            print(f'  they step a chip, and run as written: {" ".join(sorted(over))}')
         if given:
             print(f'  only handed to those: {" ".join(given)}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
@@ -805,6 +838,14 @@ def main() -> int:
                     print(f'  {name}, never at its edge (< and <= would look the same): {t}')
             bad += len(missed)
             print(f'  {name}: {len(seen_all) - len(missed)} of {len(seen_all)} conditions seen both ways')
+        # a chip whose steps nobody makes is not heard: its levels never move
+        made = [next(x for x in o.splitlines() if x.startswith('m ')).split()[1:] for o, _, _ in results]
+        for (f, kind, number_of), *n in zip(stubs, *made):
+            c = list(chips.values())[number_of]
+            for count, name in zip(n, ('old', 'new')):
+                if kind == 'step' and (c['name'] in named or {bare(a) for k in (':reset', ':step', ':out') for a in atoms(c.get(k))} & named.keys()) and count in ('0', 'NIL'):
+                    print(f'  NO PASS, {name}: {f} {"is no function there" if count == "NIL" else "was never called"}, so the chip is not heard')
+                    bad += 1
         for v in fixed:
             print(f'  NO PASS: {v} is read and not varied (its type: {types.get(v)})')
         if bad or fixed:

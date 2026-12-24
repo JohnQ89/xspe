@@ -11,8 +11,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:mem-write #:defsoundchip))
 (in-package :core)
+(defmacro defsoundchip (name &rest facts) (list 'quote (cons name facts)))
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
 (deftype u32 () '(unsigned-byte 32))
@@ -25,7 +26,8 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:s32 #:u64 #:m
 (defun host-audio-block (p e c l) (list p e c l))
 (defun host-audio-period (n) n)
 """
-BOARD = """(defpackage :board (:use :cl :core) (:export #:*crystal* #:*ring* #:board-irq #:*box* #:box #:make-box #:box-gain #:box-hold #:box-mode))
+BOARD = """(defpackage :board (:use :cl :core) (:export #:*crystal* #:*ring* #:board-irq #:*box* #:box #:make-box #:box-gain #:box-hold #:box-mode
+                                              #:board-raise #:buzz-reset #:buzz-clocks #:buzz-level))
 (in-package :board)
 (declaim (type u8 *crystal*) (type (simple-array u8 (4)) *ring*))
 (defparameter *crystal* 0)
@@ -36,6 +38,13 @@ BOARD = """(defpackage :board (:use :cl :core) (:export #:*crystal* #:*ring* #:b
 (defparameter *box* (make-box))
 (defun box-mode (b) (box-gain b))
 (defun board-irq (n) (setq *lines* (logior *lines* n)) nil)
+(defun board-raise (n) (board-irq n))
+(defparameter *buzz* 0)
+(defun buzz-reset () (setq *buzz* 0) nil)
+(defun buzz-step () (setq *buzz* (- 1 *buzz*)) nil)
+(defun buzz-level () *buzz*)
+(defun buzz-clocks (n) (dotimes (i n) (buzz-step)) nil)
+(defsoundchip buzz :divider 1 :reset (buzz-reset) :step (buzz-step) :out ((buzz-level)))
 """
 CHIP = """(defpackage :toy (:use :cl :core :board))
 (in-package :toy)
@@ -78,6 +87,14 @@ HELD = """(defpackage :toy (:use :cl :core :board))
       (setf (aref (box-hold b) 1) (logand (+ (aref (box-hold b) 1) (box-gain b)) #xFFFF)))
   nil)
 """
+# a machine that steps the board's chip, whose step has no export
+LOUD = """(defpackage :toy (:use :cl :core :board))
+(in-package :toy)
+(defun toy-step ()
+  (buzz-clocks 1)
+  (mem-write 8 0 (buzz-level))
+  nil)
+"""
 # its volumes declared by a macro of its own
 TABLE = CHIP.replace(' (type (simple-array u8 (4)) *volume*))', ')').replace(
     "(defparameter *volume* (make-array 4 :element-type 'u8 :initial-element 0))",
@@ -114,6 +131,11 @@ CASES = [
     ('the same words, by a constant that changed', STILL, [('+still+ 1)\n', '+still+ 3)\n')], ['--among', 'v=0,2,4,fe'], 1, 'NO PASS'),
     ('a table that a macro declares', TABLE, [], ['--every'], 0, 'varied: *crystal* *ring* *volume*'),
     ('a fault behind it', TABLE, [('(setf (aref *volume* 1) v)', '(setf (aref *volume* 2) v)')], [], 1, 'DIFFERENT'),
+    ('what another file does through a function', CHIP.replace('(board-irq 4)', '(board-raise 4)'), [('(board-raise 4)', '(board-raise 5)')], [], 1,
+     'DIFFERENT'),
+    ('a chip whose step is not exported', LOUD, [('(buzz-clocks 1)', '(board::buzz-step)')], [], 0, 'they step a chip, and run as written: buzz-clocks'),
+    ('that chip stepped twice', LOUD, [('(buzz-clocks 1)', '(buzz-clocks 2)')], [], 1, 'DIFFERENT'),
+    ('a chip that nobody steps', LOUD.replace('(buzz-clocks 1)', '(buzz-reset)'), [], [], 1, 'so the chip is not heard'),
     ('a struct handed in', HELD, [], ['--every', '--object', 'b=(make-box)'], 0, 'no difference'),
     ('a slot of it', HELD, [('(- (box-gain b) 1)', '(- (box-gain b) 2)')], ['--object', 'b=(make-box)'], 1, 'DIFFERENT'),
     ('an element of an array in it', HELD, [('(setf (aref (box-hold b) 1)', '(setf (aref (box-hold b) 0)')],
@@ -140,7 +162,7 @@ def main():
             (work / 'toy.lisp').write_text(new, encoding='utf-8')
             r = subprocess.run([sys.executable, str(HERE / 'step-sweep.py'), 'toy', '--ctil', str(ctil), '--root', tmp, '--file', 'toy.lisp',
                                 '--was', str(work / 'old.lisp'), '--rows', '600', '--clocks', '40',
-                                *([] if old is HELD else GIVEN), *options,
+                                *(GIVEN if '*volume*' in old else []), *options,
                                 '--lisp', *(str(work / f) for f in ('src/core/core.lisp', 'board.lisp', 'toy.lisp'))],
                                capture_output=True, text=True)
             if r.returncode != code or piece not in r.stdout:
