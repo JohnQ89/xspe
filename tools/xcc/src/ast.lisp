@@ -14,7 +14,7 @@
     '("num" "fnum" "charlit" "str" "id" "call" "index" "member" "arrow" "postinc" "postdec" "preinc" "predec"
       "addr" "deref" "plus" "neg" "bnot" "lnot" "sizeof-e" "sizeof-t" "cast" "bin" "land" "lor" "cond" "assign"
       "comma" "compound" "init" "block" "expr" "if" "while" "do" "for" "return" "break" "continue" "goto"
-      "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig")))
+      "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm")))
 
 (macrolet ((kinds ()
              `(progn ,@(loop for name in *ca-kinds* for i from 0
@@ -30,6 +30,7 @@
 (defconstant +cs-enumc+ 5) (defconstant +cs-typedef+ 6)
 (defconstant +cs-ctor-last+ 65537)
 (defconstant +cs-inl-keyword+ 1) (defconstant +cs-inl-always+ 2) (defconstant +cs-inl-never+ 4)
+(defconstant +cs-inl-gnu+ 8)
 (defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2) (defconstant +cs-attr-weak+ 4)
 (defconstant +cs-attr-used+ 8)
 

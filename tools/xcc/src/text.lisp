@@ -297,10 +297,30 @@
                        (setf (tx text (+ at n)) 0 (tx ntext) (+ at n 1) (tx nread) n)
                        at))))))))
 
-(defun text-read-file (off len)
-  "the file named by the scratch's LEN bytes at OFF as a C string in the text pool (text-read)"
+(defun text-find-cached (off len)
+  "find an already-read non-streamed file whose stored name equals the scratch's LEN bytes at OFF -> its
+   start in the text pool (setting (TX NREAD) to its length), or #xFFFFFFFF"
   (declare (type (unsigned-byte 32) off len))
-  (text-read off len 0))
+  (dotimes (k (tx nfiles))
+    (when (and (= (tx f-stream k) 0) (= (tx f-nlen k) len))
+      (let ((ns (tx f-nstart k)) (eq 1))
+        (declare (type (unsigned-byte 32) ns) (type (unsigned-byte 8) eq))
+        (dotimes (j len)
+          (when (/= (tx fnb (+ ns j)) (tx scr (+ off j)))
+            (setq eq 0)
+            (return)))
+        (when (= eq 1)
+          (setf (tx nread) (tx f-len k))
+          (return-from text-find-cached (tx f-start k))))))
+  #xFFFFFFFF)
+
+(defun text-read-file (off len)
+  "the file named by the scratch's LEN bytes at OFF as a C string in the text pool (reusing an existing
+   copy when the same path was already read)"
+  (declare (type (unsigned-byte 32) off len))
+  (let ((c (text-find-cached off len)))
+    (declare (type (unsigned-byte 32) c))
+    (if (/= c #xFFFFFFFF) c (text-read off len 0))))
 
 (defun stream-close ()
   "close the active streamed input file handle, if any"

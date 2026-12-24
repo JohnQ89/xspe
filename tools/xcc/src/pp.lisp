@@ -109,6 +109,11 @@
 (defconstant +incdirs-cap+ 256 "the -I directories")
 (defconstant +tt-cap+ 8192 "the target's text of function-like macros")
 (defconstant +embed-max+ 65536 "bytes of one #embed")
+(defconstant +pack-stk-cap+ 64 "nesting depth of #pragma pack(push)")
+(defconstant +packh-cap+ (cap "packh" 16384) "#pragma pack transitions of one unit")
+(defconstant +msav-cap+ (cap "msav" 4096) "saved macros for #pragma push_macro/pop_macro")
+(defconstant +msav-params-cap+ (* +msav-cap+ 32))
+(defconstant +known-hdr-cap+ 128 "maximum built-in prelude headers tracked per unit")
 
 (defconstant +lex-chunk-cap+ 65536 "tokens per streamed file-frame chunk in region A")
 (defconstant +lex-chunk-soft+ 49152 "soft token limit per chunk before stopping at the next logical newline")
@@ -136,7 +141,7 @@
   ;; the #if stacks
   (nconds) (live +conds-cap+ (unsigned-byte 8)) (taken +conds-cap+ (unsigned-byte 8))
   (depth)
-  (known-hdr nil (unsigned-byte 64))
+  (known-hdr +known-hdr-cap+ (unsigned-byte 8)) (known-hdr-save +known-hdr-cap+ (unsigned-byte 8))
   ;; each file's #line: what __LINE__ adds to its lines, and the name __FILE__ gives
   (lm-delta +files-cap+ (signed-byte 64)) (lm-nstart +files-cap+) (lm-nlen +files-cap+)
   (lm-has +files-cap+ (unsigned-byte 8))
@@ -147,6 +152,8 @@
   (mark)
   ;; the files read from the disk (-MD): their names, in the names of files
   (ndep) (dep-nstart +deps-cap+) (dep-nlen +deps-cap+)
+  ;; files marked #pragma once in this unit: their names, in the names of files
+  (nonce) (once-nstart +deps-cap+) (once-nlen +deps-cap+)
   ;; the object's mode (cf_pp_object), and the -D/-imacros/-include text: bytes in the text pool
   (object) (defs-start) (defs-len) (imac-start) (imac-len) (incl-start) (incl-len) (c23)
   ;; the target's function-like macros as text (pp.c's target_text)
@@ -154,23 +161,51 @@
   ;; the directories of #include "..." and non-builtin #include <...>: names, in order (cf_pp_incdirs)
   ;; incdir-sys: 0 for -I, 1 for -isystem, 2 for -iquote ("..." only); mmd: 1 for -MMD/-MM (omit -isystem deps)
   (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+) (incdir-sys +incdirs-cap+ (unsigned-byte 8))
-  (mmd) (inc-sys)
+  (mmd) (inc-sys) (inc-dir nil (signed-byte 32)) (win-p nil (unsigned-byte 8))
+  ;; per-file include-directory index (-1 main/user, 0..nincdirs-1 searched dir, 1000000 built-in prelude)
+  (f-incdir +files-cap+ (signed-byte 32))
+  ;; #pragma pack state and per-unit token-indexed transition history
+  (pack-cur) (pack-sp) (pack-stk +pack-stk-cap+) (pack-id +pack-stk-cap+)
+  (packh-base) (npackh) (packh-tok +packh-cap+) (packh-val +packh-cap+)
+  ;; #pragma push_macro / pop_macro stack
+  (nmsav) (msav-name +msav-cap+) (msav-had +msav-cap+ (unsigned-byte 8))
+  (msav-used +msav-cap+ (unsigned-byte 8)) (msav-fn +msav-cap+ (unsigned-byte 8))
+  (msav-variadic +msav-cap+ (unsigned-byte 8)) (msav-nparam +msav-cap+ (unsigned-byte 8))
+  (msav-body +msav-cap+) (msav-nbody +msav-cap+) (msav-param +msav-params-cap+)
   ;; the names pp.c's pp_syms interns
-  (s-define) (s-undef) (s-include) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef) (s-embed)
-  (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
+  (s-define) (s-undef) (s-include) (s-include-next) (s-if) (s-ifdef) (s-ifndef) (s-elif) (s-elifdef) (s-elifndef)
+  (s-embed) (s-else) (s-endif) (s-defined) (s-va) (s-pragma) (s-pragma-op) (s-has-include) (s-has-include-next)
+  (s-has-builtin) (s-line) (s-error) (s-warning) (s-hash) (s-hashhash)
   (s-lp) (s-rp) (s-comma) (s-ellipsis) (s-curline) (s-curfile))
 (defaccess pp *pp*)
 
 (defun pp-syms ()
   (setf (pp s-define) (lit-sym "define") (pp s-undef) (lit-sym "undef") (pp s-include) (lit-sym "include")
+        (pp s-include-next) (lit-sym "include_next")
         (pp s-if) (lit-sym "if") (pp s-ifdef) (lit-sym "ifdef") (pp s-ifndef) (lit-sym "ifndef")
         (pp s-elif) (lit-sym "elif") (pp s-elifdef) (lit-sym "elifdef") (pp s-elifndef) (lit-sym "elifndef")
         (pp s-embed) (lit-sym "embed") (pp s-else) (lit-sym "else") (pp s-endif) (lit-sym "endif")
         (pp s-defined) (lit-sym "defined") (pp s-va) (lit-sym "__VA_ARGS__") (pp s-pragma) (lit-sym "pragma")
+        (pp s-pragma-op) (lit-sym "_Pragma")
+        (pp s-has-include) (lit-sym "__has_include") (pp s-has-include-next) (lit-sym "__has_include_next")
+        (pp s-has-builtin) (lit-sym "__has_builtin")
         (pp s-line) (lit-sym "line") (pp s-error) (lit-sym "error") (pp s-warning) (lit-sym "warning")
         (pp s-hash) (lit-sym "#") (pp s-hashhash) (lit-sym "##") (pp s-lp) (lit-sym "(") (pp s-rp) (lit-sym ")")
         (pp s-comma) (lit-sym ",") (pp s-ellipsis) (lit-sym "...") (pp s-curline) (lit-sym "__LINE__")
         (pp s-curfile) (lit-sym "__FILE__")))
+
+(defun pp-pack-at (tok)
+  "the active #pragma pack alignment (0 for default) at unit-relative token TOK"
+  (declare (type (unsigned-byte 32) tok))
+  (let ((lo (pp packh-base)) (hi (pp npackh)) (r 0))
+    (declare (type (unsigned-byte 32) lo hi r))
+    (loop while (< lo hi)
+          do (let ((mid (+ lo (ash (- hi lo) -1))))
+               (declare (type (unsigned-byte 32) mid))
+               (if (<= (pp packh-tok mid) tok)
+                   (setq r (pp packh-val mid) lo (+ mid 1))
+                   (setq hi mid))))
+    r))
 
 ;;; ---- text of tokens and files --------------------------------------------------------------------------
 
@@ -225,7 +260,7 @@
   (let ((f (- (file-add nstart nlen start len) (pp fbase))))
     (declare (type (unsigned-byte 32) f))
     ;; no #line in it yet
-    (setf (pp lm-delta f) 0 (pp lm-nstart f) 0 (pp lm-nlen f) 0 (pp lm-has f) 0)
+    (setf (pp lm-delta f) 0 (pp lm-nstart f) 0 (pp lm-nlen f) 0 (pp lm-has f) 0 (pp f-incdir f) -1)
     f))
 
 (defun file-add-scr (off len nstart nlen)

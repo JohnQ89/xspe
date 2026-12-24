@@ -92,7 +92,7 @@
 #define PRIXPTR __PRIPTR \"X\"
 ")
         ("stddef.h"
-         "typedef __SIZE_TYPE__ size_t; typedef __PTRDIFF_TYPE__ ptrdiff_t; typedef int wchar_t; typedef void *nullptr_t;
+         "typedef __SIZE_TYPE__ size_t; typedef __PTRDIFF_TYPE__ ptrdiff_t; typedef __WCHAR_TYPE__ wchar_t; typedef void *nullptr_t;
 #define NULL ((void*)0)
 #define offsetof(t, m) ((size_t)&((t*)0)->m)
 ")
@@ -260,7 +260,7 @@ int __cf_signbit(double x);
 #endif
 ")
         ("immintrin.h"
-         "typedef struct __cf_m128i { long __v[2]; } __m128i; typedef struct __cf_m256i { long __v[4]; } __m256i; typedef struct __cf_m512i { long __v[8]; } __m512i; typedef struct __cf_m128 { float __v[4]; } __m128; typedef struct __cf_m256 { float __v[8]; } __m256; typedef struct __cf_m512 { float __v[16]; } __m512; typedef struct __cf_m128d { double __v[2]; } __m128d; typedef struct __cf_m256d { double __v[4]; } __m256d; typedef struct __cf_m512d { double __v[8]; } __m512d; unsigned long long __rdtsc(void); void _mm_lfence(void); void _mm_pause(void);
+         "typedef struct __cf_m128i { long long __v[2]; } __m128i; typedef struct __cf_m256i { long long __v[4]; } __m256i; typedef struct __cf_m512i { long long __v[8]; } __m512i; typedef struct __cf_m128 { float __v[4]; } __m128; typedef struct __cf_m256 { float __v[8]; } __m256; typedef struct __cf_m512 { float __v[16]; } __m512; typedef struct __cf_m128d { double __v[2]; } __m128d; typedef struct __cf_m256d { double __v[4]; } __m256d; typedef struct __cf_m512d { double __v[8]; } __m512d; unsigned long long __rdtsc(void); void _mm_lfence(void); void _mm_pause(void);
 ")
         ("x86intrin.h"
          "#include <immintrin.h>
@@ -279,6 +279,27 @@ int __cf_signbit(double x);
 ")
         ("xmmintrin.h"
          "#include <immintrin.h>
+")
+        ("mm_malloc.h"
+         "#ifndef __MM_MALLOC_H
+#define __MM_MALLOC_H
+#include <stdlib.h>
+#ifdef _WIN32
+extern void *__mingw_aligned_malloc(__SIZE_TYPE__, __SIZE_TYPE__);
+extern void __mingw_aligned_free(void *);
+static inline void *_mm_malloc(__SIZE_TYPE__ __size, __SIZE_TYPE__ __align) {
+  if (__align < sizeof(void *)) __align = sizeof(void *);
+  return __mingw_aligned_malloc(__size, __align);
+}
+static inline void _mm_free(void *__p) { __mingw_aligned_free(__p); }
+#else
+static inline void *_mm_malloc(__SIZE_TYPE__ __size, __SIZE_TYPE__ __align) {
+  if (__align < sizeof(void *)) __align = sizeof(void *);
+  return aligned_alloc(__align, (__size + __align - 1) & ~(__align - 1));
+}
+static inline void _mm_free(void *__p) { free(__p); }
+#endif
+#endif
 ")
         ("float.h"
          "#define FLT_MAX 3.40282347e+38F
@@ -389,12 +410,11 @@ int __cf_signbit(double x);
 #define XCC_SYS_SETITIMER 83
 ")
         ("stdarg.h"
-         "typedef char *va_list; char *__xcc_va_area(void);
-#define __xcc_va_slot(t) ((sizeof(t) + 7) / 8 * 8)
-#define va_start(a, ...) ((void)((a) = __xcc_va_area()))
-#define va_arg(a, t) (*(t *)(((a) += __xcc_va_slot(t)) - __xcc_va_slot(t)))
-#define va_end(a) ((void)(a))
-#define va_copy(d, s) ((void)((d) = (s)))
+         "typedef __builtin_va_list va_list;
+#define va_start(a, ...) __builtin_va_start(a, __VA_ARGS__)
+#define va_arg(a, t) __builtin_va_arg(a, t)
+#define va_end(a) __builtin_va_end(a)
+#define va_copy(d, s) __builtin_va_copy(d, s)
 ")
         ("strings.h"
          "#include <stddef.h>
@@ -953,8 +973,9 @@ void *alloca(size_t n);
 ")))
   
     (defparameter *builtins-text*
-      "int __builtin_popcount(unsigned x); int __builtin_popcountl(unsigned long x); int __builtin_popcountll(unsigned long long x); int __builtin_clz(unsigned x); int __builtin_clzl(unsigned long x); int __builtin_clzll(unsigned long long x); int __builtin_ctz(unsigned x); int __builtin_ctzl(unsigned long x); int __builtin_ctzll(unsigned long long x); int __builtin_parity(unsigned x); int __builtin_parityll(unsigned long long x); int __builtin_ffs(int x); int __builtin_ffsll(long long x); unsigned short __builtin_bswap16(unsigned short x); unsigned __builtin_bswap32(unsigned x); unsigned long long __builtin_bswap64(unsigned long long x); _Bool __builtin_add_overflow(); _Bool __builtin_sub_overflow(); _Bool __builtin_mul_overflow(); void __builtin_prefetch(const void *p, ...); void __builtin___clear_cache(void *begin, void *end); _Noreturn void __builtin_unreachable(void); _Noreturn void __builtin_trap(void); int __builtin_cbc_cas128(void *addr, void *expected, unsigned long long new_lo, unsigned long long new_hi); void __builtin_cbc_wait(const volatile void *addr, unsigned int ticks); void __builtin_ia32_pause(void); int __builtin_isgreater(); int __builtin_isgreaterequal(); int __builtin_isless(); int __builtin_islessequal(); int __builtin_islessgreater(); int __builtin_isunordered(); typedef __int128 __int128_t; typedef unsigned __int128 __uint128_t;
+      "int __builtin_popcount(unsigned x); int __builtin_popcountl(unsigned long x); int __builtin_popcountll(unsigned long long x); int __builtin_clz(unsigned x); int __builtin_clzl(unsigned long x); int __builtin_clzll(unsigned long long x); int __builtin_ctz(unsigned x); int __builtin_ctzl(unsigned long x); int __builtin_ctzll(unsigned long long x); int __builtin_parity(unsigned x); int __builtin_parityll(unsigned long long x); int __builtin_ffs(int x); int __builtin_ffsll(long long x); unsigned short __builtin_bswap16(unsigned short x); unsigned __builtin_bswap32(unsigned x); unsigned long long __builtin_bswap64(unsigned long long x); int __builtin_abs(int x); long __builtin_labs(long x); long long __builtin_llabs(long long x); float __builtin_fabsf(float x); double __builtin_fabs(double x); long double __builtin_fabsl(long double x); float __builtin_copysignf(float x, float y); double __builtin_copysign(double x, double y); float __builtin_inff(void); float __builtin_huge_valf(void); double __builtin_huge_val(void); long double __builtin_huge_vall(void); float __builtin_nanf(const char *s); _Bool __builtin_add_overflow(); _Bool __builtin_sub_overflow(); _Bool __builtin_mul_overflow(); void __builtin_prefetch(const void *p, ...); void __builtin___clear_cache(void *begin, void *end); _Noreturn void __builtin_unreachable(void); _Noreturn void __builtin_trap(void); int __builtin_cbc_cas128(void *addr, void *expected, unsigned long long new_lo, unsigned long long new_hi); void __builtin_cbc_wait(const volatile void *addr, unsigned int ticks); void __builtin_ia32_pause(void); void __builtin_ia32_sfence(void); void __builtin_ia32_lfence(void); void __builtin_ia32_mfence(void); int __builtin_isgreater(); int __builtin_isgreaterequal(); int __builtin_isless(); int __builtin_islessequal(); int __builtin_islessgreater(); int __builtin_isunordered(); typedef __int128 __int128_t; typedef unsigned __int128 __uint128_t; typedef char *__builtin_va_list; char *__xcc_va_area(void);
 void __atomic_thread_fence(); void __atomic_signal_fence(); _Bool __atomic_always_lock_free(); _Bool __atomic_is_lock_free(); _Bool __atomic_test_and_set(); void __atomic_clear(); int __atomic_load_n(); void __atomic_load(); void __atomic_store_n(); void __atomic_store(); int __atomic_exchange_n(); void __atomic_exchange(); _Bool __atomic_compare_exchange_n(); _Bool __atomic_compare_exchange(); int __atomic_fetch_add(); int __atomic_fetch_sub(); int __atomic_fetch_and(); int __atomic_fetch_or(); int __atomic_fetch_xor(); int __atomic_fetch_nand(); int __atomic_add_fetch(); int __atomic_sub_fetch(); int __atomic_and_fetch(); int __atomic_or_fetch(); int __atomic_xor_fetch(); int __atomic_nand_fetch();
+int __sync_fetch_and_add(); int __sync_fetch_and_sub(); int __sync_fetch_and_and(); int __sync_fetch_and_or(); int __sync_fetch_and_xor(); int __sync_fetch_and_nand(); int __sync_add_and_fetch(); int __sync_sub_and_fetch(); int __sync_and_and_fetch(); int __sync_or_and_fetch(); int __sync_xor_and_fetch(); int __sync_nand_and_fetch(); int __sync_val_compare_and_swap(); _Bool __sync_bool_compare_and_swap(); int __sync_lock_test_and_set(); void __sync_lock_release(); void __sync_synchronize(void);
 #define __ATOMIC_RELAXED 0
 #define __ATOMIC_CONSUME 1
 #define __ATOMIC_ACQUIRE 2
@@ -962,6 +983,12 @@ void __atomic_thread_fence(); void __atomic_signal_fence(); _Bool __atomic_alway
 #define __ATOMIC_ACQ_REL 4
 #define __ATOMIC_SEQ_CST 5
 #define __builtin_expect(e, c) (e)
+#define __xcc_va_slot(t) ((sizeof(t) + 7) / 8 * 8)
+#define __builtin_va_start(a, ...) ((void)((a) = __xcc_va_area()))
+#define __builtin_va_arg(a, t) (*(t *)(((a) += __xcc_va_slot(t)) - __xcc_va_slot(t)))
+#define __builtin_va_end(a) ((void)(a))
+#define __builtin_va_copy(d, s) ((void)((d) = (s)))
+#define __builtin_offsetof(t, m) ((__SIZE_TYPE__)&((t*)0)->m)
 "))
 
 (defconstant +npreludes+ #.(length *preludes*))

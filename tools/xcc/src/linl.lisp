@@ -32,7 +32,8 @@
   (let ((k (ca kind n)) (m 0) (k0 0) (k1 0) (k2 0) (nk 0))
     (declare (type (unsigned-byte 32) k m k0 k1 k2 nk))
     (cond
-      ((= k +ca-empty+)
+      ((or (= k +ca-empty+) (= k +ca-asm+))
+       (when (= k +ca-asm+) (setq *sc-bad* 1))
        (return-from inl-scan 0))
       ((= k +ca-label+)
        (return-from inl-scan (inl-scan (ca a n))))

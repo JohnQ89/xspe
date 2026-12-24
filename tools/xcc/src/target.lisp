@@ -29,6 +29,16 @@
   (declare (type (unsigned-byte 32) tg))
   (or (= tg +tg-x86-64-darwin+) (= tg +tg-aarch64-darwin+)))
 
+(defun tg-win-p (tg)
+  "T when TG is a Windows target (x86_64-win64)"
+  (declare (type (unsigned-byte 32) tg))
+  (= tg +tg-x86-64-win64+))
+
+(defun tg-size-wchar (tg)
+  "bytes of wchar_t (2 on Windows, 4 elsewhere)"
+  (declare (type (unsigned-byte 32) tg))
+  (if (tg-win-p tg) 2 4))
+
 (macrolet ((field (fn k doc)
              `(defun ,fn (tg)
                 ,doc

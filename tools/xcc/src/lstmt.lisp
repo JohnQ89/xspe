@@ -386,6 +386,8 @@
            (when (/= (ca iv n) 1) (setf (lw floc) floc))))
         ((= k +ca-expr+) (when (/= a 0) (gen a (lw db))))
         ((or (= k +ca-empty+) (= k +ca-typedef+)) 0)
+        ((= k +ca-asm+)
+         (lrefuse "inline assembly other than an empty, a yield or a pause template with no operands"))
         ((or (= k +ca-decl+) (= k +ca-gdecl+)) (decl n))
         ((= k +ca-if+)
          (setq l1 (newlab) l2 (newlab))
@@ -959,7 +961,7 @@
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
-           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+))
+           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        0)
       ((= k +ca-id+)
        (let ((id (ca iv n)))
@@ -1062,7 +1064,7 @@
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
-           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+))
+           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        0)
       ((= k +ca-id+)
        (let ((s (ca iv n)))
