@@ -1,0 +1,85 @@
+;;;; qmd5.lisp - the 384-byte QMD 05_00 of Blackwell compute (0xCEC0), as a description of its fields.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Bit ranges: [OPENGPUDOC] classes/compute/clcec0qmd.h (NVCEC0_QMDV05_00_*). The values that the header does not
+;;;; give (QMD_GROUP_ID 0x1F, the SM_CONFIG codes) are those of Mesa NAK's qmd.rs [MESAGB20X].
+;;;; Against version 3: the addresses of the program and of constant buffers are shifted, the release bits are
+;;;; grouped at 288 + 16i, and there are 96 words, not 64.
+
+(in-package :hostisa.nvrm)
+
+(defnvrm-qmd :v5 5 0 "classes/compute/clcec0qmd.h" "NVCEC0_QMDV05_00_"
+  (:qmd-group-id 149 144)
+  (:qmd-type 153 151)
+  (:release-enable 288 288 16)
+  (:release-structure-size 290 289 16)
+  (:release-membar-type 291 291 16)
+  (:api-visible-call-limit 456 456)
+  (:sampler-index 457 457)
+  (:qmd-minor-version 467 464)
+  (:qmd-major-version 471 468)
+  (:invalidate-instruction-cache 476 476)
+  (:invalidate-shader-constant-cache 477 477)
+  (:release-semaphore0-addr-lower 511 480)
+  (:release-semaphore0-addr-upper 536 512)
+  (:release-semaphore0-payload-lower 575 544)
+  (:cwd-membar-type 625 624)
+  (:program-address-lower-shifted4 1055 1024)
+  (:program-address-upper-shifted4 1076 1056)
+  (:cta-thread-dimension0 1103 1088)
+  (:cta-thread-dimension1 1119 1104)
+  (:cta-thread-dimension2 1127 1120)
+  (:register-count 1136 1128)
+  (:min-sm-config-shared-mem-size 1168 1163)
+  (:max-sm-config-shared-mem-size 1174 1169)
+  (:target-sm-config-shared-mem-size 1180 1175)
+  (:grid-width 1279 1248)
+  (:grid-height 1295 1280)
+  (:grid-depth 1327 1312))
+
+(defmacro nvrm-qmd5-init-body (get32 set32 arg-off prog-gpu-va gx gy gz bx by bz gpr-count)
+  "A QMD 05_00 at byte offset ARG-OFF: a grid of GX GY GZ groups of BX BY BZ threads (BZ below 256), GPR-COUNT
+registers, no shared memory -> 384."
+  (let ((off (gensym "OFF")) (pva (gensym "PVA")) (vgx (gensym "GX")) (vgy (gensym "GY")) (vgz (gensym "GZ"))
+        (vbx (gensym "BX")) (vby (gensym "BY")) (vbz (gensym "BZ")) (regs (gensym "REGS")) (i (gensym "I")))
+    `(let ((,off ,arg-off) (,pva ,prog-gpu-va) (,vgx ,gx) (,vgy ,gy) (,vgz ,gz)
+           (,vbx ,bx) (,vby ,by) (,vbz ,bz) (,regs ,gpr-count) (,i 0))
+       (declare (type u32 ,off ,vgx ,vgy ,vgz ,vbx ,vby ,vbz ,regs ,i) (type u64 ,pva))
+       (loop while (< ,i 96) do
+         (,set32 (+ ,off (* ,i 4)) 0)
+         (incf ,i))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :qmd-major-version 5)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :qmd-minor-version 0)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :qmd-type 2)                        ; GRID_CTA
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :qmd-group-id #x1F)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :api-visible-call-limit 1)          ; NO_CHECK
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :invalidate-instruction-cache 1)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :invalidate-shader-constant-cache 1)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :cwd-membar-type 1)                 ; L1_SYSMEMBAR
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :program-address-lower-shifted4 (wrap 64 (wrap 32 (ash ,pva -4))))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :program-address-upper-shifted4 (logand (ash ,pva -36) #x1FFFFF))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :grid-width (wrap 64 ,vgx))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :grid-height (wrap 64 ,vgy))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :grid-depth (wrap 64 ,vgz))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :cta-thread-dimension0 (wrap 64 ,vbx))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :cta-thread-dimension1 (wrap 64 ,vby))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :cta-thread-dimension2 (wrap 64 ,vbz))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :register-count (wrap 64 ,regs))
+       ;; a carveout of K KiB is the code K/4 + 1: none, and the 100 KiB that an SM120 SM has at most
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :min-sm-config-shared-mem-size 1)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :max-sm-config-shared-mem-size 26)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :target-sm-config-shared-mem-size 1)
+       384)))
+
+(defmacro nvrm-qmd5-set-release-body (get32 set32 arg-off sem-gpu-va payload)
+  "RELEASE0 of the QMD 05_00 at ARG-OFF: the 32-bit PAYLOAD at SEM-GPU-VA after the grid, behind a SYSMEMBAR."
+  (let ((off (gensym "OFF")) (va (gensym "VA")) (pay (gensym "PAY")))
+    `(let ((,off ,arg-off) (,va ,sem-gpu-va) (,pay ,payload))
+       (declare (type u32 ,off ,pay) (type u64 ,va))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-enable 1)
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-structure-size 1)          ; ONE_WORD
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-membar-type 1)             ; FE_SYSMEMBAR
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-semaphore0-addr-lower (wrap 64 (wrap 32 ,va)))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-semaphore0-addr-upper (logand (ash ,va -32) #x1FFFFFF))
+       (nvrm-qmd-put ,get32 ,set32 ,off :v5 :release-semaphore0-payload-lower (wrap 64 ,pay))
+       nil)))

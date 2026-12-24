@@ -25,7 +25,7 @@
     #:+nvrm-nvc56f-non-stall-intr+
     #:nvrm-gpfifo-encode #:nvrm-pb-header
     #:nvrm-set-bits-body
-    #:nvrm-pb-emit-sem-release-body #:nvrm-pb-emit-non-stall-intr-body #:nvrm-pb-emit-i2m-body
+    #:nvrm-pb-emit-sem-release-body #:nvrm-pb-emit-sem-execute-body #:nvrm-pb-emit-non-stall-intr-body #:nvrm-pb-emit-i2m-body
     #:nvrm-pb-emit-sem-release #:nvrm-pb-emit-non-stall-intr #:nvrm-pb-emit-i2m
     ;; Declared QMD layouts (qmd.lisp), QMD v2.01 (Pascal 0xC0C0/0xC1C0, qmd1.lisp) and v2.03 (Turing, qmd2.lisp)
     #:*nvrm-qmd-layouts* #:defnvrm-qmd #:nvrm-qmd-put #:nvrm-qmd-sm-config
@@ -37,6 +37,8 @@
     #:nvrm-qmd-set-shared-class-body #:nvrm-pb-emit-qmd-launch-class-body
     #:nvrm-qmd-init #:nvrm-qmd-set-cbuf #:nvrm-qmd-set-release #:nvrm-qmd-set-shared
     #:nvrm-pb-emit-qmd-launch-class
+    ;; QMD 05_00 (Blackwell, qmd5.lisp)
+    #:nvrm-qmd5-init-body #:nvrm-qmd5-set-release-body
     ;; QMD v3.00 builders (Ampere 0xC7C0 sm86 and Ada 0xC9C0 sm89)
     #:nvrm-words-set-bits #:nvrm-words-get-bits
     #:nvrm-qmd3-init-body #:nvrm-qmd3-set-cbuf-body #:nvrm-qmd3-set-release-body

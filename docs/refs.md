@@ -1080,6 +1080,13 @@ they belong to.
     `8a174473111c3f6af2a231e2412aa94c2f9ed190e45b86026518d3ffb6671a12`)
   - `src/common/sdk/nvidia/inc/ctrl/ctrlc36f.h` (SHA-256
     `43c9b91089a609e76f68965d516bae20bcf7d41a2c7a9e7b744e9baa2462141`)
+- **[MESAGB20X]** The Mesa project, main at commit
+  `f725b21c8d5c0e3498ff119969902a69f859c844` (2026-12-23), MIT. Read for
+  facts of NVIDIA Blackwell, not ported: `src/nouveau/compiler/nak/qmd.rs`
+  (the same file as [MESATU]'s: QMD 5.0 from class 0xCDC0 on, QMD_GROUP_ID
+  0x1F, the SM_CONFIG codes) and `src/nouveau/compiler/nak/sm70_encode.rs`
+  (SHA-256 `5f8e358c3b26b7f712a08898bb5a3384ec3a4c52235caf21bf650e49afc4c773`:
+  EXIT's encoding on SM120, with no yield bit).
 - **[DEKO3D]** fincs. *deko3d*, the homebrew GPU library of the Switch,
   https://github.com/devkitPro/deko3d, commit
   `373bfd43d8b2d805fa2eb7d406dbb823032df958` (2026-10-17), zlib licence.

@@ -73,7 +73,7 @@
     #:d3dkmt-nv-rm-alloc-inline #:d3dkmt-nv-rm-alloc-device #:d3dkmt-nv-rm-alloc-subdevice
     #:d3dkmt-nv-rm-alloc-vaspace #:d3dkmt-nv-rm-get-arch-info #:d3dkmt-nv-rm-bind-context-dma
     #:d3dkmt-nv-gpfifo-encode #:d3dkmt-nv-pb-header
-    #:d3dkmt-nv-pb-emit-sem-release #:d3dkmt-nv-pb-emit-i2m
+    #:d3dkmt-nv-pb-emit-sem-release #:d3dkmt-nv-pb-emit-sem-execute #:d3dkmt-nv-pb-emit-i2m
     #:d3dkmt-nv-arg-set-bits
     #:d3dkmt-nv-qmd3-init #:d3dkmt-nv-qmd3-set-cbuf
     #:d3dkmt-nv-qmd3-set-release #:d3dkmt-nv-qmd3-set-release0 #:d3dkmt-nv-qmd3-set-release1

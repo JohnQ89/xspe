@@ -191,6 +191,10 @@
       ("NVC56F_SEMAPHORED_OP_RELEASE" #x00000002)
       ("NVC56F_SEMAPHORED_RELEASE_WFI" #x10000002)
       ("NVC56F_NON_STALL_INTERRUPT" #x0020)
+      ;; the host semaphore of Turing on, and the only one of CA6F (Blackwell): [OPENGPUDOC] clc56f.h.
+      ;; SEM_EXECUTE: operation 2:0 = release, RELEASE_WFI 20, PAYLOAD_SIZE 24 = 32-bit (CA6F: [NVRM-ABI] clca6f.h)
+      ("NVC56F_SEM_ADDR_LO" #x005C)
+      ("NVC56F_SEM_EXECUTE_RELEASE_WFI_32" #x00100001)
       ("NVC56F_WFI" #x0078)
       ;; Shared Ampere (0xC7C0) / Ada (0xC9C0) I2M & compute methods ([OPENGPUDOC] clc7c0.h, clc9c0.h)
       ("NVRM_I2M_SUBCH" 1)
@@ -546,6 +550,19 @@ Pascal (60, 61) has no USERMODE object: its channel's USERD is a BAR1 page that 
        (,set32 (+ ,off 12) ,pay)
        (,set32 (+ ,off 16) (nvrm-const "NVC56F_SEMAPHORED_RELEASE_WFI"))
        20)))
+
+(defmacro nvrm-pb-emit-sem-execute-body (set32 arg-off gpu-va payload)
+  "Emit a 6-dword SEM_ADDR_LO..SEM_EXECUTE release of the 32-bit PAYLOAD after a WFI, at byte offset ARG-OFF -> 24."
+  (let ((off (gensym "OFF")) (va (gensym "VA")) (pay (gensym "PAY")))
+    `(let ((,off ,arg-off) (,va ,gpu-va) (,pay ,payload))
+       (declare (type u32 ,off ,pay) (type u64 ,va))
+       (,set32 ,off (nvrm-pb-header (nvrm-const "NV_PB_MODE_INCREMENT") (nvrm-const "NVC56F_SEM_ADDR_LO") 0 5))
+       (,set32 (+ ,off 4) (wrap 32 ,va))
+       (,set32 (+ ,off 8) (wrap 32 (ash ,va -32)))
+       (,set32 (+ ,off 12) ,pay)
+       (,set32 (+ ,off 16) 0)
+       (,set32 (+ ,off 20) (nvrm-const "NVC56F_SEM_EXECUTE_RELEASE_WFI_32"))
+       24)))
 
 (defmacro nvrm-pb-emit-non-stall-intr-body (set32 arg-off)
   "Emit a 2-dword NVC56F_NON_STALL_INTERRUPT packet via SET32 at byte offset ARG-OFF -> 8."

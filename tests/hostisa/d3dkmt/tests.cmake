@@ -11,6 +11,22 @@ add_test(NAME d3dkmt_nv_probe
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${d3dkmt_t}/probe.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_probe -P ${d3dkmt_t}/probe.cmake)
 set_tests_properties(d3dkmt_nv_probe PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+# the host semaphore alone, on any card from Turing on (CA6F has no other): no compute class is needed
+add_test(NAME d3dkmt_nv_sem
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/d3dkmt_nv_probe.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${d3dkmt_t}/sem.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_sem -P ${d3dkmt_t}/probe.cmake)
+set_tests_properties(d3dkmt_nv_sem PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+# one EXIT-only grid on a Blackwell card: QMD 05_00, the launch and its release (other chips: SKIP)
+add_test(NAME d3dkmt_nv_grid5
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/d3dkmt_nv_probe.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${d3dkmt_t}/grid5.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_grid5 -P ${d3dkmt_t}/probe.cmake)
+set_tests_properties(d3dkmt_nv_grid5 PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+# the words of a QMD 05_00, without a card
+xspe_eval_test(d3dkmt_nv_qmd5 ${XSPE_CORE} ${XSPE_HOSTISA_D3DKMT_NV} ${d3dkmt_t}/qmd5.lisp)
 xspe_eval_test(isel_hostisa_d3dkmt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
     ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/d3dkmt_nv.lisp ${d3dkmt_t}/hostisa.lisp)
 xspe_eval_test(d3dkmt_nv_present ${XSPE_CORE} ${XSPE_HOSTISA_D3DKMT_NV}

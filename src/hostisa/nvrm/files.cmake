@@ -12,6 +12,7 @@ set(XSPE_HOSTISA_NVRM_CORE
     ${CMAKE_CURRENT_LIST_DIR}/qmd3.lisp
     ${CMAKE_CURRENT_LIST_DIR}/qmd1.lisp
     ${CMAKE_CURRENT_LIST_DIR}/qmd2.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/qmd5.lisp
     ${CMAKE_CURRENT_LIST_DIR}/kernels.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm61k.lisp)
 set(XSPE_HOSTISA_NVRM

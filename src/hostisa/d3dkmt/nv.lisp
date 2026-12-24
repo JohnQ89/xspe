@@ -905,6 +905,11 @@
   (declare (type u32 arg-off payload) (type u64 gpu-va))
   (hostisa.nvrm:nvrm-pb-emit-sem-release-body host-d3dkmt-arg-set32 arg-off gpu-va payload))
 
+(defun d3dkmt-nv-pb-emit-sem-execute (arg-off gpu-va payload)
+  "Write a 6-dword SEM_EXECUTE WFI release packet (32-bit) into d3dkmt_arg at ARG-OFF -> 24 (bytes)."
+  (declare (type u32 arg-off payload) (type u64 gpu-va))
+  (hostisa.nvrm:nvrm-pb-emit-sem-execute-body host-d3dkmt-arg-set32 arg-off gpu-va payload))
+
 (defun d3dkmt-nv-pb-emit-non-stall-intr (arg-off)
   "Write a 2-dword NVC56F_NON_STALL_INTERRUPT packet into d3dkmt_arg at ARG-OFF -> 8 (bytes)."
   (declare (type u32 arg-off))
@@ -1152,7 +1157,10 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
         (host-d3dkmt-arg-set32 (+ #xC48 (* k 4)) #xFFFFFFFF)
         (incf k)))
     (host-d3dkmt-arg-set32 #xC74 1)
-    (let ((ctx-flags (logior (d3dkmt-const "D3DDDI_CREATECONTEXTFLAGS_DISABLE_GPU_TIMEOUT")
+    ;; a chip with no described compute class keeps the GPU's timeout: a program not made for it is then reset
+    (let ((ctx-flags (logior (if (= (hostisa.nvrm:nvrm-compute-class-for-sm (d3dnv-sm g)) 0)
+                                 0
+                                 (d3dkmt-const "D3DDDI_CREATECONTEXTFLAGS_DISABLE_GPU_TIMEOUT"))
                              (d3dkmt-const "D3DDDI_CREATECONTEXTFLAGS_HW_QUEUE_SUPPORTED")))
           (hc 0))
       (declare (type u32 ctx-flags hc))
