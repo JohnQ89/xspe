@@ -1,4 +1,6 @@
-coverage 279/279 missing 0
+coverage of core 1.3 215/215
+missing NIL
+coverage of the registry 279/760
 api 403000 pd-count 1 max2d 16384 mem-types 2 queue 9E00000001
 buf req 1024 align 256 bda 10000100 mapped 40000040
 img req 8192 row-pitch 256 layout 5 races 0

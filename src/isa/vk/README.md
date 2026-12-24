@@ -77,9 +77,10 @@ bytes. On 64-bit targets, a non-dispatchable handle is a pointer too. Enums
 take 4 bytes. Flags take their width, 4 or 8 bytes. Struct members are
 naturally aligned, and a struct is padded to its alignment. A union is as
 large as its largest member. Bit-fields share their declared type's unit
-while they fit. `vk_layout` checks every struct and union against `cc` and
-the real `vulkan.h`, with 2508 checks on `sizeof`, `_Alignof` and
-`offsetof`.
+while they fit. `vk_layout` checks `sizeof`, `_Alignof` and every `offsetof` of
+every struct and union against `cc` and the real `vulkan.h`. It names what it
+skips: a struct that the installed headers do not declare, and one that holds a
+type of which the registry knows only the name (`HANDLE`).
 
 ## The abstract graphics state (`src/core/gfx/gfx.lisp`)
 

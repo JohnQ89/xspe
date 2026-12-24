@@ -2,8 +2,9 @@
 ;;;;   synchronisation, queries, descriptor buffers, render passes and debug labels.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Supplements sem.lisp so every vkCmd* command in gen/cmds.lisp has genuine
-;;;; declarative semantics on the abstract graphics state and VK-MODEL.
+;;;; Supplements sem.lisp so every vkCmd* command of the core versions up to the build's
+;;;; (*VK-LIMITS-API*), and of the extensions we use, has genuine declarative semantics on
+;;;; the abstract graphics state and VK-MODEL. gen/cmds.lisp declares the whole registry.
 
 (in-package :isa.vk)
 

@@ -1,4 +1,4 @@
-;; Complete Vulkan ISA semantics verification: 100% command coverage plus
+;; Vulkan ISA semantics verification: the coverage of the commands, plus
 ;; execution of lifecycle, memory, compute, transfer, sync, query, WSI and
 ;; descriptor-buffer/template state transitions on VK-MODEL.
 
@@ -6,14 +6,16 @@
 
 (setq *print-pretty* nil)
 
-;; 1. Verify every registered Vulkan command has semantics, a DEFINSN
-(let ((total 0) (covered 0) (missing nil))
-  (dolist (c *vk-command-list*)
-    (incf total)
-    (if (vkc-insn c)
-        (incf covered)
-        (push (vkc-name c) missing)))
-  (format t "coverage ~D/~D missing ~D~%" covered total (length missing)))
+;; 1. Every command of a core version up to the build's has semantics, a DEFINSN; and how many of the registry's
+;; commands have them: a core one without is named
+(flet ((coverage (what commands)
+         (let ((missing (remove-if #'vkc-insn commands)))
+           (format t "coverage of ~A ~D/~D~%" what (- (length commands) (length missing)) (length commands))
+           missing)))
+  (format t "missing ~S~%" (mapcar #'vkc-name (coverage (format nil "core ~A" *vk-limits-api*)
+                                                        (remove-if (lambda (c) (vk-command-extension (vkc-name c)))
+                                                                   *vk-command-list*))))
+  (coverage "the registry" *vk-command-list*))
 
 (defvar *m* (make-vk-model))
 (defvar *a* (vkm-arena *m*))

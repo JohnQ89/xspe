@@ -2,8 +2,9 @@
 ;;;;   WSI/swapchain and physical-device/device query command semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Supplements sem.lisp, pipe.lisp and sem-cmd.lisp to complete 100% coverage
-;;;; of all Vulkan commands declared in gen/cmds.lisp.
+;;;; Supplements sem.lisp, pipe.lisp and sem-cmd.lisp to complete the coverage of the
+;;;; commands of the core versions up to the build's (tests/isa/vk/sem_all.lisp prints it,
+;;;; and that of the whole registry in gen/cmds.lisp).
 
 (in-package :isa.vk)
 

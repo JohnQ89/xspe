@@ -28,7 +28,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `r700.lisp` | AMD's R700 ISA guide (PDF text) to `src/isa/r700/gen/enc.lisp` |
 | `voodoo.lisp` | 3dfx's SST-1 and Voodoo2 specifications (PDF text) to `src/isa/voodoo/gen/` (`model`) |
 | `spirv.lisp` | SPIRV-Headers' grammars to `src/isa/spirv/gen/` (`part`: kinds, insts, glsl450) |
-| `vk.lisp` | The Vulkan registry to `src/isa/vk/gen/` (`part`: enums, types, structs, cmds, dynstate, formats) |
+| `vk.lisp` | The Vulkan registry to `src/isa/vk/gen/` (`part`: enums, types, structs, cmds, dynstate, formats, providers, video) |
 | `vklimits.cmake` | Vulkan-Profiles' minimum requirements to `src/isa/vk/gen/limits.lisp` (in CMake, not yet in Lisp) |
 | `dx12.lisp` | DirectX-Headers to `src/isa/dx12/gen/` (`part`: enums, types, structs, cmds, formats, limits) |
 | `hexagon.lisp` | QEMU's `target/hexagon` to `src/isa/hexagon/gen/` (`part`: insns, hvx, tables), with a C preprocessor |

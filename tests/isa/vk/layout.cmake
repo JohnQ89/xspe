@@ -9,14 +9,16 @@ if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/layouthas.cmake)
 file(MAKE_DIRECTORY ${OUT})
 execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${INPUT}
     OUTPUT_FILE ${OUT}/layout.c ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil failed (${rc}): ${err}")
 endif()
+xspe_vk_layout_has(${VKINC} ${OUT}/has.h)
 xspe_cc_build(${OUT}/layout
-    FLAGS -std=c11 -Wall -Wextra -Werror -I${VKINC}
+    FLAGS -std=c11 -Wall -Wextra -Werror -I${VKINC} -I${OUT}
     SOURCES ${OUT}/layout.c)
 execute_process(COMMAND ${OUT}/layout OUTPUT_VARIABLE out RESULT_VARIABLE rc)
 message(STATUS "${out}")
