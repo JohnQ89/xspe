@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# make check: cmake_path(SET [NORMALIZE]), cmake_path(GET PARENT_PATH|FILENAME) and cmake_path(ABSOLUTE_PATH) of the
-# GUI's reader (cmk.c) against what cmake prints (cmakepath.txt).
+# make check: cmake_path(SET [NORMALIZE]), cmake_path(GET PARENT_PATH|FILENAME), cmake_path(ABSOLUTE_PATH) and
+# cmake_path(IS_PREFIX) of the GUI's reader (cmk.c) against what cmake prints (cmakepath.txt).
 foreach(p "/a/./b/../c" "/a/b/" "a/./b/.." "../x/../../y" "/.." "/a/b/." "a//b///c" "." "./" "/a/b/../../.." "a/.."
         "a/b/../" "/" "..")
     cmake_path(SET n NORMALIZE "${p}")
@@ -20,4 +20,12 @@ foreach(p "x/../y" "/abs/./z" "w/")
     set(w "${p}")
     cmake_path(ABSOLUTE_PATH w BASE_DIRECTORY /base/dir)
     message("absolute [${p}] [${o}] [${w}] [${v}]")
+endforeach()
+foreach(p "/a/b /a/b/build" "/a/b /a/bc" "/a/b /a/b" "/a/b /c/a/b" "/a/b /a" "/a/b/ /a/b" "/a/b/ /a/b/" "/a/b/ /a/b/c"
+        "/a/b /a//b/c" "/ /a" "a /a" "/a a" "a/b a/b/c" "/a/x/../b /a/b/c" "/a/b /a/b/../c" "/a/. /a/b" ". a")
+    string(REGEX MATCH "^[^ ]*" v "${p}")
+    string(REGEX MATCH "[^ ]*$" of "${p}")
+    cmake_path(IS_PREFIX v "${of}" plain)
+    cmake_path(IS_PREFIX v "${of}" NORMALIZE normal)
+    message("prefix [${p}] [${plain}] [${normal}]")
 endforeach()

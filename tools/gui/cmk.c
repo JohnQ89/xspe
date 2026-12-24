@@ -3007,6 +3007,26 @@ static char *path_normal(const char *p)
 /* cmake_path(SET <var> [NORMALIZE] <input>), cmake_path(GET <var> PARENT_PATH|FILENAME <out>) and
    cmake_path(ABSOLUTE_PATH <var> [BASE_DIRECTORY <dir>] [NORMALIZE] [OUTPUT_VARIABLE <out>]), on the words of
    the path as CMake's; the other forms are refused by name */
+/* are the first names of the path Q those of P, as CMake's IS_PREFIX compares them: "/"s in a row are one, and P's last
+   "/" asks for one in Q too */
+static int path_is_prefix(const char *p, const char *q)
+{
+	for (int first = 1;; first = 0) {
+		size_t i = strspn(p, "/"), j = strspn(q, "/");
+		if (first && *p && !i != !j)
+			return 0;
+		p += i;
+		q += j;
+		if (!*p)
+			return first || !i || j;
+		size_t n = strcspn(p, "/");
+		if (n != strcspn(q, "/") || strncmp(p, q, n))
+			return 0;
+		p += n;
+		q += n;
+	}
+}
+
 static int cm_cmake_path(Cmk *m, Strs *a)
 {
 	if (need(m, a, 2))
@@ -3066,7 +3086,17 @@ static int cm_cmake_path(Cmk *m, Strs *a)
 		free(v);
 		return ST_OK;
 	}
-	return fail(m, "cmake_path(%s): the GUI's reader takes SET, GET and ABSOLUTE_PATH", op);
+	if (!strcmp(op, "IS_PREFIX")) {
+		int norm = a->n == 5 && !strcmp(a->v[3], "NORMALIZE");
+		if (a->n != (size_t)(4 + norm))
+			return fail(m, "cmake_path(IS_PREFIX %s) wants a path, [NORMALIZE] and an output variable", var);
+		char *p = norm ? path_normal(in) : xstrdup(in), *q = norm ? path_normal(a->v[2]) : xstrdup(a->v[2]);
+		setvar(m, a->v[3 + norm], path_is_prefix(p, q) ? "ON" : "OFF");
+		free(p);
+		free(q);
+		return ST_OK;
+	}
+	return fail(m, "cmake_path(%s): the GUI's reader takes SET, GET, ABSOLUTE_PATH and IS_PREFIX", op);
 }
 
 static int run_file(Cmk *m, const char *path);
