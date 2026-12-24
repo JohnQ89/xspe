@@ -657,8 +657,9 @@ def main() -> int:
             if Path(rel).stem in real or any(c['name'] in real for c in t.chips):
                 seen |= set(t.functions)  # it runs: no function of its file is made up, and no variable set
                 ran |= t.declared
+        own = {c['name'] for c in new.chips}
         for number_of, c in enumerate(chips.values()):
-            if any(bare(a) in seen for k in (':reset', ':step', ':out') for a in atoms(c.get(k))):
+            if c['name'] in own or any(bare(a) in seen for k in (':reset', ':step', ':out') for a in atoms(c.get(k))):
                 continue  # this file's own chip: it runs
             for key, kind in ((':reset', 'reset'), (':step', 'step'), (':out', 'level')):
                 forms = c.get(key, []) if key == ':out' else [c[key]] if key in c else []

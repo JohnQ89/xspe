@@ -120,6 +120,11 @@ VOICES = """(defpackage :toy (:use :cl :core :board))
 (defparameter *count* 1)
 (defvoices toy-step (*count* 5) (mem-write 8 0 (logand *crystal* 7)))
 """
+# a chip that the file declares itself, whose step only its declaration makes
+OWN = VOICES.replace('(defvoices toy-step', '(defun toy-step () (if (> *count* 1) (setq *count* (- *count* 1))'
+                     ' (progn (setq *count* 5) (mem-write 8 0 (logand *crystal* 7)))) nil)\n#+(or)(defvoices toy-step')
+DECLARED = [('(defun toy-step ()', '(defvoices own-step (*count* 5) (mem-write 8 0 (logand *crystal* 7)))\n'
+             '(defsoundchip own :divider 1 :step (own-step))\n(defun toy-step () (own-step))\n#+(or)(defun toy-step ()')]
 # its volumes declared by a macro of its own
 TABLE = CHIP.replace(' (type (simple-array u8 (4)) *volume*))', ')').replace(
     "(defparameter *volume* (make-array 4 :element-type 'u8 :initial-element 0))",
@@ -163,6 +168,8 @@ CASES = [
     ('a chip that nobody steps', LOUD.replace('(buzz-clocks 1)', '(buzz-reset)'), [], [], 1, 'so the chip is not heard'),
     ('a declaration that was there before', VOICES, [], [], 0, '1 of 1 conditions seen both ways'),
     ('a fault in it', VOICES, [('*count* 5', '*count* 6')], [], 1, 'DIFFERENT'),
+    ('its own chip, declared', OWN, DECLARED, [], 0, 'no difference'),
+    ('its own chip, a step more', OWN, [(DECLARED[0][0], DECLARED[0][1].replace('*count* 5', '*count* 6'))], [], 1, 'DIFFERENT'),
     ('a memory', PLAYER, [], ['--every'], 0, 'no difference'),
     ('a memory read 256 further on', PLAYER, [('(aref *rom* *at*)', '(aref *rom* (logand (+ *at* 256) #xFFFF))')], [], 1, 'DIFFERENT'),
     ('in another bank', PLAYER, [('(aref *rom* *at*)', '(aref *rom* (logxor *at* #x8000))')], [], 1, 'DIFFERENT'),
