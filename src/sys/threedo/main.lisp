@@ -29,7 +29,7 @@
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
 
 (defun machine-peek (address)
-  "little-endian 32-bit peek at ADDRESS in 3DO physical address space"
+  "big-endian 32-bit peek at ADDRESS in 3DO physical address space"
   (declare (type u32 address))
   (td-peek32 address))
 

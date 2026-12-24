@@ -6,4 +6,11 @@ rgb555 red FF0000 grn 00FF00 blu 0000FF
 lrform y0 000000 y1 AA0000
 threedo: Opera disc image detected (block 2048, blocks 16, root 2)
 opera rc 0 detected 1
+lanes dram 11223344 = 1122 3344 = 11 22 33 44
+lanes vram 11223344 = 1122 3344 = 11 22 33 44
+lanes overlay 55667788 = 5566 7788 = 55 66 77 88
+lanes rom 55667788 = 5566 7788 = 55 66 77 88
+lanes madam 11223344 = 1122 3344 = 11 22 33 44
+lanes clio 11223344 = 1122 3344 = 11 22 33 44
+peek dram 11223344 rom 55667788 madam 11223344
 [exit 0]
