@@ -104,8 +104,9 @@
   "name the local and anonymous classes written in X, a part of the class ENCL"
   (when (consp x)
     (case (car x)
-      (:class (let ((c (gethash x *decl*)))
-                (name-inner (nth 7 x) (or c encl))))
+      (:class (setq *line* (nth 8 x))
+              (name-inner (nth 7 x) (or (gethash x *decl*)
+                                        (cannot "~A, a member class of a local or anonymous class" (nth 2 x)))))
       (:new (destructuring-bind (type args body outer line) (cdr x)
               (name-inner type encl)
               (name-inner outer encl)
@@ -138,11 +139,17 @@
              (let ((r (member-class (ct-cls s) name (cons c seen))))
                (when (and r (not (mod-p :private (cls-mods r)))) (return r)))))))
 
+(defun local-class (name c env)
+  "the local class NAME that a method of the class C declares, or NIL"
+  (cdr (find-if (lambda (l) (and (eq (cls-encl (cdr l)) c) (string= (car l) name))) (env-locals env))))
+
 (defun simple-type (name env)
-  "the class or type variable NAME means in ENV, or NIL"
-  (or (let ((l (assoc name (env-locals env) :test #'string=))) (and l (cdr l)))
+  "the class or type variable NAME means in ENV, or NIL; a class's own members hide the local classes of the method
+around it [JLS21] 6.4.1"
+  (or (local-class name (env-cls env) env)
       (let ((v (assoc name (env-tvars env) :test #'string=))) (and v (cdr v)))
       (do ((c (env-cls env) (cls-encl c))) ((null c) nil)
+        (let ((l (local-class name c env))) (when l (return l)))
         (when (and (string= (cls-name c) name)) (return c))
         (let ((tv (find name (cls-tparams c) :key #'tv-name :test #'string=)))
           (when tv (return tv)))

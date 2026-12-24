@@ -471,13 +471,18 @@
 (defun ordinal (c constant)
   (position constant (remove-if-not #'fld-enumc (cls-fields c))))
 
+(defun negative-literal (e)
+  "the text of the unary E when it is a minus before an int or long literal, else NIL; -0x80000000 is itself
+[JLS21] 15.15.4"
+  (destructuring-bind (op x) (cdr e)
+    (and (string= op "-") (eq (car x) :lit) (member (cadr x) '(:int :long))
+         (decimal (wrap-int (- (caddr x)) (if (eq (cadr x) :int) 32 64))))))
+
 (defun const-key (e)
   "the integer a case constant says, when javac gives it as one, or NIL"
   (let ((x (strip e)))
     (cond ((and (eq (car x) :lit) (member (cadr x) '(:int :long :char))) (decimal (caddr x)))
-          ((and (eq (car x) :unary) (string= (cadr x) "-") (eq (car (caddr x)) :lit)
-                (member (cadr (caddr x)) '(:int :long)))
-           (decimal (- (caddr (caddr x)))))
+          ((and (eq (car x) :unary) (negative-literal x)))
           ((fld-p (el x))
            (let ((v (fld-constant (el x))))
              (and (not (eq v :none)) (integerp v) (not (member (fld-type (el x)) '(:float :double)))
@@ -709,8 +714,7 @@
                  (compound b e nil)))
     (:unary (let ((op (cadr e)) (x (caddr e)))
               (cond ((increment-p e) (increment b e nil))
-                    ((and (string= op "-") (eq (car x) :lit) (member (cadr x) '(:int :long)))
-                     (decimal (- (caddr x))))
+                    ((negative-literal e))
                     ((string= op "!") (L "b2i" (cond-form b e)))
                     ((string= op "+") (numeric b x (prim-of (ty e))))
                     (t (let ((k (prim-of (ty e))))
@@ -1323,15 +1327,14 @@
                        (setq calls-this (eq (cadr (cadr first)) :this)
                              explicit t
                              stmts (cdr stmts))))
-                   (when (and (not explicit) (cls-super ci))
-                     (let* ((sup (ct-cls (cls-super ci)))
-                            (sd (cls-desc sup))
-                            (superd (if (enum-p ci) "(Ljava/lang/String;I)V" "()V"))
-                            (call (L "dex-invoke-direct" "this" (q sd) (q "<init>") (q superd))))
-                       ;; Enum's constructor takes what the constant's creation passed down
-                       (when (enum-p ci) (setq call (append call (L "%name" "%ordinal"))))
-                       (push call forms)
-                       (unless (source-p sup) (foreign-method sd "<init>" superd))))
+                   (cond (explicit)
+                         ;; Enum's constructor takes what the constant's creation passed down
+                         ((enum-p ci)
+                          (push (L "dex-invoke-direct" "this" (q "Ljava/lang/Enum;") (q "<init>")
+                                   (q "(Ljava/lang/String;I)V") "%name" "%ordinal")
+                                forms)
+                          (foreign-method "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V"))
+                         ((el m) (push (value b (el m) nil) forms)))
                    (unless calls-this
                      (dolist (i instance-init)
                        (if (fld-p i)

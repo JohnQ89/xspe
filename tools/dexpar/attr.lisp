@@ -9,7 +9,7 @@
 
 (defvar *ty* (make-hash-table :test 'eq) "expression node -> its type")
 (defvar *el* (make-hash-table :test 'eq) "node -> the var, fld, mth or cls it names")
-(defvar *bindings* nil "a cell of the pattern variables of the body being attributed [JLS21] 6.3.1")
+(defvar *stops* (make-hash-table :test 'eq) "the statements that cannot complete normally [JLS21] 14.22")
 
 (defun ty (node) (gethash node *ty*))
 (defun el (node) (gethash node *el*))
@@ -184,17 +184,32 @@
                (setf (fld-const f) (if (eq v :none) :not v))
                v)))))
 
-(defun const-field (node env)
-  "the field a constant expression's name says, or NIL"
+(defun variable-named (name env)
+  "the local variable or field the simple name NAME means in ENV, and the class a field was found in: a class's own
+members hide the locals of the method around it [JLS21] 6.4.1"
+  (do ((c (env-cls env) (cls-encl c))) ((null c) (values (static-import name env) nil))
+    (let ((v (find-if (lambda (v) (and (eq (lv-cls (cdr v)) c) (string= (car v) name))) (env-vars env))))
+      (when v (return (values (cdr v) nil))))
+    (let ((f (find-field c name)))
+      (when f (return (values f c))))))
+
+(defun lv-constant (v)
+  "the value of the local variable V when it is a constant variable [JLS21] 4.12.4, or :none"
+  (let ((ty (lv-type v)))
+    (if (and (lv-init v) (or (primitive-p ty) (string-p ty)))
+        (multiple-value-bind (value vt) (const-eval (lv-init v) (lv-env v))
+          (cond ((eq value :none) :none)
+                ((primitive-p ty) (const-convert value vt ty))
+                (t value)))
+        :none)))
+
+(defun constant-named (node env)
+  "the local variable or field a constant expression's name says, or NIL"
   (case (car node)
-    (:name (let ((name (cadr node)))
-             (unless (assoc name (env-vars env) :test #'string=)
-               (do ((c (env-cls env) (cls-encl c))) ((null c) (static-import name env))
-                 (let ((f (find-field c name)))
-                   (when f (return f)))))))
+    (:name (values (variable-named (cadr node) env)))
     (:select (let ((segments (dotted-segments (cadr node))))
                (and segments
-                    (not (assoc (car segments) (env-vars env) :test #'string=))
+                    (not (variable-named (car segments) env))
                     (let ((c (try-class segments env)))
                       (and c (cls-p c) (find-field c (caddr node)))))))
     (t nil)))
@@ -252,11 +267,9 @@
                 (t (none)))))
       (:paren (const-eval (cadr node) env))
       ((:name :select)
-       (let ((f (const-field node env)))
-         (if f
-             (let ((v (fld-constant f)))
-               (if (eq v :none) (none) (values v (fld-type f))))
-             (none))))
+       (let* ((x (constant-named node env))
+              (v (cond ((null x) :none) ((lv-p x) (lv-constant x)) (t (fld-constant x)))))
+         (if (eq v :none) (none) (values v (if (lv-p x) (lv-type x) (fld-type x))))))
       (:cast (multiple-value-bind (v vt) (const-eval (caddr node) env)
                (let ((to (resolve-type (cadr node) env)))
                  (cond ((eq v :none) (none))
@@ -352,10 +365,6 @@
   (loop while (eq (car e) :paren) do (setq e (cadr e)))
   e)
 
-(defun lookup-var (name env)
-  (or (let ((v (assoc name (env-vars env) :test #'string=))) (and v (cdr v)))
-      (let ((v (and *bindings* (assoc name (car *bindings*) :test #'string=)))) (and v (cdr v)))))
-
 (defun field-type (f site)
   "the type of the field F read through the type SITE"
   (let ((s (and site (ct-p site) (super-of site (fld-cls f)))))
@@ -376,13 +385,14 @@
 
 (defun attr-name (node env)
   (let ((name (cadr node)))
-    (let ((v (lookup-var name env)))
-      (when v (return-from attr-name (note node (lv-type v) v))))
-    (do ((c (env-cls env) (cls-encl c))) ((null c))
-      (let ((f (find-field c name)))
-        (when f (return-from attr-name (note node (field-type f (class-type c (cls-tparams c))) f)))))
-    (let ((f (static-import name env)))
-      (when f (return-from attr-name (note node (fld-type f) f))))
+    (multiple-value-bind (x c) (variable-named name env)
+      (when x
+        (return-from attr-name
+          (note node
+                (cond ((lv-p x) (lv-type x))
+                      (c (field-type x (class-type c (cls-tparams c))))
+                      (t (fld-type x)))
+                x))))
     (let ((c (simple-type name env)))
       (when c (return-from attr-name (note node (if (cls-p c) (class-type c) c) c))))
     (package-name node name)))
@@ -417,6 +427,28 @@
                          (note node (class-type m) m))))))))))))
 
 ;;; method selection
+
+(defun cls-package (c) (subseq (cls-bin c) 0 (or (position #\/ (cls-bin c) :from-end t) 0)))
+
+(defun accessible-p (m env site superp)
+  "whether the code of ENV may name the method or constructor M [JLS21] 6.6. SITE is the type of the expression before
+the `.`, if there is one; SUPERP: it is named for the superclass part of this. What is not from the sources is:
+jdk.lisp has no other members."
+  (let ((mods (mth-mods m)) (c (mth-cls m)) (here (env-cls env)))
+    (flet ((outermost (c) (loop while (cls-encl c) do (setq c (cls-encl c))) c))
+      (cond ((not (cls-source c)) t)
+            ((mod-p :private mods) (eq (outermost c) (outermost here)))
+            ((or (mod-p :public mods) (interface-p c) (string= (cls-package c) (cls-package here))) t)
+            ((and (mod-p :protected mods) (or superp (not (string= (mth-name m) "<init>"))))
+             (do ((h here (cls-encl h))) ((null h) nil)
+               (when (and (subtype-p (class-type h) (class-type c))
+                          (or superp (null site) (mod-p :static mods) (subtype-p (erase site) (class-type h))))
+                 (return t))))
+            (t nil)))))
+
+(defun accessible (cands env site &optional superp)
+  "of the candidates CANDS those that the code of ENV may name [JLS21] 15.12.2.1"
+  (remove-if-not (lambda (c) (accessible-p (cand-m c) env site superp)) cands))
 
 (defun pending-p (arg)
   "true when the argument ARG needs its target type before it can be typed [JLS21] 15.12.2.2"
@@ -541,6 +573,8 @@
 
 ;;; inference
 
+(defun type-text (ty) (if (ct-p ty) (cls-name (ct-cls ty)) (desc ty)))
+
 (defun infer (formal actual vars bound)
   "BOUND, an alist, with what the type ACTUAL says of the variables VARS in FORMAL"
   (cond
@@ -551,9 +585,11 @@
                (old (assoc formal bound)))
            (cond ((null a) bound)
                  ((null old) (cons (cons formal a) bound))
-                 ((and (not (subtype-p (erase a) (erase (cdr old)))) (subtype-p (erase (cdr old)) (erase a)))
-                  (cons (cons formal a) bound))
-                 (t bound)))
+                 ((subtype-p (erase a) (erase (cdr old))) bound)
+                 ((subtype-p (erase (cdr old)) (erase a)) (cons (cons formal a) bound))
+                 ;; [JLS21] 18.4 has their least upper bound, which can be several types
+                 (t (cannot "a type for ~A that ~A and ~A both are" (tv-name formal) (type-text (cdr old))
+                            (type-text a)))))
          bound))
     ((ct-p formal)
      (if (and (ct-args formal) (not (primitive-p actual)))
@@ -658,11 +694,10 @@
     (multiple-value-bind (ptypes ret sam open-ret) (function-type p open)
       (declare (ignore sam))
       (note node (subst-type p (mapcar (lambda (v) (cons v (erase v))) open)))
-      (let ((e (copy-env env))
-            (*bindings* (list (and *bindings* (car *bindings*)))))
+      (let ((e (copy-env env)))
         (loop for param in params for pt in ptypes
               do (destructuring-bind (name type) param
-                   (let ((v (make-lv :name name :ast param
+                   (let ((v (make-lv :name name :ast param :cls (env-cls env)
                                       :type (if type (resolve-type type env) pt))))
                      (setf (gethash param *decl*) v)
                      (push (cons name v) (env-vars e)))))
@@ -691,11 +726,11 @@
                    (setq typep t tt (class-type (el target))))))
         (when (at-p tt) (cannot "a method reference of an array"))
         (when (string= name "new")
-          (let* ((cands (methods-of-ctor tt))
+          (let* ((cands (accessible (methods-of-ctor tt) env nil))
                  (cand (select-method cands ptypes ptypes "<init>")))
             (setf (gethash node *el*) (cand-m cand))
             (return-from attr-mref (values tt open-ret))))
-        (let* ((cands (methods-named tt name))
+        (let* ((cands (accessible (methods-named tt name) env tt (eq (car target) :super)))
                (direct (remove-if-not (lambda (c) (if typep (mod-p :static (mth-mods (cand-m c)))
                                                       (not (mod-p :static (mth-mods (cand-m c))))))
                                       cands))
@@ -742,6 +777,7 @@
                             ((pkg-el-p e) (cannot "no class ~A" (pkg-el-name e)))
                             (t (ty recv))))
            (setq cands (methods-named site name)))))
+      (setq cands (accessible cands env (and recv site) (and recv (eq (car recv) :super))))
       (unless cands (cannot "no method ~A" name))
       (let ((types (attr-args args env)))
         (multiple-value-bind (cand phase) (select-method cands args types name)
@@ -757,6 +793,8 @@
                     ((cand-raw cand) (setq r (if (eq r :void) r (erase r)))))
               (note node r m))))))))
 
+(defun constructor-name (ty) (format nil "<init> of ~A" (cls-name (ct-cls ty))))
+
 (defun attr-ctor-call (node env)
   (destructuring-bind (kind outer targs args line) (cdr node)
     (declare (ignore targs))
@@ -765,8 +803,8 @@
     (let* ((c (env-cls env))
            (site (if (eq kind :this) (class-type c) (cls-super c)))
            (types (attr-args args env))
-           (cands (methods-of-ctor site)))
-      (multiple-value-bind (cand phase) (select-method cands args types "<init>")
+           (cands (accessible (methods-of-ctor site) env nil t)))
+      (multiple-value-bind (cand phase) (select-method cands args types (constructor-name site))
         (finish-call cand args types phase (mth-tparams (cand-m cand)) nil env nil :void)
         (note node :void (cand-m cand))))))
 
@@ -786,8 +824,8 @@
       (if (and body (interface-p c))
           (progn (attr-anon node env tt nil)
                  (note node (class-type (gethash node *anon*))))
-          (let ((cands (methods-of-ctor tt)))
-            (multiple-value-bind (cand phase) (select-method cands args types "<init>")
+          (let ((cands (accessible (methods-of-ctor tt) env nil (and body t))))
+            (multiple-value-bind (cand phase) (select-method cands args types (constructor-name tt))
               (let ((vars (append (and diamond (cls-tparams c)) (mth-tparams (cand-m cand))))
                     (ret (if diamond (make-ct :cls c :args (cls-tparams c)) tt)))
                 (when diamond (setf (cand-env cand) nil))
@@ -832,10 +870,30 @@
 
 (defun string-p (ty) (and (ct-p ty) (string= (cls-bin (ct-cls ty)) "java/lang/String")))
 
+;;; the scope of a pattern variable [JLS21] 6.3
+
+(defun introduced (e when)
+  "the pattern variables that the expression E, attributed, introduces when it is true (WHEN is T) or false, as in
+ENV-VARS [JLS21] 6.3.1"
+  (case (car e)
+    (:paren (introduced (cadr e) when))
+    (:unary (and (string= (cadr e) "!") (introduced (caddr e) (not when))))
+    (:binary (and (string= (cadr e) (if when "&&" "||"))
+                  (append (introduced (cadddr e) when) (introduced (caddr e) when))))
+    (:instanceof (and when (cadddr e) (list (cons (cadddr e) (gethash e *decl*)))))
+    (t nil)))
+
+(defun introduce (e when env)
+  "ENV with the pattern variables that E introduces when it is WHEN"
+  (let ((vars (introduced e when)))
+    (if vars
+        (let ((n (copy-env env))) (setf (env-vars n) (append vars (env-vars env))) n)
+        env)))
+
 (defun attr-binary (node env)
   (destructuring-bind (op a b) (cdr node)
     (let ((x (attr a env))
-          (y (attr b env)))
+          (y (attr b (cond ((string= op "&&") (introduce a t env)) ((string= op "||") (introduce a nil env)) (t env)))))
       (note node
             (cond ((member op '("&&" "||" "==" "!=" "<" ">" "<=" ">=") :test #'string=) :boolean)
                   ((and (string= op "+") (or (string-p x) (string-p y))) (string-type))
@@ -860,14 +918,15 @@
 (defun attr-cond (node env target)
   (destructuring-bind (c a b) (cdr node)
     (attr c env)
-    (let* ((x (attr a env target))
-           (y (attr b env target))
-           (p (prim-of x))
-           (q (prim-of y)))
+    (let* ((x (attr a (introduce c t env) target))
+           (y (attr b (introduce c nil env) target))
+           (p (own-prim a))
+           (q (own-prim b)))
       (note node
-            (cond ((and p (not (primitive-p x)) (same-type-p x y)) x) ; two of one box stay it [JLS21] 15.25.1, 15.25.2
+            (cond ((or (and p (eq y :null)) (and q (eq x :null))) (lub x y)) ; the box: 1 or null is an Integer
+                  ((and p q (not (primitive-p x)) (same-type-p x y)) x) ; two of one box stay it [JLS21] 15.25.1, 15.25.2
                   ((and p q (eq p :boolean) (eq q :boolean)) :boolean)
-                  ((and p q (numeric-p p) (numeric-p q) (numeric-operand-p a) (numeric-operand-p b))
+                  ((and p q (numeric-p p) (numeric-p q))
                    (cond ((eq p q) p)
                          ((and (member p '(:byte :short)) (member q '(:byte :short))) :short)
                          ((and (member p '(:byte :short :char)) (eq q :int) (constant-fits b env p)) p)
@@ -876,14 +935,15 @@
                   (target target)
                   (t (lub x y)))))))
 
-(defun numeric-operand-p (node)
-  "whether an operand of a conditional is of a numeric type by itself [JLS21] 15.25: a conditional is when both its
-   operands are"
+(defun own-prim (node)
+  "the primitive type that an operand of a conditional has or unboxes to by itself [JLS21] 15.25, or NIL: a call has none
+when its type is the method's own type parameter, a conditional when one of its operands has none"
   (let ((x (strip node)))
-    (if (eq (car x) :cond)
-        (and (numeric-operand-p (caddr x)) (numeric-operand-p (cadddr x)))
-        (let ((p (prim-of (ty x))))
-          (and p (numeric-p p))))))
+    (and (case (car x)
+           (:cond (and (own-prim (caddr x)) (own-prim (cadddr x))))
+           (:call (not (member (mth-ret (el x)) (mth-tparams (el x)))))
+           (t t))
+         (prim-of (ty x)))))
 
 (defun constant-fits (node env ty)
   (multiple-value-bind (v vt) (const-eval node env)
@@ -985,10 +1045,7 @@
                    (let ((tt (resolve-type type env)))
                      (note type tt)
                      (when binding
-                       (let ((v (make-lv :name binding :type tt :ast node)))
-                         (setf (gethash node *decl*) v)
-                         (unless *bindings* (cannot "a pattern variable outside a body"))
-                         (push (cons binding v) (car *bindings*))))
+                       (setf (gethash node *decl*) (make-lv :name binding :type tt :ast node :cls (env-cls env))))
                      (note node :boolean))))
     (:cond (attr-cond node env target))
     (:cast (destructuring-bind (type x) (cdr node)
@@ -1015,7 +1072,7 @@
 ;;; ---- statements -----------------------------------------------------------------------------
 
 (defun declare-var (env key name type)
-  (let ((v (make-lv :name name :type type :ast key))
+  (let ((v (make-lv :name name :type type :ast key :cls (env-cls env)))
         (e (copy-env env)))
     (setf (gethash key *decl*) v)
     (push (cons name v) (env-vars e))
@@ -1030,10 +1087,49 @@
                (tt (if varp
                        (attr init env)
                        (wrap-dims (resolve-type type env) dims))))
-          (setq env (declare-var env d name tt))
-          (when (and (mod-p :final mods) init)
-            (setf (lv-ast (gethash d *decl*)) d))
+          (let ((around env))
+            (setq env (declare-var env d name tt))
+            (when (mod-p :final mods)
+              (let ((v (gethash d *decl*)))
+                (setf (lv-init v) init (lv-env v) around))))
           (when (and init (not varp)) (attr-value init env tt)))))))
+
+(defun jumps-p (kind s label &optional inner)
+  "whether the statement S has a KIND, :break or :continue, whose target is the statement around it, which LABEL labels
+(NIL: a loop or switch by itself); INNER: in a loop or switch of its own"
+  (and (consp s)
+       (case (car s)
+         ((:break :continue)
+          (and (eq (car s) kind) (if label (equal (cadr s) label) (and (null (cadr s)) (not inner)))))
+         ((:lambda :new :localclass) nil)
+         (t (let ((inner (or inner (member (car s) '(:while :do :for :foreach))
+                             (and (eq (car s) :switch) (eq kind :break)))))
+              (some (lambda (x) (jumps-p kind x label inner)) s))))))
+
+(defun stops-p (s env)
+  "whether the statement S, its parts attributed, cannot complete normally [JLS21] 14.22"
+  (flet ((stops (x) (gethash x *stops*))
+         (forever (c) (or (null c) (eql 1 (const-eval c env)))))
+    (case (car s)
+      ((:return :throw :break :continue :yield) t)
+      (:block (some #'stops (cadr s)))
+      (:if (and (cadddr s) (stops (caddr s)) (stops (cadddr s))))
+      (:while (and (forever (cadr s)) (not (jumps-p :break (caddr s) nil))))
+      (:do (and (not (jumps-p :break (cadr s) nil))
+                (or (forever (caddr s)) (and (stops (cadr s)) (not (jumps-p :continue (cadr s) nil))))))
+      (:for (and (forever (caddr s)) (not (jumps-p :break (nth 4 s) nil))))
+      (:label (and (stops (caddr s)) (not (jumps-p :break (caddr s) (cadr s)))))
+      (:sync (stops (caddr s)))
+      (:switch (and (some (lambda (c) (member :default (cadr c))) (caddr s))
+                    (not (jumps-p :break (mapcar #'cadddr (caddr s)) nil))
+                    (if (caddr (car (caddr s)))
+                        (every (lambda (c) (stops (cadddr c))) (caddr s))
+                        (some #'stops (cadddr (car (last (caddr s))))))))
+      (:try (destructuring-bind (resources block catches finally) (cdr s)
+              (declare (ignore resources))
+              (or (and finally (stops finally))
+                  (and (stops block) (every (lambda (c) (stops (cadddr c))) catches)))))
+      (t nil))))
 
 (defun attr-stmt-list (stmts env returns)
   (dolist (s stmts env)
@@ -1041,7 +1137,15 @@
 
 (defun attr-stmt (s env returns)
   "attribute the statement S in ENV, RETURNS a cell for the type a lambda returns; the ENV after it"
-  (flet ((in (x) (attr-stmt x env returns)))
+  (let ((after (attr-statement s env returns)))
+    (when (stops-p s env) (setf (gethash s *stops*) t))
+    after))
+
+(defun attr-statement (s env returns)
+  (flet ((in (x) (attr-stmt x env returns))
+         (when-it-is (c when x) (attr-stmt x (introduce c when env) returns))
+         ;; a loop that no break leaves ends when its condition is false [JLS21] 6.3.2
+         (after-loop (c body env) (if (jumps-p :break body nil) env (introduce c nil env))))
     (case (car s)
       (:block (attr-stmt-list (cadr s) env returns))
       (:local (setq env (attr-local s env)))
@@ -1055,15 +1159,26 @@
          (setq env e)
          (attr-class c)))
       (:expr (setq *line* (caddr s)) (attr (cadr s) env))
-      (:if (attr (cadr s) env) (in (caddr s)) (when (cadddr s) (in (cadddr s))))
-      (:while (attr (cadr s) env) (in (caddr s)))
-      (:do (in (cadr s)) (attr (caddr s) env))
+      (:if (destructuring-bind (c then else) (cdr s)
+             (attr c env)
+             (when-it-is c t then)
+             (when else (when-it-is c nil else))
+             (let ((then-stops (gethash then *stops*)) (else-stops (and else (gethash else *stops*))))
+               (unless (eq then-stops else-stops)
+                 (setq env (introduce c (if else-stops t nil) env))))))
+      (:while (attr (cadr s) env)
+              (when-it-is (cadr s) t (caddr s))
+              (setq env (after-loop (cadr s) (caddr s) env)))
+      (:do (in (cadr s))
+           (attr (caddr s) env)
+           (setq env (after-loop (caddr s) (cadr s) env)))
       (:for (destructuring-bind (inits c updates body) (cdr s)
               (let ((e env))
                 (dolist (i inits) (setq e (attr-stmt i e returns)))
-                (when c (attr c e))
+                (when c (attr c e) (setq e (introduce c t e)))
                 (dolist (u updates) (attr u e))
-                (attr-stmt body e returns))))
+                (attr-stmt body e returns)
+                (when c (setq env (after-loop c body env))))))
       (:foreach (destructuring-bind (mods type name x body) (cdr s)
                   (declare (ignore mods))
                   (let* ((xt (attr x env))
@@ -1071,7 +1186,7 @@
                                  (if (at-p xt) (at-elem xt) (element-type xt))
                                  (resolve-type type env))))
                     (attr-stmt body (declare-var env s name tt) returns))))
-      (:label (in (caddr s)))
+      (:label (setq env (in (caddr s))))
       ((:break :continue :empty))
       (:return (when (cadr s)
                  (let* ((m (env-method env))
@@ -1116,13 +1231,23 @@
   (destructuring-bind (tag mods tparams ret name params throws body line) (mth-ast m)
     (declare (ignore tag mods tparams ret name throws))
     (setq *line* line)
-    (let ((env (static-env (cls-env c) (mod-p :static (mth-mods m))))
-          (*bindings* (list nil)))
+    (let ((env (static-env (cls-env c) (mod-p :static (mth-mods m)))))
       (setf (env-tvars env) (append (mapcar (lambda (v) (cons (tv-name v) v)) (mth-tparams m)) (env-tvars env)))
       (setf (env-method env) m)
       (loop for p in params for pt in (mth-params m)
             do (setq env (declare-var env p (third p) pt)))
+      (when (and body (string= (mth-name m) "<init>")) (attr-implicit-super m body env))
       (when body (attr-stmt body env nil)))))
+
+(defun attr-implicit-super (m body env)
+  "the call of super() that a constructor with none written begins with [JLS21] 8.8.7, as M's element; an enum's is not
+one the language has (8.9.2)"
+  (let ((c (mth-cls m)) (first (car (cadr body))))
+    (unless (or (enum-p c) (null (cls-super c))
+                (and first (eq (car first) :expr) (eq (car (cadr first)) :ctor-call)))
+      (let ((call (list :ctor-call :super nil nil nil *line*)))
+        (attr call env)
+        (setf (gethash m *el*) call)))))
 
 (defun attr-class (c)
   "attribute the bodies of the class C"
@@ -1135,16 +1260,12 @@
         (:field (dolist (d (cadddr m))
                   (let ((f (gethash d *decl*)))
                     (when (third d)
-                      (let ((*bindings* (list nil)))
-                        (attr-value (third d) (static-env (cls-env c) (mod-p :static (fld-mods f)))
-                                    (fld-type f)))))))
-        (:init (let ((*bindings* (list nil)))
-                 (attr-stmt (caddr m) (static-env (cls-env c) (cadr m)) nil)))
+                      (attr-value (third d) (static-env (cls-env c) (mod-p :static (fld-mods f))) (fld-type f))))))
+        (:init (attr-stmt (caddr m) (static-env (cls-env c) (cadr m)) nil))
         (:econst (destructuring-bind (name args body line) (cdr m)
                    (declare (ignore name))
                    (setq *line* line)
                    (let* ((env (static-env (cls-env c) t))
-                          (*bindings* (list nil))
                           (types (attr-args args env))
                           (cands (methods-of-ctor (class-type c))))
                      (multiple-value-bind (cand phase) (select-method cands args types "<init>")

@@ -11,7 +11,7 @@
   (state 0) outer captures (lambdas 0) extra line)
 (defstruct mth name cls mods tparams params ret varargs ast line)
 (defstruct fld name cls mods type (const :none) ast enumc env)
-(defstruct lv name type ast)
+(defstruct lv name type ast cls init env) ; cls: the class whose body it is in; init, env: a final one's value
 (defstruct ct cls args outer)
 (defstruct at elem)
 (defstruct tv name bounds)

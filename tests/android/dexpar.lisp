@@ -232,19 +232,125 @@ public enum Bare { X { int f() { return 1; } }, Y }
     "(:method \"<init>\" \"(Ljava/lang/String;I)V\" (%name %ordinal) (:private :constructor) (dex-invoke-direct this \"Ljava/lang/Enum;\" \"<init>\" \"(Ljava/lang/String;I)V\" %name %ordinal))"))
 
 ;; a conditional of two of one box is that box, and unboxes none: either may be null [JLS21] 15.25.2; of two boxes, or
-;; of a box and a primitive, it is a number
+;; of a box and a primitive, it is a number; of a primitive and null it is the box, and so with a call whose type is the
+;; method's own type parameter; a final local with a constant value is a constant (4.12.4)
 (defparameter *conditionals*
   "package c;
 class Boxes {
     Integer same(boolean z, Integer a, Integer b) { return z ? a : b; }
     Object truth(boolean z, Boolean a, Boolean b) { return z ? a : b; }
     long wide(boolean z, Integer a, Long b) { return z ? a : b; }
+    int none(boolean z) { return z ? 1 : null; }
+    static <X> X id(X x) { return x; }
+    Object generic(boolean z, Integer n) { return z ? id(n) : 0; }
+    Object constant(boolean z, byte b) { final int k = 5; return z ? b : k; }
+    Object variable(boolean z, byte b) { int k = 5; return z ? b : k; }
 }
 ")
 (defparameter *conditionals-say*
   '("(:method \"same\" \"(ZLjava/lang/Integer;Ljava/lang/Integer;)Ljava/lang/Integer;\" (z a b) () (java-return (if (dex-if-nez z) a b)))"
     "(:method \"truth\" \"(ZLjava/lang/Boolean;Ljava/lang/Boolean;)Ljava/lang/Object;\" (z a b) () (java-return (if (dex-if-nez z) a b)))"
-    "(java-return (if (dex-if-nez z) (dex-int-to-long (dex-invoke-virtual a \"Ljava/lang/Integer;\" \"intValue\" \"()I\")) (dex-invoke-virtual b \"Ljava/lang/Long;\" \"longValue\" \"()J\")))"))
+    "(java-return (if (dex-if-nez z) (dex-int-to-long (dex-invoke-virtual a \"Ljava/lang/Integer;\" \"intValue\" \"()I\")) (dex-invoke-virtual b \"Ljava/lang/Long;\" \"longValue\" \"()J\")))"
+    "(:method \"none\" \"(Z)I\" (z) () (java-return (dex-invoke-virtual (if (dex-if-nez z) (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" 1) 0) \"Ljava/lang/Integer;\" \"intValue\" \"()I\")))"
+    "(java-return (if (dex-if-nez z) (dex-check-cast \"Ljava/lang/Integer;\" (dex-invoke-static :self \"id\" \"(Ljava/lang/Object;)Ljava/lang/Object;\" n)) (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" 0)))"
+    "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Byte;\" \"valueOf\" \"(B)Ljava/lang/Byte;\" (if (dex-if-nez z) b k))))"
+    "(let ((k 5)) (java-return (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" (if (dex-if-nez z) b k))))"))
+
+;; a class's own and inherited fields and member classes hide the locals of the method around it [JLS21] 6.4.1
+(defparameter *hidden*
+  "package h;
+class Out {
+    static class Base { int count = 7; static class N {} }
+    Object own(int count) { return new Object() { int count = 5; int get() { return count; } }; }
+    Object inherited(int count) { return new Base() { void up() { count++; } }; }
+    Object captured(int size) { return new Base() { int sum() { return count + size; } }; }
+    Object parameter(int count) { return new Base() { int first(int count) { return count; } }; }
+    Object type() { class N {} return new Base() { Object made() { return new N(); } }; }
+}
+")
+(defparameter *hidden-say*
+  '("(:method \"get\" \"()I\" () () (java-return (java-field \"count\" \"I\")))"
+    "(:method \"up\" \"()V\" () () (dex-iput this \"Lh/Out$Base;\" \"count\" \"I\" (dex-add-int (dex-iget this \"Lh/Out$Base;\" \"count\" \"I\") 1)))"
+    "(java-return (dex-add-int (dex-iget this \"Lh/Out$Base;\" \"count\" \"I\") (java-field \"val$size\" \"I\")))"
+    "(:method \"first\" \"(I)I\" (count) () (java-return count))"
+    "(java-return (java-new \"Lh/Out$Base$N;\" \"()V\"))"))
+
+;; a pattern variable is in scope where its pattern matched, and past a statement that ends when it did not [JLS21] 6.3
+(defparameter *patterns*
+  "package v;
+class Match {
+    String s;
+    String then(Object o) { if (o instanceof String s) return s; return s; }
+    String past(Object o) { if (!(o instanceof String s)) { while (true) s.length(); } return s; }
+    String broken(Object o) { if (!(o instanceof String s)) { while (true) { if (o == this) break; } } return s; }
+    String either(Object o) { return !(o instanceof String s) || s.isEmpty() ? s : s.trim(); }
+    String until(Object o) { while (!(o instanceof String s)) o = o.toString(); return s; }
+}
+")
+(defparameter *patterns-say*
+  '("(when (java-instance s \"Ljava/lang/String;\" o) (java-return s)) (java-return (java-field \"s\" \"Ljava/lang/String;\"))"
+    "(dex-invoke-virtual (java-field \"s\" \"Ljava/lang/String;\") \"Ljava/lang/String;\" \"length\" \"()I\"))) (java-return s)"
+    "(when (dex-if-eq o this) (return-from break)))) (java-return (java-field \"s\" \"Ljava/lang/String;\"))"
+    "(java-field \"s\" \"Ljava/lang/String;\") (dex-invoke-virtual s \"Ljava/lang/String;\" \"trim\" \"()Ljava/lang/String;\"))"
+    "(setq o (dex-invoke-virtual o \"Ljava/lang/Object;\" \"toString\" \"()Ljava/lang/String;\"))) (java-return s)"))
+
+;; a constructor with no call of another begins with super(): the superclass's constructor that takes no arguments, with
+;; the instance around it, and an empty array for its variable ones [JLS21] 8.8.7
+(defparameter *supers*
+  "package u;
+class Out {
+    class In { In() {} }
+    class Sub extends In { Sub(int x) {} }
+    static class Many { Many(String s, int... a) {} Many(int... a) {} }
+    static class Few extends Many { Few(long x) {} }
+}
+")
+(defparameter *supers-say*
+  '("(:method \"<init>\" \"(Lu/Out;I)V\" (%outer x) (:constructor) (java-set-field \"this$0\" \"Lu/Out;\" %outer) (dex-invoke-direct this \"Lu/Out$In;\" \"<init>\" \"(Lu/Out;)V\" (java-field \"this$0\" \"Lu/Out;\"))"
+    "(:method \"<init>\" \"(J)V\" (x) (:constructor) (dex-invoke-direct this \"Lu/Out$Many;\" \"<init>\" \"([I)V\" (java-array \"[I\"))"))
+
+;; a method that the code may not name is no candidate [JLS21] 15.12.2.1, 6.6
+(defparameter *private*
+  "package a;
+public class Own {
+    private Own(String s) {}
+    public Own(Object o) {}
+    private int of(String s) { return 1; }
+    public int of(Object o) { return 2; }
+    protected int to(String s) { return 1; }
+    public int to(Object o) { return 2; }
+    static class In { int own(Own p) { return p.of(\"in\"); } }
+}
+")
+(defparameter *other*
+  "package b;
+import a.Own;
+class Use extends Own {
+    Use() { super(\"up\"); }
+    int use(Own p) { return new Own(\"new\").of(\"out\"); }
+    int through(Own p, Use u) { return p.to(\"own\") + u.to(\"use\"); }
+}
+")
+(defparameter *access-say*
+  '("\"La/Own;\" \"of\" \"(Ljava/lang/String;)I\" (dex-const-string \"in\"))"
+    "(dex-invoke-direct this \"La/Own;\" \"<init>\" \"(Ljava/lang/Object;)V\" (dex-const-string \"up\"))"
+    "(java-new \"La/Own;\" \"(Ljava/lang/Object;)V\" (dex-const-string \"new\")) \"La/Own;\" \"of\" \"(Ljava/lang/Object;)I\" (dex-const-string \"out\"))"
+    "\"to\" \"(Ljava/lang/Object;)I\" (dex-const-string \"own\"))"
+    "\"to\" \"(Ljava/lang/String;)I\" (dex-const-string \"use\"))"))
+
+;; the least int and long, written in hexadecimal, are their own negatives [JLS21] 15.15.4
+(defparameter *least*
+  "package m;
+class Least {
+    int i() { return -0x80000000; }
+    long l() { return -0x8000000000000000L; }
+    int k(int k) { switch (k) { case -0x80000000: return 1; default: return -2147483648; } }
+}
+")
+(defparameter *least-say*
+  '("(:method \"i\" \"()I\" () () (java-return -2147483648))"
+    "(:method \"l\" \"()J\" () () (java-return -9223372036854775808))"
+    "((-2147483648) case-3)"))
 
 (defun fix-test (name sources says)
   "lower SOURCES, each (path . text), and see each of SAYS in the long forms"
@@ -345,6 +451,8 @@ class Boxes {
     ;; the line is B's, though Thread's own is read from jdk.lisp to look for the member
     ("line" . "class B {
     int f() { return Thread.NOWHERE; } }")
+    ("member" . "class B { Object f() { return new Object() { class M {} }; } }")
+    ("infer" . "class B { static <X> X or(X a, X b) { return b; } Object f() { return or(1, \"a\"); } }")
     ("mixed" . "class B { long f(int k) { return 1 + switch (k) { case 1 -> 2; default -> { yield 3L; } }; } }")))
 
 (defun refusals-test ()
@@ -362,6 +470,11 @@ class Boxes {
 (fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
+(fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
+(fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
+(fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)
+(fix-test "access" (list (cons "a/Own.java" *private*) (cons "b/Use.java" *other*)) *access-say*)
+(fix-test "least" (list (cons "m/Least.java" *least*)) *least-say*)
 (shapes-test)
 (refusals-test)
 (format t "dexpar: ~D failures~%" *failures*)
