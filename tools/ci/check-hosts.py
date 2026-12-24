@@ -9,7 +9,7 @@ refuses a C function that a layer answers in a kit that has both. LAYERS has a r
 its kit has (cmake/kit.cmake, cmake/lv2plat.cmake):
   not     the resolutes that it takes the place of: any other can be beside it
   beside  or the resolutes that are beside it: no other is
-  off     the macro that its kit defines, which leaves functions out of those resolutes (#ifdef, #ifndef)
+  off     the macro, or the macros, that its kit defines, which leaves functions out of those resolutes (#ifdef, #ifndef)
 
 A C function in #ifndef CTIL_HOST_BODY_<its name> is left out where a layer answers it (ctil --emit-host-h), and is refused by
 no row.
@@ -32,11 +32,12 @@ LAYERS = {
     'src/hostisa/gpu/none.lisp': {'not': ('vulkan', 'metal')},
     'src/hostisa/gpu/vkbody.lisp': {'not': ('metal', 'dx12')},
     'src/hostisa/gpu/dx12body.lisp': {'not': ('vulkan', 'metal')},
-    'src/hostisa/platform/unixbody.lisp': {'not': ('win32', 'dos', 'lv2')},
-    'src/hostisa/platform/winbody.lisp': {'not': ('unix', 'dos', 'lv2')},
-    'src/hostisa/platform/dosbody.lisp': {'not': ('unix', 'win32', 'lv2')},
+    'src/hostisa/platform/unixbody.lisp': {'not': ('win32', 'dos', 'lv2', 'console')},
+    'src/hostisa/platform/winbody.lisp': {'not': ('unix', 'dos', 'lv2', 'console')},
+    'src/hostisa/platform/dosbody.lisp': {'not': ('unix', 'win32', 'lv2', 'console')},
     'src/hostisa/platform/lv2body.lisp': {'not': ('unix', 'win32', 'dos', 'screen')},
-    'src/os/lv2/host.lisp': {'beside': ('lv2', 'common', 'hid', 'screen', 'window'), 'off': 'CTIL_LV2_LISP_HOST'},
+    'src/os/lv2/host.lisp': {'beside': ('lv2', 'console', 'common', 'hid', 'screen', 'window'),
+                             'off': ('CTIL_LV2_LISP_HOST', 'CON_NO_HOST_FILES')},
 }
 
 FORMS_FILE = 'src/hostisa/body.lisp'  # defines the forms: no layer
@@ -115,13 +116,14 @@ def without(code, macro):
 
 
 def definitions(root, macro=None):
-    """[(resolute, file:line, name)] of the unguarded host functions defined in C, in a kit that defines MACRO"""
+    """[(resolute, file:line, name)] of the unguarded host functions defined in C, in a kit that defines MACRO (or
+    each of several)"""
     out = []
     base = root / RESOLUTES
     for path in sorted(p for p in base.rglob('*') if p.suffix in C_FILES):
         code = c_code(path.read_text(encoding='utf-8', errors='replace'))
-        if macro:
-            code = without(code, macro)
+        for one in (macro,) if isinstance(macro, str) else macro or ():
+            code = without(code, one)
         guarded = guarded_host_bodies(code)
         for m in C_FUNCTION.finditer(code):
             i, depth = m.end(), 1

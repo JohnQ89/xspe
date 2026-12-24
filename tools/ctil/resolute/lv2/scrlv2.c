@@ -1,4 +1,4 @@
-/* scrlv2.c - the screen resolute on a PS3 (../common/conscrn.h), over winlv2.c's window.
+/* scrlv2.c - the screen resolute on a PS3 (../console/conscrn.h), over winlv2.c's window.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "lv2.h"

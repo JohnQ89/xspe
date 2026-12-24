@@ -65,6 +65,8 @@ def main():
         ('another system has the function in C', {'tools/ctil/resolute/dos/dos.c': both}, BESIDE, ()),
         ('its own has it too', {'tools/ctil/resolute/unix/unix.c': UNIX_C + both}, BESIDE, ('unix/unix.c:7: host_clock',)),
         ('left out by the macro', {'tools/ctil/resolute/unix/unix.c': UNIX_C + off}, BESIDE, ()),
+        ('left out by one of several macros', {'tools/ctil/resolute/unix/unix.c': UNIX_C + off},
+         {'src/hostisa/x.lisp': {'beside': ('unix',), 'off': ('OTHER', 'LISP')}}, ()),
         ('left in by the macro', {'tools/ctil/resolute/unix/unix.c': UNIX_C + off.replace('ifndef', 'ifdef')}, BESIDE,
          ('unix/unix.c:9: host_clock',)),
         ('the other side of an #else', {'tools/ctil/resolute/unix/unix.c': UNIX_C + '#ifdef LISP\n#if X\n#endif\n#else\n'
