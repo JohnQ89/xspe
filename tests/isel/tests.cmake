@@ -985,6 +985,10 @@ xspe_eval_test(isel_branchsel ${XSPE_CORE} ${XSPE_RV64} ${isel_ppc_cell} ${XSPE_
 # a host's own skip and compare-and-branch forms read as control forms, on a host made for the test
 # (tests/isel/branchskip.lisp)
 xspe_eval_test(isel_branchskip ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/branchskip.lisp)
+# the recompiler's own compare and branch (src/isa/rop) proved on x86-64's CMP and JNE, and wrong pairs refused
+# (tests/isel/brne.lisp)
+xspe_eval_test(isel_brne ${XSPE_CORE} ${XSPE_ROP} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${CMAKE_CURRENT_LIST_DIR}/brne.lisp)
 # a host whose instructions write condition codes beside their result (DEFREGS :codes, src/isel/host.lisp): which
 # are tiles, and a table whose tile reads a code that another clobbers, refused (exit 1)
 xspe_eval_test(isel_hostcodes ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp)

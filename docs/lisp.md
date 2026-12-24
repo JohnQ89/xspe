@@ -184,6 +184,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.PROP1`
 - `ISA.PRU`
 - `ISA.RDNA`
+- `ISA.ROP`
 - `ISA.RSX`
 - `ISA.RV64`
 - `ISA.S390`
