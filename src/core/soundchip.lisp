@@ -227,7 +227,7 @@
                                                 (case (second c)
                                                   (:square `(logxor ,a 1))
                                                   ((:noise :bits :fm :sample) (third c))
-                                                  (t (error "DEFVOICE ~S: ~S is no wave to :choose" who c)))))
+                                                  (t (error "DEFVOICE ~S: :choose knows no wave ~S" who c)))))
                                         (rest args))))
                ,@then))
             (:envelope
@@ -421,7 +421,7 @@
     (cond ((atom form) t)
           ((equal form place) t)
           ((and (= (length form) 2) (equal (second form) place)) t)
-          ((member (first form) '(logand logior logxor logbitp ash = /= if not and or 1+ 1- + - aref))
+          ((member (first form) '(logand logior logxor logbitp bit-at ash = /= if not and or 1+ 1- + - aref))
            (every (lambda (f) (voice-reads-p f place)) (rest form)))
           (t nil)))
 
@@ -516,7 +516,7 @@
 
 (defmacro defvoice (name index &rest lines)
   (unless (or (null index) (and (= (length index) 2) (symbolp (first index))))
-    (error "DEFVOICE ~S: (INDEX COUNT) or (), not ~S" name index))
+    (error "DEFVOICE ~S: after the name stands (INDEX COUNT) or (), not ~S" name index))
   (when (> (count-if (lambda (l) (member (first l) *voice-levels*)) lines) 1)
     (error "DEFVOICE ~S: more than one level" name))
   `(eval-when (:compile-toplevel :load-toplevel :execute)

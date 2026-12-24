@@ -1,0 +1,81 @@
+;;;; words.lisp - the lines of a voice that no chip of facts.lisp has, each on a voice small enough to be followed by hand.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(defparameter *count* 0)
+(defparameter *out* 0)
+(defparameter *shifts* 0)
+(defparameter *next* 5)
+(defparameter *on* 1)
+(defparameter *phase* 1)
+(defparameter *level* 0)
+(defparameter *age* 9)
+(defparameter *timer* 3)
+(defparameter *noise* 1)
+(defparameter *select* 0)
+(defparameter *kept* 0)
+
+;; a pitch: 30 more at each clock, 100 passes, and it starts again at 7; four sides, two of them a reverb's
+(defvoice pitched ()
+  (:every 100 :by 30 *count* 7 :while (= *on* 1))
+  (:toggle *out*)
+  (:square (= *out* 1) 10 20 0 5))
+(defun four ()
+  (let ((a 0) (b 0) (c 0) (d 0))
+    (voices-sound (pitched) a b c d)
+    (list a b c d)))
+(dotimes (i 9) (format t "pitched ~A count ~A~%" (four) *count*))
+
+;; a voice that is brought up to a time, its interval read as it goes, and never again once it is off
+(defvoice timed ()
+  (:every (+ *on* 2) :at *next* now :while (= *on* 1))
+  (:set *shifts* (+ *shifts* 1)))
+(defvoices up-to (timed) :args ((now u64)))
+(dolist (now '(4 5 14)) (up-to now) (format t "timed to ~A: ~A clocks, the next at ~A~%" now *shifts* *next*))
+(setq *on* 0)
+(up-to 40)
+(format t "timed to 40, off: ~A clocks, the next at ~X~%" *shifts* *next*)
+(setq *on* 1)
+
+;; samples under an envelope of two phases, which moves when the level has been taken
+(defvoice enveloped ()
+  (:while (= *on* 1))
+  (:sample *out* (setq *out* (+ *out* 1)))
+  (:wave *out* *level*)
+  (:envelope *phase*
+             (1 (setq *level* (+ *level* 3)) :until (>= *level* 7) :next 2 :clear *age*)
+             (2 (setq *level* (- *level* 1)) :until (= *level* 0) :next 0)))
+(setq *out* 0)
+(dotimes (i 12)
+  (let ((sum 0))
+    (voices-sound (enveloped) sum)
+    (format t "enveloped ~A, then level ~A phase ~A age ~A~%" sum *level* *phase* *age*)))
+
+;; a timer that runs down past 0, and a selector between a noise and samples
+(defvoice timer ()
+  (:every 4 :less 7 *timer*)
+  (:shift *noise* :left 16 (logxor (bit-at *noise* 15) (bit-at *noise* 0) 1)))
+(defvoice either ()
+  (:choose *out* ((= *select* 1) :noise *noise*) (t :sample (* *age* 3)))
+  (:wave *out* 2))
+(setq *age* 5)
+(dotimes (i 6)
+  (setq *select* (logand i 1))
+  (let ((sum 0))
+    (voices-sound (timer either) sum)
+    (format t "timer ~A noise ~X either ~A~%" *timer* *noise* sum)))
+
+;; a level left for a later mixer
+(defvoice keeper ()
+  (:every 3 :at *next* now)
+  (:toggle *out*)
+  (:keep *kept*)
+  (:square (= *out* 1) 7))
+(defvoices keep-to (keeper) :args ((now u64)))
+(setq *next* 3 *out* 0)
+(dotimes (i 4) (keep-to (* i 4)) (format t "keeper to ~A: ~A, the next at ~A~%" (* i 4) *kept* *next*))
+
+(dolist (v '(pitched timed enveloped timer either))
+  (format t "~S~%" v)
+  (loop for (word value) on (voice-facts v) by #'cddr when value do (format t "  ~S ~S~%" word value)))

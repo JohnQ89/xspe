@@ -140,6 +140,26 @@ def top_forms(text: str):
         yield form, text[m.start():end]
 
 
+def read_forms(text):
+    """(form, its text) one after the other, wherever they begin"""
+    at = 0
+    while (m := TOKEN.match(text, at)):
+        form, end = read_form(text, at)
+        yield form, text[m.start(1):end]
+        at = end
+
+
+def flat(forms):
+    """the forms at the top level when those of a PROGN or an EVAL-WHEN count one by one"""
+    for form, src in forms:
+        head = bare(form[0]) if isinstance(form, list) and form and isinstance(form[0], str) else ''
+        if head in ('progn', 'eval-when'):
+            inner = src[src.index(head if head in src else head.upper()) + len(head):-1]
+            yield from flat(list(read_forms(inner))[1 if head == 'eval-when' else 0:])
+        elif head:
+            yield form, src
+
+
 def atoms(form):
     if isinstance(form, list):
         for f in form:
@@ -231,7 +251,11 @@ class Text:
 
     def __init__(self, text):
         self.package, self.functions, self.variables, self.declared, self.chips, self.forms, self.constants = None, {}, {}, set(), [], [], {}
-        for form, src in top_forms(text):
+        self.macros = set()
+        self.take(top_forms(text))
+
+    def take(self, forms):
+        for form, src in forms:
             head = bare(form[0]) if isinstance(form[0], str) else ''
             if head == 'in-package':
                 self.package = form[1]
@@ -241,6 +265,8 @@ class Text:
                 self.chips.append(dict(zip([k.lower() for k in form[2::2]], form[3::2])) | {'name': bare(form[1])})
             elif head in ('defparameter', 'defvar', 'defglobal'):
                 self.declared.add(bare(form[1]))
+            elif head == 'defmacro':
+                self.macros.add(bare(form[1]))
             elif head == 'defconstant':
                 self.constants[bare(form[1])] = number(form[2])
             if head not in ('defun', 'in-package', 'defpackage', 'declaim', 'defparameter', 'defvar', 'defconstant', 'defmacro'):
@@ -263,7 +289,9 @@ LISP = r"""
   "H again, so that what was mixed in last reaches every bit: two addresses side by side give two numbers without a tie"
   (let* ((a (sweep-mix h 0)) (b (sweep-mix (logxor a (ash a -15)) 0))) (logxor b (ash b -16))))
 (defun sweep-num (x)
-  (cond ((integerp x) (logand x #xFFFFFFFFFFFFFFFF)) ((null x) 1) ((eq x t) 2) ((floatp x) (sweep-num (truncate (* x 1048576)))) (t 3)))
+  (cond ((integerp x)                                   ; the upper half of 64 bits counts too
+         (let ((high (logand (ash x -32) #xFFFFFFFF)) (low (logand x #xFFFFFFFF))) (if (= high 0) low (sweep-mix high low))))
+        ((null x) 1) ((eq x t) 2) ((floatp x) (sweep-num (truncate (* x 1048576)))) (t 3)))
 (defun sweep-event (&rest what)
   (when *sweep-show* (push what *sweep-shown*))
   (dolist (x what) (setq *sweep-events* (sweep-mix *sweep-events* (sweep-num x)))))
@@ -411,7 +439,7 @@ def program(package, forms, stubs, setters, calls, rows, numbers, common, show, 
 
 def run(ctil, root, files, text, path: Path, timeout):
     path.write_text(text, encoding='utf-8')
-    r = subprocess.run([str(ctil), '--eval', '-P', str(root / 'tools/ctil/lisp/prelude.lisp'), *files, str(path)],
+    r = subprocess.run([str(ctil), '--eval', '-P', str(ROOT / 'tools/ctil/lisp/prelude.lisp'), *files, str(path)],
                        capture_output=True, text=True, timeout=timeout)
     return r.stdout, r.stderr.strip(), r.returncode
 
@@ -480,6 +508,17 @@ def main() -> int:
             return 2
 
         steps = {bare(x) for x in args.steps}
+        # what the file declares through macros of the machine's own files
+        macros = {m for t in [*texts.values(), old, new] for m in t.macros}
+        for t, side in ((old, old_side), (new, new_side)):
+            mine = [s for f, s in t.forms if isinstance(f[0], str) and bare(f[0]) in macros]
+            if mine:
+                o, e, c = run(args.ctil, root, side, '\n'.join([f'(in-package {t.package})', *[f"(format t \"~S~%\" (macroexpand-1 '{s}))" for s in mine]]) + '\n',
+                              work / 'expand.lisp', args.timeout)
+                if c:
+                    print(f'step-sweep: a macro of {file} does not expand:\n{e[-2000:]}', file=sys.stderr)
+                    return 2
+                t.take(flat(read_forms(o)))
         ours = [f for f in old.functions if f not in [bare(x) for x in args.skip]]
         made = {bare(a) for form, _ in new.forms for a in atoms(form)}  # a declaration names, or begins, the functions it makes
         makes = lambda f: f in new.functions or f in made or any(re.sub(r'-(advance|power-on|reset|step)$', '', f) == m for m in made)
@@ -552,7 +591,7 @@ def main() -> int:
         if '*audio-on*' in variables and not any(v == '*audio-on*' for v, _, _ in shake):  # a test's switch
             shake.append(('*audio-on*', None, '0,1'))
         among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
-        given = [v for v in inputs if v not in ran and type_of(types.get(v)) is None and not isinstance(types.get(v), list)
+        given = [v for v in inputs if v not in ran and (types.get(v) is None or type_of(types[v]) is None and not isinstance(types[v], list))
                  and handed_only(v, {bare(s[0]) for s in stubs}, used)]  # its readers are made up, so it has nothing to vary
         own = [v for v in inputs if v not in ran and v not in given] + [n for n, _, _, foreign in inside if foreign]
         inputs = own + [v for v in dict.fromkeys(v for v, _, _ in shake) if v not in own]

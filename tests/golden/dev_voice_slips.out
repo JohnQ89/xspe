@@ -1,0 +1,72 @@
+(defvoice v (ch) (:toggle *a*))
+  DEFVOICE V: after the name stands (INDEX COUNT) or (), not (CH)
+(defvoice v () (:level *a*) (:level *b*))
+  DEFVOICE V: more than one level
+(progn (defvoice v () (:tremolo *a*)) (defvoices f (v)))
+  DEFVOICE V: (:TREMOLO *A*) is no line of a voice
+(progn (defvoice v () (:every 5 :sideways *a*)) (defvoices f (v)))
+  DEFVOICE V: (:EVERY 5 :SIDEWAYS *A*) counts neither :down, :through, :up, :match, :by, :at nor :less
+(progn (defvoice v () (:shift *a* :up 8 0)) (defvoices f (v)))
+  DEFVOICE V: (:SHIFT *A* :UP 8 0) shifts neither :right nor :left
+(progn (defvoice v () (:while (= *a* 1) :quiet)) (defvoices f (v)))
+  DEFVOICE V: :QUIET is no word of :while
+(progn (defvoice v () (:ramp *a* 0 15 (t :turn))) (defvoices f (v)))
+  DEFVOICE V: a :ramp needs :up and its ends, the last of them (T END)
+(progn (defvoice v () (:ramp *a* 0 15 :up *b* (t :stay))) (defvoices f (v)))
+  DEFVOICE V: a :ramp that can stop needs :stopped FLAG
+(progn (defvoice v () (:choose *a* (t :triangle *b*))) (defvoices f (v)))
+  DEFVOICE V: :choose knows no wave (T :TRIANGLE *B*)
+(progn (defvoice v () (:envelope *a* (1 (setq *b* 1) :unless t))) (defvoices f (v)))
+  V, phase 1 has no word :UNLESS (:UNTIL :NEXT :CLEAR)
+(progn (defvoice v () (:keep *a*) (:toggle *b*)) (defvoices f (v)))
+  DEFVOICE V: :keep without a level
+(progn (defvoice v () (:while (= *a* 1) :silent) (:level *b*)) (defvoices f (v)))
+  DEFVOICE V: :silent and :fm are for a voice whose level is taken at each clock
+(progn (defvoice v () (:toggle *a*) (:while (= *a* 1) :silent) (:level *b*)) (voices-sound (v) *c*))
+  DEFVOICE V: :silent stands in the first line
+(defvoices f (nobody))
+  no voice NOBODY (DEFVOICE)
+(defsoundchip c :step (c-step) :volume 3 :out ((c-out)))
+  unknown keyword argument :VOLUME
+(defsoundchip c :step (c-step))
+  DEFSOUNDCHIP C: :step FORM and :out (LEVEL) or (LEFT RIGHT) are needed
+(defsoundchip c :step (c-step) :out ((c-out)) :divider 0)
+  C: 0 is no positive number known here
+(defsoundchip c :step (c-step) :out ((c-out)) :voices ((:shift 1 tone)))
+  DEFSOUNDCHIP C: (:SHIFT 1 TONE) is no voice, and no (:shift N VOICE ...) of a chip with :latch
+(defsoundchip c :step (c-step 1) :out ((c-out)) :voices (tone))
+  DEFSOUNDCHIP C: the voices make the functions of :step and :out, without arguments
+(defsoundchip c :step (c-step) :out ((c-left) (c-right)) :voices (tone) :latch (*a* *b* *c*))
+  DEFSOUNDCHIP C: :latch (*A* *B* *C*) is not one place for each of :out
+(defsoundchip c :step (c-step) :out ((c-out)) :clip 16)
+  DEFSOUNDCHIP C: :gate and :latch are for :voices, :shift and :clip for :latch
+(define-machine-sound m (:clock 1000) (:chips (a nochip)) (:frames 100) (:full 1))
+  no sound chip NOCHIP (DEFSOUNDCHIP); there are BEEP
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:volume 3))
+  DEFINE-MACHINE-SOUND M: (:VOLUME 3) is no clause of it
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:full 2))
+  DEFINE-MACHINE-SOUND M: :FULL is there twice
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100))
+  DEFINE-MACHINE-SOUND M: :FULL is missing
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100 :at b) (:full 1))
+  DEFINE-MACHINE-SOUND M: frames at B, which is no chip of it
+(define-machine-sound m (:clock :line) (:chips (a beep :per 3)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: frames need a rate and a clock in Hz, or :at a chip
+(define-machine-sound m (:clock :line) (:chips (a beep)) (:frames :step :at a) (:full 1))
+  DEFINE-MACHINE-SOUND M: A is to be clocked :per line
+(define-machine-sound m (:clock 1000) (:chips (a beep :hz 3 :div 2)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: A has more than one clock
+(define-machine-sound m (:clock 1000) (:chips (a beep :with :line)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: A goes :with :frame, where the frames have a clock of their own
+(define-machine-sound m (:clock 1000) (:chips (a :level *a* :div 2)) (:frames 100) (:full 1))
+  DEFINE-MACHINE-SOUND M: A is no chip and has no clock
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:mix a b))
+  DEFINE-MACHINE-SOUND M: B in :mix is none of A
+(define-machine-sound m (:clock 1000) (:chips (a beep)) (:frames 100) (:full 1) (:mix (a :times 2)))
+  DEFINE-MACHINE-SOUND M has no word :TIMES (:SHIFT)
+(define-sound-out o (:rate 48000))
+  DEFINE-SOUND-OUT O: (:rate HZ [PER]) and (:full LEVEL) are needed
+(define-sound-out o (:rate -1) (:full 1))
+  DEFINE-SOUND-OUT O: -1 is no positive number known here
+(define-sound-out o (:rate 48000) (:full 1) (:bits 16))
+  DEFINE-SOUND-OUT O: (:BITS 16) is no clause of it

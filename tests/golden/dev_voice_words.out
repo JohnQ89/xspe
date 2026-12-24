@@ -1,0 +1,73 @@
+pitched (-10 -20 0 -5) count 30
+pitched (-10 -20 0 -5) count 60
+pitched (-10 -20 0 -5) count 90
+pitched (10 20 0 5) count 27
+pitched (10 20 0 5) count 57
+pitched (10 20 0 5) count 87
+pitched (-10 -20 0 -5) count 24
+pitched (-10 -20 0 -5) count 54
+pitched (-10 -20 0 -5) count 84
+timed to 4: 0 clocks, the next at 5
+timed to 5: 1 clocks, the next at 8
+timed to 14: 4 clocks, the next at 17
+timed to 40, off: 5 clocks, the next at FFFFFFFFFFFFFFFF
+enveloped 0, then level 3 phase 1 age 9
+enveloped 6, then level 6 phase 1 age 9
+enveloped 18, then level 9 phase 2 age 0
+enveloped 36, then level 8 phase 2 age 0
+enveloped 40, then level 7 phase 2 age 0
+enveloped 42, then level 6 phase 2 age 0
+enveloped 42, then level 5 phase 2 age 0
+enveloped 40, then level 4 phase 2 age 0
+enveloped 36, then level 3 phase 2 age 0
+enveloped 30, then level 2 phase 2 age 0
+enveloped 22, then level 1 phase 2 age 0
+enveloped 12, then level 0 phase 0 age 0
+timer 0 noise 2 either 30
+timer 1 noise 5 either 10
+timer 2 noise A either 30
+timer 3 noise 15 either 42
+timer 0 noise 2A either 30
+timer 1 noise 55 either 170
+keeper to 0: 0, the next at 3
+keeper to 4: 7, the next at 6
+keeper to 8: -7, the next at 9
+keeper to 12: -7, the next at 15
+PITCHED
+  :KINDS ((T :SQUARE))
+  :NUM 30
+  :DEN (* (- 100 7) 2)
+  :CLOCK ((T 1))
+  :AMP (10 20 0 5)
+  :GATES ((= *ON* 1))
+  :WITH (KEEPER EITHER ENVELOPED)
+TIMED
+  :NUM 1
+  :DEN (+ *ON* 2)
+  :CLOCK ((T 1))
+  :GATES ((= *ON* 1))
+  :HIDDEN (:KINDS)
+ENVELOPED
+  :KINDS ((T :SAMPLE))
+  :NUM 1
+  :DEN 1
+  :CALL (SETQ *OUT* (+ *OUT* 1))
+  :ENVELOPE ((1 (SETQ *LEVEL* (+ *LEVEL* 3)) (>= *LEVEL* 7) 2) (2 (SETQ *LEVEL* (- *LEVEL* 1)) (= *LEVEL* 0) 0))
+  :CLOCK ((T 1))
+  :AMP (*LEVEL*)
+  :GATES ((= *ON* 1))
+  :WITH (KEEPER EITHER PITCHED)
+TIMER
+  :KINDS ((T :NOISE))
+  :NUM 7
+  :DEN 4
+  :CLOCK ((T 1))
+EITHER
+  :KINDS (((= *SELECT* 1) :NOISE) (T :SAMPLE))
+  :NUM 1
+  :DEN 1
+  :CALL (* *AGE* 3)
+  :CLOCK ((T 1))
+  :AMP (2)
+  :WITH (KEEPER ENVELOPED PITCHED)
+[exit 0]
