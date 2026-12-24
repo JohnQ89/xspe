@@ -85,7 +85,7 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
     if(win32)
         message(FATAL_ERROR "xcc makes programs on Windows, but no kit yet (issue #4410): a kit's C for Windows includes "
             "windows.h and winsock2.h, which xcc does not have. Put the folder of a C compiler that has them on the PATH "
-            "(gcc.exe or clang.exe of MinGW-w64), or give -D CMAKE_C_COMPILER=<its path>")
+            "(clang.exe of llvm-mingw, or gcc.exe of MinGW-w64), or give -D CMAKE_C_COMPILER=<its path>")
     endif()
     set(why)
     if(gpu MATCHES "^(vk|vk-rocm|rocm)$")

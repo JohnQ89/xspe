@@ -70,7 +70,7 @@ add_test(NAME kit_cc_hosts_refuse_ffmpeg
         "-DEXPECT=XSPE_MEDIA_HOST=ffmpeg needs FFmpeg/system C libraries|none" ${kitcc_check})
 add_test(NAME kit_cc_hosts_refuse_xcc_windows
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DWIN32=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=none|-DXSPE_WINDOW_HOST=none|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=none"
-        "-DEXPECT=no kit yet (issue #4410)|MinGW-w64|CMAKE_C_COMPILER=" ${kitcc_check})
+        "-DEXPECT=no kit yet (issue #4410)|llvm-mingw|MinGW-w64|CMAKE_C_COMPILER=" ${kitcc_check})
 add_test(NAME kit_cc_hosts_refuse_xcc_compiler_id
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=vk-rocm|-DXSPE_AUDIO_HOST=pulse|-DXSPE_WINDOW_HOST=x11_xlib|-DXSPE_INPUT_HOST=x11_core|-DXSPE_MEDIA_HOST=ffmpeg"
         "-DEXPECT=CMAKE_C_COMPILER_ID=XCC cannot link|XSPE_GPU=vk-rocm|XSPE_AUDIO_HOST=pulse|XSPE_WINDOW_HOST=x11_xlib|XSPE_INPUT_HOST=x11_core|XSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})

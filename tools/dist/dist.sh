@@ -1009,8 +1009,8 @@ fi
 case $target in
 windows-*)
 	kitcc="xspe makes a kit with a C compiler that has the
-headers of Windows: put the folder of MinGW-w64's gcc.exe or clang.exe on the
-PATH. The xcc of this archive cannot make a kit on Windows yet."
+headers of Windows: put the folder of llvm-mingw's clang.exe or of MinGW-w64's
+gcc.exe on the PATH. The xcc of this archive cannot make a kit on Windows yet."
 	xcc_note="xcc cannot make a kit on Windows yet: it has no windows.h." ;;
 *)
 	if [ -n "$xcc_files" ]; then
