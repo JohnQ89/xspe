@@ -243,6 +243,8 @@ set(XSPE_CORE ${XSPE_LISP})
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
+# declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)
+set(XSPE_CORE_CMDPLAN ${CMAKE_CURRENT_LIST_DIR}/core/cmdplan.lisp)
 # Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):
 include(${CMAKE_CURRENT_LIST_DIR}/lib/texfmt/files.cmake)
 # Arch-neutral run-time RVSDG (grv) IR core, expansions, shared passes, and solver-derived peephole hook

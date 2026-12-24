@@ -1,0 +1,346 @@
+;;;; effects.lisp - RSX method effects and derived draw/cache/initial-state order tests (rsx_effects).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Reproduces every real-console command pattern from tests/lv2/ (drawcode, texturecode, pathcode,
+;;;; screencode, wholecode) and src/isa/rsx/README.md purely from declared RSX method effects:
+;;;;   1. Body-derived MREG read extraction (RSX-REG-READS) and declared method effect coverage;
+;;;;   2. Fresh-context first state + scrambled immediate triangle draw (drawcode.lisp), executed live in RSX-RUN;
+;;;;   3. Draw + NV0039 plain copy readback (commit c99189e82): automatic ROP flush before NV0039_BUFFER_NOTIFY;
+;;;;   4. Textured draw after texture memory update (texturecode.lisp, screencode.lisp): surgical INVALIDATE_L2
+;;;;      (60 clk, NOT 6000-clk WAIT_FOR_IDLE), hoisted before SET_BEGIN_END;
+;;;;   5. Vertex array + indexed draw after vertex memory update (pathcode.lisp): surgical
+;;;;      INVALIDATE_VERTEX_CACHE_FILE (40 clk), VP constant cursor ordering, blending & depth;
+;;;;   6. Fragment program constant patching between draws via NV308A_COLOR (pathcode.lisp): automatic
+;;;;      WAIT_FOR_IDLE (WAR on :fp-mem) before NV308A_COLOR and automatic SET_SHADER_PROGRAM reload after;
+;;;;   7. Real-console safety rules: wait/REF forbidden inside SET_BEGIN_END, flip clobbers 3D state and
+;;;;      triggers automatic re-init on next draw while no-flip incremental draws skip redundant setup.
+
+(in-package :isa.rsx)
+
+(defun check (what ok)
+  (unless ok (error "rsx_effects FAILED: ~A" what)))
+
+(defun sym= (a b)
+  (and (symbolp a) (symbolp b) (string= (symbol-name a) (symbol-name b))))
+
+(defun pos-of (name items)
+  (position name items :key #'cmd-item-head :test #'sym=))
+
+(defun all-pos-of (name items)
+  (loop for it in items for i from 0
+        when (and (cmd-item-head it) (sym= (cmd-item-head it) name))
+          collect i))
+
+;;; ---- 1. Body-derived MREG reads + declared method effect table ------------------------------------
+
+(let ((surf-reads (rsx-reg-reads 'NV4097_SET_SURFACE_FORMAT))
+      (clr-reads (rsx-reg-reads 'NV4097_CLEAR_SURFACE))
+      (cpy-reads (rsx-reg-reads 'NV0039_BUFFER_NOTIFY))
+      (eff-draw (rsx-method-effects 'NV4097_DRAW_ARRAYS)))
+  (check "SET_SURFACE_FORMAT reads surface pitch/offset/dma via helper"
+         (and (member 'NV4097_SET_SURFACE_FORMAT surf-reads :test #'sym=)
+              (member 'NV4097_SET_SURFACE_COLOR_TARGET surf-reads :test #'sym=)))
+  (check "CLEAR_SURFACE reads clear color & zstencil registers"
+         (and (member 'NV4097_SET_COLOR_CLEAR_VALUE clr-reads :test #'sym=)
+              (member 'NV4097_SET_ZSTENCIL_CLEAR_VALUE clr-reads :test #'sym=)))
+  (check "NV0039_BUFFER_NOTIFY reads offset/pitch/length/count/format"
+         (and (member 'NV0039_OFFSET_IN cpy-reads :test #'sym=)
+              (member 'NV0039_LINE_COUNT cpy-reads :test #'sym=)))
+  (check "DRAW_ARRAYS has declared effect spec" (not (null (getf eff-draw :spec))))
+  (format t "rsx effects: ~D commands, ~D caches, reg-reads ok~%"
+          (length (cmd-effects-of :rsx)) (length (cmd-caches-of :rsx))))
+
+;;; ---- Helper: minimal draw goal items (surface, viewport, scissor, VP, FP) -------------------------
+
+(defun make-draw-goal (&key (surface #x1000000) (fp #x1100001) (size 128) (inputs 9) (outputs #x4020) (fp-ctrl #x02000440))
+  (let ((half (/ size 2.0)) (ext (ash size 16)))
+    `((NV4097_SET_SURFACE_FORMAT ,(logior 8 (ash 2 5) (ash 1 8) (ash 7 16) (ash 7 24)))
+      (NV4097_SET_SURFACE_PITCH_A ,(* 4 size))
+      (NV4097_SET_SURFACE_COLOR_AOFFSET ,surface)
+      (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,ext)
+      (NV4097_SET_SURFACE_CLIP_VERTICAL ,ext)
+      (NV4097_SET_SHADER_WINDOW ,(logior size (ash 1 12)))
+      (NV4097_SET_VIEWPORT_HORIZONTAL ,ext)
+      (NV4097_SET_VIEWPORT_VERTICAL ,ext)
+      (NV4097_SET_SCISSOR_HORIZONTAL ,ext)
+      (NV4097_SET_SCISSOR_VERTICAL ,ext)
+      (NV4097_SET_VIEWPORT_OFFSET ,half ,half 0.5 0.0)
+      (NV4097_SET_VIEWPORT_SCALE ,half ,(- half) 0.5 0.0)
+      (NV4097_SET_TRANSFORM_PROGRAM_LOAD 0)
+      ((NV4097_SET_TRANSFORM_PROGRAM 0) #x401F9C6C #x0040000D #x8106C083 #x6041FF80)
+      (NV4097_SET_VERTEX_ATTRIB_INPUT_MASK ,inputs)
+      (NV4097_SET_VERTEX_ATTRIB_OUTPUT_MASK ,outputs)
+      (NV4097_SET_SHADER_PROGRAM ,fp)
+      (NV4097_SET_SHADER_CONTROL ,fp-ctrl))))
+
+;;; ---- 2. Fresh-context first state + scrambled immediate triangle (drawcode.lisp) + live RSX-RUN ---
+
+(let* ((goal (make-draw-goal))
+       ;; Deliberately scramble: END before BEGIN, attr 0 before attr 3, FP control before FP program,
+       ;; REF before BEGIN, VP upload before LOAD!
+       (scrambled
+        (append
+         '((NV406E_SET_REFERENCE #x1001)
+           (NV4097_SET_BEGIN_END 0)
+           ((NV4097_SET_VERTEX_DATA4F_M 0) -0.5 0.5 0.0 1.0)
+           ((NV4097_SET_VERTEX_DATA4F_M 12) 1.0 0.0 0.0 1.0)
+           (NV4097_SET_BEGIN_END 5))
+         (reverse goal))))
+  (multiple-value-bind (ordered ctx rep)
+      (rsx-plan-order scrambled :complete-context t)
+    (let ((ver (rsx-verify-order ordered)))
+      (check "drawcode scrambled order verifies cleanly" (eq (car ver) :ok))
+      (check "no missing state for complete draw goal" (null (getf rep :missing)))
+      ;; Every DMA context (including CONTEXT_DMA_A and B) must precede SET_SHADER_PROGRAM & SET_SURFACE_COLOR_AOFFSET
+      (let ((p-obj (pos-of 'NV4097_SET_OBJECT ordered))
+            (p-da (pos-of 'NV4097_SET_CONTEXT_DMA_A ordered))
+            (p-db (pos-of 'NV4097_SET_CONTEXT_DMA_B ordered))
+            (p-dca (pos-of 'NV4097_SET_CONTEXT_DMA_COLOR_A ordered))
+            (p-sao (pos-of 'NV4097_SET_SURFACE_COLOR_AOFFSET ordered))
+            (p-fp (pos-of 'NV4097_SET_SHADER_PROGRAM ordered))
+            (p-fc (pos-of 'NV4097_SET_SHADER_CONTROL ordered))
+            (p-vpl (pos-of 'NV4097_SET_TRANSFORM_PROGRAM_LOAD ordered))
+            (p-vp (pos-of 'NV4097_SET_TRANSFORM_PROGRAM ordered))
+            (p-b (first (all-pos-of 'NV4097_SET_BEGIN_END ordered)))
+            (p-e (second (all-pos-of 'NV4097_SET_BEGIN_END ordered)))
+            (p-ref (pos-of 'NV406E_SET_REFERENCE ordered))
+            (p-col (position '((NV4097_SET_VERTEX_DATA4F_M 12) 1.0 0.0 0.0 1.0) ordered :test #'equal))
+            (p-pos (position '((NV4097_SET_VERTEX_DATA4F_M 0) -0.5 0.5 0.0 1.0) ordered :test #'equal)))
+        (check "SET_OBJECT first before all DMA binds" (< p-obj p-da p-fp p-fc p-b))
+        (check "CONTEXT_DMA_B before SET_SHADER_PROGRAM" (< p-db p-fp))
+        (check "CONTEXT_DMA_COLOR_A before SURFACE_COLOR_AOFFSET" (< p-dca p-sao p-b))
+        (check "VP_LOAD before VP_PROGRAM before BEGIN" (< p-vpl p-vp p-b))
+        (check "immediate attr 3 precedes attr 0 inside BEGIN..END" (< p-b p-col p-pos p-e))
+        (check "SET_REFERENCE strictly after END (never inside batch)" (< p-e p-ref)))
+      ;; Assemble and execute live in our RSX command processor!
+      (let* ((r (new-rsx))
+             (words (rsx-assemble #x1000 ordered)))
+        (load-commands #x1000 words)
+        (set-put (+ #x1000 (* 4 (length words))))
+        (rsx-run r 500)
+        (check "live RSX-RUN reached idle" (= (rsx-status r) +rsx-idle+))
+        (check "live RSX-RUN recorded 1 immediate draw" (= (rsx-draws r) 1))
+        (check "live RSX-RUN wrote REF #x1001" (= (mem-read 32 (+ +control+ 8)) #x1001))
+        (format t "case 2 (drawcode fresh init + scrambled tri): ~D cmds, ~D synthesized, live draws=~D ok~%"
+                (length ordered) (length (getf rep :synthesized)) (rsx-draws r))))
+    (check "ctx records :rop-color dirty after draw" (member :rop-color (cmd-ctx-dirty ctx)))))
+
+;; 2b. Full 3-vertex coloured immediate triangle (drawcode.lisp draw_triangle_1) preserves winding order
+(let* ((tri3 (append (make-draw-goal)
+                     '((NV4097_SET_BEGIN_END 5)
+                       ((NV4097_SET_VERTEX_DATA4F_M 12) 1.0 0.0 0.0 1.0)
+                       ((NV4097_SET_VERTEX_DATA4F_M 0) -0.75 0.80 0.0 1.0)
+                       ((NV4097_SET_VERTEX_DATA4F_M 12) 0.0 1.0 0.0 1.0)
+                       ((NV4097_SET_VERTEX_DATA4F_M 0) 0.76 0.37 0.0 1.0)
+                       ((NV4097_SET_VERTEX_DATA4F_M 12) 0.0 0.0 1.0 1.0)
+                       ((NV4097_SET_VERTEX_DATA4F_M 0) -0.37 -0.82 0.0 1.0)
+                       (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (ordered ctx rep)
+      (rsx-plan-order tri3 :complete-context t)
+    (declare (ignore ctx rep))
+    (check "3-vertex immediate triangle verifies cleanly" (eq (car (rsx-verify-order ordered)) :ok))
+    (let ((p-c0 (position '((NV4097_SET_VERTEX_DATA4F_M 12) 1.0 0.0 0.0 1.0) ordered :test #'equal))
+          (p-v0 (position '((NV4097_SET_VERTEX_DATA4F_M 0) -0.75 0.80 0.0 1.0) ordered :test #'equal))
+          (p-c1 (position '((NV4097_SET_VERTEX_DATA4F_M 12) 0.0 1.0 0.0 1.0) ordered :test #'equal))
+          (p-v1 (position '((NV4097_SET_VERTEX_DATA4F_M 0) 0.76 0.37 0.0 1.0) ordered :test #'equal))
+          (p-c2 (position '((NV4097_SET_VERTEX_DATA4F_M 12) 0.0 0.0 1.0 1.0) ordered :test #'equal))
+          (p-v2 (position '((NV4097_SET_VERTEX_DATA4F_M 0) -0.37 -0.82 0.0 1.0) ordered :test #'equal)))
+      (check "3-vertex winding c0 < v0 < c1 < v1 < c2 < v2 preserved"
+             (< p-c0 p-v0 p-c1 p-v1 p-c2 p-v2))
+      (let* ((r (new-rsx))
+             (words (rsx-assemble #x1000 ordered)))
+        (load-commands #x1000 words)
+        (set-put (+ #x1000 (* 4 (length words))))
+        (rsx-run r 500)
+        (check "3-vertex live RSX-RUN draws 3 vertices"
+               (and (= (rsx-status r) +rsx-idle+) (= (rsx-draws r) 1) (= (gfx-draw-count (rsx-gfx r)) 3)))
+        (format t "case 2b (3-vertex immediate tri): winding preserved, live count=~D ok~%"
+                (gfx-draw-count (rsx-gfx r)))))))
+
+;;; ---- 3. Draw + NV0039 plain copy readback (commit c99189e82) --------------------------------------
+
+(let ((stages (list
+               ;; Stage 1: clear + draw
+               (append (make-draw-goal)
+                       '((NV4097_SET_COLOR_CLEAR_VALUE #xFF202040)
+                         (NV4097_CLEAR_SURFACE #xF0)
+                         (NV4097_SET_BEGIN_END 5)
+                         ((NV4097_SET_VERTEX_DATA4F_M 0) 0.0 0.0 0.0 1.0)
+                         (NV4097_SET_BEGIN_END 0)))
+               ;; Stage 2: NV0039 plain copy reading :color-mem to :host-mem (scrambled setup!)
+               '((NV0039_BUFFER_NOTIFY 0)
+                 (NV0039_FORMAT #x101)
+                 (NV0039_LINE_COUNT 1)
+                 (NV0039_LINE_LENGTH_IN 8)
+                 (NV0039_PITCH_OUT 8)
+                 (NV0039_PITCH_IN 8)
+                 (NV0039_OFFSET_OUT #x9000)
+                 (NV0039_OFFSET_IN #x01000000)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx))
+    (check "draw+copy verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+    (let ((p-end (second (all-pos-of 'NV4097_SET_BEGIN_END all)))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-obj39 (pos-of 'NV0039_SET_OBJECT all))
+          (p-notify (pos-of 'NV0039_BUFFER_NOTIFY all)))
+      (check "WAIT_FOR_IDLE auto-inserted between draw END and NV0039_BUFFER_NOTIFY"
+             (and p-wfi (< p-end p-wfi p-notify)))
+      (check "NV0039_SET_OBJECT synthesized before NV0039_BUFFER_NOTIFY"
+             (and p-obj39 (< p-obj39 p-notify)))
+      (format t "case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, ~D cmds across ~D stages ok~%"
+              (length all) (length reps)))))
+
+;;; ---- 4. Textured draw after texture memory update (texturecode.lisp, screencode.lisp) -------------
+
+(let ((stages (list
+               '(:external-write :texture-mem)
+               (append (make-draw-goal :size 64)
+                       '(((NV4097_SET_TEXTURE_OFFSET 0) #x1300000)
+                         ((NV4097_SET_TEXTURE_FORMAT 0) #x0001A529)
+                         ((NV4097_SET_TEXTURE_CONTROL1 0) #x0000AAE4)
+                         ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00080008)
+                         ((NV4097_SET_TEXTURE_CONTROL3 0) 64)
+                         ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                         ((NV4097_SET_TEXTURE_FILTER 0) #x01012000)
+                         ((NV4097_SET_TEXTURE_ADDRESS 0) #x00030303)
+                         ((NV4097_SET_TEXTURE_BORDER_COLOR 0) #xFF8040C0)
+                         (NV4097_SET_BEGIN_END 5)
+                         ((NV4097_SET_VERTEX_DATA4F_M 12) 0.0 0.0 1.0 1.0)
+                         ((NV4097_SET_VERTEX_DATA4F_M 0) -0.5 -0.5 0.0 1.0)
+                         (NV4097_SET_BEGIN_END 0))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx))
+    (check "textured draw verifies cleanly"
+           (eq (car (rsx-verify-order (cons '(:external-write :texture-mem) all))) :ok))
+    (let ((p-tex (pos-of 'NV4097_SET_TEXTURE_OFFSET all))
+          (p-l2 (pos-of 'NV4097_INVALIDATE_L2 all))
+          (p-beg (first (all-pos-of 'NV4097_SET_BEGIN_END all))))
+      (check "surgical INVALIDATE_L2 inserted (not WAIT_FOR_IDLE)"
+             (and p-l2 (null (pos-of 'NV4097_WAIT_FOR_IDLE all))))
+      (check "INVALIDATE_L2 hoisted before SET_BEGIN_END and after texture setup"
+             (< p-tex p-l2 p-beg))
+      (check "barrier cost is 60 clocks (RSX-NV47 :tex-inv)" (= (getf (second reps) :barrier-cost) 60))
+      (format t "case 4 (texturecode/screencode): surgical INVALIDATE_L2 (60 clk) before BEGIN ok~%"))))
+
+;;; ---- 5. Vertex arrays, index arrays, VP constants, blending & depth (pathcode.lisp) ---------------
+
+(let ((stages (list
+               '(:external-write :vertex-mem)
+               (append (make-draw-goal)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         ((NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 0) #x1032)
+                         (NV4097_SET_INDEX_ARRAY_ADDRESS #x1300400)
+                         (NV4097_SET_INDEX_ARRAY_DMA #x10)
+                         ;; Scrambled VP constants: CONSTANT before CONSTANT_LOAD!
+                         ((NV4097_SET_TRANSFORM_CONSTANT 0) 0.25 0.0 0.0 0.0)
+                         (NV4097_SET_TRANSFORM_CONSTANT_LOAD 0)
+                         ;; Blending & depth test enabled
+                         (NV4097_SET_BLEND_FUNC_SFACTOR #x03020302)
+                         (NV4097_SET_BLEND_FUNC_DFACTOR #x03030303)
+                         (NV4097_SET_BLEND_EQUATION #x80068006)
+                         (NV4097_SET_BLEND_ENABLE 1)
+                         (NV4097_SET_DEPTH_FUNC #x201)
+                         (NV4097_SET_DEPTH_MASK 1)
+                         (NV4097_SET_DEPTH_TEST_ENABLE 1)
+                         (NV4097_SET_BEGIN_END 5)
+                         (NV4097_DRAW_INDEX_ARRAY #x17000000)
+                         (NV4097_SET_BEGIN_END 0))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (check "pathcode vertex+index+vpconst+blend+depth verifies cleanly"
+           (eq (car (rsx-verify-order (cons '(:external-write :vertex-mem) all))) :ok))
+    (let ((p-inv (pos-of 'NV4097_INVALIDATE_VERTEX_CACHE_FILE all))
+          (p-cl (pos-of 'NV4097_SET_TRANSFORM_CONSTANT_LOAD all))
+          (p-cv (pos-of 'NV4097_SET_TRANSFORM_CONSTANT all))
+          (p-beg (first (all-pos-of 'NV4097_SET_BEGIN_END all))))
+      (check "surgical INVALIDATE_VERTEX_CACHE_FILE (40 clk) inserted before BEGIN"
+             (and p-inv (< p-inv p-beg) (= (getf (second reps) :barrier-cost) 40)))
+      (check "TRANSFORM_CONSTANT_LOAD ordered before TRANSFORM_CONSTANT before BEGIN"
+             (< p-cl p-cv p-beg))
+      (check "depth write dirties :rop-depth in ctx" (member :rop-depth (cmd-ctx-dirty ctx)))
+      (format t "case 5 (pathcode vtx/idx/vp-const/blend/depth): INVALIDATE_VERTEX_CACHE_FILE (40 clk) ok~%"))))
+
+;;; ---- 6. Fragment program constant patching via NV308A_COLOR between draws (pathcode.lisp) ---------
+
+(let ((stages (list
+               ;; Draw 1 binds FP at #x1101001 and draws
+               (append (make-draw-goal :fp #x1101001)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 8)
+                         (NV4097_DRAW_ARRAYS #x03000000)
+                         (NV4097_SET_BEGIN_END 0)))
+               ;; Stage 2: NV308A patches FP constant word in :fp-mem (scrambled!)
+               '(((NV308A_COLOR 0) #x80003F80)
+                 (NV308A_POINT 4 #x10001 #x10001)
+                 (NV3062_SET_COLOR_FORMAT 11 #x10001000)
+                 (NV3062_SET_OFFSET_DESTIN #x1101000)
+                 (NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN #xFEED0000))
+               ;; Stage 3: Draw 2 (does NOT manually re-emit SET_SHADER_PROGRAM!)
+               '((NV4097_SET_BEGIN_END 8)
+                 (NV4097_DRAW_ARRAYS #x03000004)
+                 (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx reps))
+    (check "FP constant patch sequence verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+    (let* ((begs (all-pos-of 'NV4097_SET_BEGIN_END all))
+           (fps (all-pos-of 'NV4097_SET_SHADER_PROGRAM all))
+           (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+           (p-308a (pos-of 'NV308A_COLOR all))
+           (p-3062 (pos-of 'NV3062_SET_CONTEXT_DMA_IMAGE_DESTIN all)))
+      (check "WAIT_FOR_IDLE inserted before NV308A_COLOR (WAR on :fp-mem)"
+             (and p-wfi (< (second begs) p-wfi p-308a)))
+      (check "NV3062 setup ordered before NV308A_COLOR" (< p-3062 p-308a))
+      (check "SET_SHADER_PROGRAM auto-reloaded with #x1101001 between NV308A_COLOR and Draw 2 BEGIN"
+             (and (= (length fps) 2)
+                  (< p-308a (second fps) (third begs))
+                  (equal (nth (second fps) all) '(NV4097_SET_SHADER_PROGRAM #x1101001))))
+      (format t "case 6 (pathcode FP constant patch): auto WAIT_FOR_IDLE + auto SET_SHADER_PROGRAM reload ok~%"))))
+
+;;; ---- 7. Real-console safety: wait-in-batch rejected, incremental draw, post-flip re-init ----------
+
+;; 7a. REF inside SET_BEGIN_END must be rejected by RSX-VERIFY-ORDER (real console hang rule!)
+(let ((bad-batch '((NV4097_SET_OBJECT #x31337000)
+                   (NV4097_SET_BEGIN_END 5)
+                   (NV406E_SET_REFERENCE #x999)
+                   (NV4097_SET_BEGIN_END 0))))
+  (let ((ver (rsx-verify-order bad-batch)))
+    (check "RSX-VERIFY-ORDER rejects NV406E_SET_REFERENCE inside SET_BEGIN_END"
+           (and (eq (car ver) :error)
+                (member :forbidden-in-scope (second ver) :key #'third)))))
+
+;; 7b. No-flip second draw skips redundant SET_OBJECT/DMA; post-flip draw automatically re-emits full state!
+(let ((stages (list
+               (append (make-draw-goal)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))
+               ;; Second draw before flip: only change depth func and draw -> zero redundant SET_OBJECT!
+               '((NV4097_SET_DEPTH_FUNC #x203)
+                 (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0))
+               ;; Display flip clobbers all 3D state on real PS3 hardware, followed by cellGcmSetWaitFlip (label 1 == 0)
+               '((GCM_FLIP_COMMAND 0))
+               '((NV406E_SET_CONTEXT_DMA_SEMAPHORE #x66606660)
+                 (NV406E_SEMAPHORE_OFFSET #x10)
+                 (NV406E_SEMAPHORE_ACQUIRE 0))
+               ;; Third draw after flip: must re-emit SET_OBJECT + all 15 CONTEXT_DMA + neutral state!
+               (append (make-draw-goal :surface #x1080000)
+                       '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                         (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages stages :complete-context t)
+    (declare (ignore ctx))
+    (check "incremental + flip + wait-flip + post-flip re-init verifies cleanly" (eq (car (rsx-verify-order all)) :ok))
+    (check "stage 2 (before flip) synthesizes 0 redundant init cmds" (null (getf (second reps) :synthesized)))
+    (check "stage 3 (flip) inserts ROP flush before GCM_FLIP_COMMAND"
+           (pos-of 'NV4097_WAIT_FOR_IDLE (subseq all 0 (pos-of 'GCM_FLIP_COMMAND all))))
+    (check "stage 5 (after flip + wait-flip) re-synthesizes full 3D context state (SET_OBJECT count = 2)"
+           (and (> (length (getf (fifth reps) :synthesized)) 20)
+                (= (length (all-pos-of 'NV4097_SET_OBJECT all)) 2)))
+    (format t "case 7 (wait-in-batch, incremental, post-flip re-init): stage2 synth=0, stage5 synth=~D ok~%"
+            (length (getf (fifth reps) :synthesized)))))
+
+(format t "rsx_effects: ok~%")

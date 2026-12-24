@@ -30,3 +30,5 @@ xspe_eval_test(rsx_bidir ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/bi
 xspe_eval_test(rsx_cost ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/contend.lisp ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${rsx_t}/cost.lisp)
 # live RSX FIFO -> core:stream-exec / core:streamplan bridge: semaphore elision, coalescing, bubble hoisting, CPU/GPU multiplexing
 xspe_eval_test(rsx_stream ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/stream.lisp)
+# declarative RSX method effects (state, memory, caches, queue) and derived draw/invalidation/initial-state order
+xspe_eval_test(rsx_effects ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/effects.lisp)

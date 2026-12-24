@@ -40,10 +40,12 @@
     base count stride   ; byte address of element 0, element count, bytes between elements
     params body doc     ; as written
     fn                  ; RSX/NAME, or nil for a plain register
-    writes)             ; ((group field) ...) of the abstract state
+    writes              ; ((group field) ...) of the abstract state
+    reg-reads)          ; (method-name ...) of MREG registers read by BODY and its DEFRSX-DERIVE helpers
 
   (defvar *rsx-methods* nil "every method, in definition order")
   (defvar *rsx-helpers* nil "((name . writes) ...): the DEFRSX-DERIVE helpers")
+  (defvar *rsx-helper-reads* nil "((name . reg-reads) ...): the registers each DEFRSX-DERIVE helper reads")
   (defvar *rsx-enum-maps* nil "((kind (rsx-value . code) ...) ...)")
   (defvar *rsx-fields* nil "((method (field lsb bits) ...) ...): the parts of a method's value")
 
@@ -85,6 +87,21 @@
         (walk body))
       (reverse out)))
 
+  (defun rsx-collect-reads (body)
+    "the method registers (MREG name ...) BODY reads, with those of the DEFRSX-DERIVE helpers it calls"
+    (let ((out nil))
+      (labels ((same (a b) (string= (symbol-name a) (symbol-name b)))
+               (walk (x)
+                 (when (consp x)
+                   (when (and (symbolp (car x)) (string= (symbol-name (car x)) "MREG") (symbolp (second x)))
+                     (pushnew (second x) out :test #'same))
+                   (let ((h (and (symbolp (car x)) (assoc (car x) *rsx-helper-reads*))))
+                     (when h
+                       (dolist (r (cdr h)) (pushnew r out :test #'same))))
+                   (mapc #'walk x))))
+        (walk body))
+      (nreverse out)))
+
   (defun rsx-register-method (name base count stride params body doc fn)
     (unless (and (integerp base) (= (mod base 4) 0) (< base #x10000))
       (error "~A: ~S is not a method address" name base))
@@ -98,7 +115,8 @@
           (error "~A overlaps ~A at ~X" name (rmi-name m) (+ base (* i stride))))))
     (let ((m (make-rsx-method-info :name name :class (rsx-class-of name) :base base :count count
                                    :stride stride :params params :body body :doc doc :fn fn
-                                   :writes (rsx-collect-writes body)))
+                                   :writes (rsx-collect-writes body)
+                                   :reg-reads (rsx-collect-reads body)))
           (old (rsx-find-method name nil)))
       (setq *rsx-methods* (if old
                               (substitute m old *rsx-methods*)
@@ -113,6 +131,10 @@
 (defun rsx-writes (name)
   "the (group field) pairs of the abstract state that method NAME assigns"
   (rmi-writes (rsx-find-method name)))
+
+(defun rsx-reg-reads (name)
+  "the method register names that method NAME reads via MREG (directly or through DEFRSX-DERIVE helpers)"
+  (rmi-reg-reads (rsx-find-method name)))
 
 ;;; ---- the forms -------------------------------------------------------------------------------------
 
@@ -202,7 +224,9 @@
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rsx-helpers* (cons (cons ',name (rsx-collect-writes ',body))
-                                   (remove ',name *rsx-helpers* :key #'car))))
+                                   (remove ',name *rsx-helpers* :key #'car))
+               *rsx-helper-reads* (cons (cons ',name (rsx-collect-reads ',body))
+                                        (remove ',name *rsx-helper-reads* :key #'car))))
        (defun ,name (rsx ,@(mapcar #'first params))
          ,@(and doc (list doc))
          (declare (type rsx rsx) ,@(mapcar (lambda (p) `(type ,(second p) ,(first p))) params))

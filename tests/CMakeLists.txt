@@ -692,6 +692,8 @@ xspe_eval_test(core_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo
     ${xspe_tests}/core/concplan.lisp)
 # declarative command-stream, syncpoint, stall-prevention & CPU/GPU pair-split multiplexing resolver (src/core/streamplan.lisp)
 xspe_eval_test(core_streamplan ${XSPE_CORE} ${xspe_tests}/core/streamplan.lisp)
+# declarative command-effect solver: ordering, cache invalidation, initial context state & verification (src/core/cmdplan.lisp)
+xspe_eval_test(core_cmdplan ${XSPE_CORE} ${XSPE_CORE_CMDPLAN} ${xspe_tests}/core/cmdplan.lisp)
 # zero-allocation Data-Oriented GFX command-stream execution bridge over streamplan.lisp (src/core/gfx/streamexec.lisp)
 xspe_eval_test(core_streamexec ${XSPE_CORE} ${xspe_tests}/core/streamexec.lisp)
 # what a GPU's accesses need of each other (src/core/gfx/gpusync.lisp), by hand and against the whole history; then the

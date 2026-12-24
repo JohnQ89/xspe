@@ -7,9 +7,9 @@
     ;; the method form and its table (defrsx.lisp)
     #:defmethod-rsx #:defmethods-rsx #:define-rsx-registers #:defrsx-derive #:define-rsx-enum
     #:define-rsx-fields #:rsx-part #:rsx-word #:rsx->gfx #:gfx->rsx #:rsx-enum-to-gfx #:rsx-enum-from-gfx #:mreg
-    #:*rsx-methods* #:rsx-find-method #:rsx-method-at #:rsx-method-name-at #:rsx-sem-body #:rsx-writes
+    #:*rsx-methods* #:rsx-find-method #:rsx-method-at #:rsx-method-name-at #:rsx-sem-body #:rsx-writes #:rsx-reg-reads
     #:rsx-field-writers #:rsx-op-commands
-    #:rmi-name #:rmi-class #:rmi-base #:rmi-count #:rmi-stride #:rmi-fn #:rmi-doc
+    #:rmi-name #:rmi-class #:rmi-base #:rmi-count #:rmi-stride #:rmi-fn #:rmi-doc #:rmi-reg-reads
     #:*rsx-memory-fields* #:rsx-host-fields
     #:*rsx-memory-spaces* #:rsx-memory-space-info #:rsx-location-for-space #:rsx-dma-for-space
     #:rsx-space-of-location
@@ -71,4 +71,7 @@
     #:rsx-stream-res-bit #:rsx-stream-mem-of #:rsx-stream-sync-id
     #:rsx-stream-flush #:rsx-stream-note-clear #:rsx-stream-note-draw
     #:rsx-stream-note-xfer #:rsx-stream-note-blit #:rsx-stream-note-signal
-    #:rsx-stream-note-wait #:rsx-stream-note-idle #:rsx-stream-verify))
+    #:rsx-stream-note-wait #:rsx-stream-note-idle #:rsx-stream-verify
+    ;; declarative RSX method effects and derived draw/cache/initial-state solver (effects.lisp)
+    #:*rsx-3d-state-resources* #:rsx-method-effects #:rsx-initial-state-plan
+    #:rsx-plan-order #:rsx-plan-stages #:rsx-verify-order))

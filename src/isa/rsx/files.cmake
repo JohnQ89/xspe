@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 list(APPEND XSPE_LISP
+    ${XSPE_CORE_CMDPLAN}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defrsx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
@@ -13,4 +14,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/xfer.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fifo.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/cost.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/effects.lisp)

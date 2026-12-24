@@ -1,0 +1,10 @@
+rsx effects: 169 commands, 8 caches, reg-reads ok
+case 2 (drawcode fresh init + scrambled tri): 97 cmds, 74 synthesized, live draws=1 ok
+case 2b (3-vertex immediate tri): winding preserved, live count=3 ok
+case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, 109 cmds across 2 stages ok
+case 4 (texturecode/screencode): surgical INVALIDATE_L2 (60 clk) before BEGIN ok
+case 5 (pathcode vtx/idx/vp-const/blend/depth): INVALIDATE_VERTEX_CACHE_FILE (40 clk) ok
+case 6 (pathcode FP constant patch): auto WAIT_FOR_IDLE + auto SET_SHADER_PROGRAM reload ok
+case 7 (wait-in-batch, incremental, post-flip re-init): stage2 synth=0, stage5 synth=74 ok
+rsx_effects: ok
+[exit 0]

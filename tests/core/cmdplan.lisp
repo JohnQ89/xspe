@@ -1,0 +1,159 @@
+;;;; cmdplan.lisp - host-neutral tests for src/core/cmdplan.lisp (core_cmdplan).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Verifies the declarative command-effect solver on a synthetic command ISA (:test-dev):
+;;;;   1. Transitive initial-state synthesis and refusal of missing required state with no default;
+;;;;   2. Scrambled command list ordered strictly from state RAW/WAW/cursor dependencies;
+;;;;   3. Scope enforcement (:opens/:closes/:inside/:forbids) and barrier hoisting out of open scopes;
+;;;;   4. Minimum-cost cache invalidation/flush cover (surgical invalidator vs expensive drain);
+;;;;   5. Multi-stage solving with external writes, cross-queue WAR drain, and post-clobber re-init;
+;;;;   6. Independent CMDPLAN-VERIFY catches every violation class (unknown state, forbidden-in-scope,
+;;;;      outside-scope, stale cache read, dirty write-cache read, cross-queue WAR, unclosed scope).
+
+(in-package :core)
+
+(defun check (what ok)
+  (unless ok (error "core_cmdplan FAILED: ~A" what)))
+
+(defun pos-of (name items)
+  (position name items :key #'cmd-item-head :test #'same-name-p))
+
+;;; ---- Synthetic host-neutral command ISA (:test-dev) ------------------------------------------------
+
+(define-cmd-isa :test-dev :doc "Synthetic command ISA for testing core:cmdplan.")
+
+(define-cmd-cache :test-dev :v-cache   :memory (:v-mem)   :kind :read)
+(define-cmd-cache :test-dev :t-cache   :memory (:t-mem)   :kind :read)
+(define-cmd-cache :test-dev :p-cache   :memory (:p-mem)   :kind :read)
+(define-cmd-cache :test-dev :wb-color  :memory (:c-mem)   :kind :write)
+
+(define-cmd-effects :test-dev
+  (DEV_BIND_OBJ     :queue :gfx :writes (:obj) :forbids (:batch) :cost 1 :initial (1) :role-rank 5)
+  (DEV_BIND_DMA     :queue :gfx :reads (:obj) :writes (:dma) :forbids (:batch) :cost 2 :initial (#x100) :role-rank 10)
+  (DEV_SET_TARGET   :queue :gfx :reads (:obj :dma) :writes (:target) :forbids (:batch) :cost 2 :role-rank 20)
+  (DEV_SET_BLEND    :queue :gfx :reads (:obj) :writes (:blend) :forbids (:batch) :cost 1 :initial (0) :role-rank 25)
+  (DEV_PROG_LOAD    :queue :gfx :reads (:obj) :writes (:p-cursor) :forbids (:batch) :cost 1 :initial (0) :role-rank 30)
+  (DEV_PROG_WORD    :queue :gfx :reads (:obj :p-cursor) :writes (:p-cursor :prog) :forbids (:batch) :cost 4 :role-rank 32)
+  (DEV_INV_V        :queue :gfx :reads (:obj) :cache-invalidates (:v-cache) :forbids (:batch) :cost 30 :barrier-args (0) :barrier-p t :role-rank 50)
+  (DEV_INV_T        :queue :gfx :reads (:obj) :cache-invalidates (:t-cache) :forbids (:batch) :cost 50 :barrier-args (1) :barrier-p t :role-rank 50)
+  (DEV_INV_ALL      :queue :gfx :reads (:obj) :cache-invalidates (:v-cache :t-cache :p-cache) :forbids (:batch) :cost 900 :barrier-args (0) :barrier-p t :role-rank 50)
+  (DEV_FLUSH_WB     :queue :gfx :reads (:obj) :cache-flushes (:wb-color) :forbids (:batch) :cost 120 :barrier-args (0) :barrier-p t :role-rank 82)
+  (DEV_WAIT_IDLE    :queue :gfx :reads (:obj) :cache-flushes (:wb-color) :drains (:gfx :dma) :forbids (:batch) :cost 5000 :barrier-args (0) :barrier-p t :role-rank 85)
+  (DEV_WAIT_FLIP    :queue :sync :drains (:disp) :forbids (:batch) :cost 20 :barrier-args (0) :barrier-p t :role-rank 87)
+  (DEV_BEGIN        :queue :gfx :reads (:obj) :opens :batch :cost 1 :role-rank 60)
+  (DEV_END          :queue :gfx :reads (:obj) :closes :batch :cost 1 :role-rank 80)
+  (DEV_DRAW         :queue :gfx :reads (:obj :dma :target :blend :prog) :mem-reads (:v-mem :t-mem :p-mem) :mem-writes (:c-mem)
+                    :cache-reads (:v-cache :t-cache :p-cache) :cache-dirties (:wb-color) :inside :batch :cost 4 :role-rank 70)
+  (DEV_COPY_OUT     :queue :dma :reads (:dma) :mem-reads (:c-mem) :mem-writes (:host-mem) :forbids (:batch) :cost 3 :role-rank 60)
+  (DEV_PATCH_PROG   :queue :dma :reads (:dma) :mem-writes (:p-mem) :forbids (:batch) :cost 3 :role-rank 60)
+  (DEV_SET_FENCE    :queue :sync :mem-writes (:fence-mem) :forbids (:batch) :cost 10 :role-rank 90)
+  (DEV_FLIP         :queue :disp :mem-reads (:c-mem) :forbids (:batch) :clobbers (:obj :dma :target :blend :prog :p-cursor) :cost 40 :role-rank 95))
+
+;; 1. Transitive initial-state synthesis + missing required state reporting
+(multiple-value-bind (synth missing)
+    (cmdplan-initial-state :test-dev '((DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0)))
+  (check "initial-state synthesizes OBJ, DMA, BLEND"
+         (and (pos-of 'DEV_BIND_OBJ synth) (pos-of 'DEV_BIND_DMA synth) (pos-of 'DEV_SET_BLEND synth)))
+  (check "initial-state reports missing :target and :prog"
+         (and (member :target missing) (member :prog missing)))
+  (format t "init-state: synthesized ~D defaults, missing ~(~S~)~%" (length synth) missing))
+
+;; 2. Scrambled command list ordered strictly from effects + scope enforcement
+(let ((scrambled '((DEV_SET_FENCE 7)
+                   (DEV_END 0)
+                   (DEV_DRAW 6)
+                   (DEV_PROG_WORD #x2222)
+                   (DEV_PROG_WORD #x1111)
+                   (DEV_BEGIN 1)
+                   (DEV_SET_TARGET #x8000)
+                   (DEV_PROG_LOAD 0))))
+  (multiple-value-bind (ordered ctx rep)
+      (cmdplan-solve :test-dev scrambled :complete-context t)
+    (let ((ver (cmdplan-verify :test-dev ordered)))
+      (check "scrambled solve verifies cleanly" (eq (car ver) :ok))
+      (check "no missing state when target & prog supplied" (null (getf rep :missing)))
+      (check "OBJ < DMA < TARGET < BEGIN < DRAW < END < FENCE"
+             (< (pos-of 'DEV_BIND_OBJ ordered) (pos-of 'DEV_BIND_DMA ordered)
+                (pos-of 'DEV_SET_TARGET ordered) (pos-of 'DEV_BEGIN ordered)
+                (pos-of 'DEV_DRAW ordered) (pos-of 'DEV_END ordered)
+                (pos-of 'DEV_SET_FENCE ordered)))
+      (check "PROG_LOAD precedes both PROG_WORDs and preserves chunk order"
+             (let* ((lp (pos-of 'DEV_PROG_LOAD ordered))
+                    (w1 (position '(DEV_PROG_WORD #x2222) ordered :test #'equal))
+                    (w2 (position '(DEV_PROG_WORD #x1111) ordered :test #'equal)))
+               (< lp w1 w2 (pos-of 'DEV_BEGIN ordered))))
+      (check "ctx tracks dirty :wb-color after draw" (member :wb-color (cmd-ctx-dirty ctx)))
+      (format t "scrambled solve: ~D cmds ordered, verified ok~%" (length ordered)))))
+
+;; 3. Minimum-cost cache cover solver
+(multiple-value-bind (b1 c1) (cmdplan-cache-cover :test-dev :need-invalidates '(:t-cache))
+  (check "single :t-cache picks surgical DEV_INV_T (cost 50, not 900)"
+         (and (equal b1 '((DEV_INV_T 1))) (= c1 50))))
+(multiple-value-bind (b2 c2) (cmdplan-cache-cover :test-dev :need-invalidates '(:v-cache :t-cache))
+  (check "both :v-cache + :t-cache picks DEV_INV_V + DEV_INV_T (cost 80, not 900)"
+         (and (= c2 80) (= (length b2) 2))))
+(multiple-value-bind (b3 c3) (cmdplan-cache-cover :test-dev :need-flushes '(:wb-color))
+  (check "dirty :wb-color picks DEV_FLUSH_WB (cost 120, not 5000 WAIT_IDLE)"
+         (and (equal b3 '((DEV_FLUSH_WB 0))) (= c3 120))))
+(multiple-value-bind (b4 c4) (cmdplan-cache-cover :test-dev :need-drains '(:gfx))
+  (check "cross-queue drain :gfx picks DEV_WAIT_IDLE (cost 5000)"
+         (and (equal b4 '((DEV_WAIT_IDLE 0))) (= c4 5000))))
+(format t "cache cover: surgical costs verified (50, 80, 120, 5000)~%")
+
+;; 4. Multi-stage solve: external write -> draw (hoisted invalidation) -> copy (flush) -> patch prog (WAR drain) -> flip (clobber) -> draw 2 (re-init)
+(let ((stages '((:external-write :t-mem)
+                ((DEV_SET_TARGET #x8000) (DEV_PROG_LOAD 0) (DEV_PROG_WORD #xAA) (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0))
+                ((DEV_COPY_OUT 0))
+                ((DEV_PATCH_PROG 0))
+                ((DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0))
+                ((DEV_FLIP 0))
+                ((DEV_SET_TARGET #x9000) (DEV_PROG_LOAD 0) (DEV_PROG_WORD #xBB) (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0)))))
+  (multiple-value-bind (all ctx reps)
+      (cmdplan-solve-stages :test-dev stages :complete-context t)
+    (declare (ignore ctx))
+    (let ((ver (cmdplan-verify :test-dev (cons '(:external-write :t-mem) all))))
+      (check "multi-stage solve verifies cleanly" (eq (car ver) :ok))
+      ;; Stage 2 (draw 1): DEV_INV_T hoisted BEFORE DEV_BEGIN
+      (let ((p-inv (pos-of 'DEV_INV_T all))
+            (p-beg (pos-of 'DEV_BEGIN all)))
+        (check "DEV_INV_T inserted and hoisted before DEV_BEGIN" (and p-inv p-beg (< p-inv p-beg))))
+      ;; Stage 3 (copy): DEV_FLUSH_WB inserted before DEV_COPY_OUT
+      (let ((p-fl (pos-of 'DEV_FLUSH_WB all))
+            (p-cp (pos-of 'DEV_COPY_OUT all)))
+        (check "DEV_FLUSH_WB inserted before DEV_COPY_OUT" (and p-fl p-cp (< p-fl p-cp))))
+      ;; Stage 4 (patch prog on :dma after :gfx read :p-mem): DEV_WAIT_IDLE inserted before DEV_PATCH_PROG
+      (let ((p-wi (pos-of 'DEV_WAIT_IDLE all))
+            (p-pa (pos-of 'DEV_PATCH_PROG all)))
+        (check "DEV_WAIT_IDLE inserted before cross-queue WAR DEV_PATCH_PROG" (and p-wi p-pa (< p-wi p-pa))))
+      ;; Stage 5 (draw 2 after :p-mem patched): DEV_INV_ALL inserted before second DEV_BEGIN
+      (check "DEV_INV_ALL inserted for stale :p-cache" (pos-of 'DEV_INV_ALL all))
+      ;; Stage 7 (draw 3 after flip clobbered all 3D state): DEV_BIND_OBJ synthesized again!
+      (let ((objs (count 'DEV_BIND_OBJ all :key #'cmd-item-head :test #'same-name-p)))
+        (check "post-flip stage re-synthesizes DEV_BIND_OBJ (count = 2)" (= objs 2)))
+      (format t "multi-stage: ~D total cmds across ~D stages, verified ok~%" (length all) (length reps)))))
+
+;; 5. Negative verification: CMDPLAN-VERIFY must catch every violation class
+(let* ((v-unk (cmdplan-verify :test-dev '((DEV_SET_TARGET 0))))
+       (v-forb (cmdplan-verify :test-dev '((DEV_BIND_OBJ 1) (DEV_BEGIN 1) (DEV_SET_FENCE 1) (DEV_END 0))))
+       (v-out (cmdplan-verify :test-dev '((DEV_BIND_OBJ 1) (DEV_BIND_DMA 1) (DEV_SET_TARGET 1) (DEV_SET_BLEND 0)
+                                          (DEV_PROG_LOAD 0) (DEV_PROG_WORD 1) (DEV_DRAW 3))))
+       (v-stale (cmdplan-verify :test-dev '((:external-write :t-mem)
+                                            (DEV_BIND_OBJ 1) (DEV_BIND_DMA 1) (DEV_SET_TARGET 1) (DEV_SET_BLEND 0)
+                                            (DEV_PROG_LOAD 0) (DEV_PROG_WORD 1) (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0))))
+       (v-dirty (cmdplan-verify :test-dev '((DEV_BIND_OBJ 1) (DEV_BIND_DMA 1) (DEV_SET_TARGET 1) (DEV_SET_BLEND 0)
+                                            (DEV_PROG_LOAD 0) (DEV_PROG_WORD 1) (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0)
+                                            (DEV_COPY_OUT 0))))
+       (v-war (cmdplan-verify :test-dev '((DEV_BIND_OBJ 1) (DEV_BIND_DMA 1) (DEV_SET_TARGET 1) (DEV_SET_BLEND 0)
+                                          (DEV_PROG_LOAD 0) (DEV_PROG_WORD 1) (DEV_BEGIN 1) (DEV_DRAW 3) (DEV_END 0)
+                                          (DEV_PATCH_PROG 0))))
+       (v-uncl (cmdplan-verify :test-dev '((DEV_BIND_OBJ 1) (DEV_BEGIN 1)))))
+  (check "catches :unknown-state" (and (eq (car v-unk) :error) (member :unknown-state (second v-unk) :key #'third)))
+  (check "catches :forbidden-in-scope" (and (eq (car v-forb) :error) (member :forbidden-in-scope (second v-forb) :key #'third)))
+  (check "catches :outside-scope" (and (eq (car v-out) :error) (member :outside-scope (second v-out) :key #'third)))
+  (check "catches :stale-cache-read" (and (eq (car v-stale) :error) (member :stale-cache-read (second v-stale) :key #'third)))
+  (check "catches :dirty-cache-read" (and (eq (car v-dirty) :error) (member :dirty-cache-read (second v-dirty) :key #'third)))
+  (check "catches :cross-queue-war" (and (eq (car v-war) :error) (member :cross-queue-war (second v-war) :key #'third)))
+  (check "catches :unclosed-scopes" (and (eq (car v-uncl) :error) (member :unclosed-scopes (second v-uncl) :key #'third)))
+  (format t "negative verify: all 7 violation classes caught~%"))
+
+(format t "core_cmdplan: ok~%")
