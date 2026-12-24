@@ -129,7 +129,7 @@
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
 * [Projects read as facts references](#projects-read-as-facts-references)
-  * [3DO (src/sys/threedo)](#3do-srcsysthreedo)
+  * [3DO Portfolio (src/os/portfolio, src/sys/threedo)](#3do-portfolio-srcosportfolio-srcsysthreedo)
 * [Measurements](#measurements)
 * [Android (docs/android.md)](#android-docsandroidmd)
   * [Android arm64 HLE (src/os/android, src/sys/android/arm64)](#android-arm64-hle-srcosandroid-srcsysandroidarm64)
@@ -7988,15 +7988,26 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 
 ## Projects read as facts references
 
-### 3DO (src/sys/threedo)
+### 3DO Portfolio (src/os/portfolio, src/sys/threedo)
 
 No leaked Portfolio source is a source, and no 3DO header that is marked confidential.
 
 - **[3DOKIT]** 3dokit, https://github.com/vs-sr-dev/3dokit, commit `41b15a53f875659305374df66a9dc7a388b17b04`,
-  MIT (Copyright (c) 2026 Samuele Voltan). Read for: the big-endian ARM60, the 3DO AIF image (`aif.py`) and the
-  Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py` holds numbers
+  MIT (Copyright (c) 2026 Samuele Voltan). Read for: software interrupt numbers, folio vector slots and names,
+  structure offsets, error values, the kernel's behaviour, the big-endian ARM60, the 3DO AIF image (`aif.py`) and
+  the Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py` holds numbers
   and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and libraries), and that the
   system's behaviour is read from disassembly of its images. It does not say under what terms its author had the SDK.
+- **[3DOSWI]** 3DO Development Repo, "Software interrupts" of Portfolio,
+  https://3dodev.com/documentation/software/opera/portfolio_os/software_interrupts, CC BY-SA 4.0, last changed
+  2022-11-07, read 2026-12-24: software interrupt numbers and prototypes. The page names an SDK header for most
+  rows, and patent US 5502462 for many Graphics rows.
+- **[3DOAIF]** 3DO Development Repo, "3DO AIF header",
+  https://3dodev.com/documentation/file_formats/sdk/3do_aif_header, CC BY-SA 4.0, read 2026-12-24: the binary
+  header at +`$80`. The SDK archive that the page links to is not a source.
+- **[ARMAIF]** ARM Limited, *ARM Developer Suite*, DUI 0041C, chapter 13 "ARM Image Format" (1997, 1998),
+  https://3dodev.com/_media/documentation/hardware/arm_image_format.pdf, ARM's copyright, facts only: the header's
+  words and how an image relocates and zeroes itself.
 
 - **[RUFFLE]** Ruffle (`ruffle-rs/ruffle`), https://github.com/ruffle-rs/ruffle,
   https://ruffle.rs, MIT or Apache-2.0 (`LICENSE.md`), commit
