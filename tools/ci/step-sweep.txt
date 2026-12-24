@@ -32,19 +32,110 @@ cps1 --file src/dev/audio/ym2151/ym2151.lisp
     --among ch=0,1,2,3,4,5,6,7 --among slot=0,1,2,3 --clocks 300 --never '(= next 0)' --real fm --never '(max 1 (- 32 (logand nreg 31)))'
     --shake *opm-eg-state*=0,1,2,3,4 --shake *opm-regs* --shake *opm-regs*[20-27] --shake *opm-regs*[60-7f]=0 --shake *opm-eg*[0-1f]=0
     --shake *opm-regs*[7f-7f] --shake *opm-eg*[1f-1f]=0,200,3e8,3ff
+# no machine has it: sweep it with another's name, cps1's say. 17 bits from 1 on, as the AY's
+cps1 --file src/dev/audio/ym2203/ym2203.lisp
+    --among ch=0,1,2 --among slot=0,1,2,3 --clocks 300 --never '(= next 0)' --real fm --shake *opn-eg-state*=0,1,2,3,4 --shake *opn-regs*
+    --shake *opn-regs*[40-4f]=0 --shake *opn-eg*[0-b]=0 --shake *opn-pinc* --shake *opn-ssg-eholding*=0,1
+# no machine has it: sweep it with cps1's name, for the FM's file. The noise has 23 bits
+cps1 --file src/dev/audio/ym2413/ym2413.lisp
+    --real fm --among ch=0,1,2,3,4,5,6,7,8 --among slot=0,1 --among inst=0,1,7,f --clocks 300 --shake *opll-eg-state*=0,1,2,3,4 --shake *opll-eg*
+    --shake *opll-eg*[0-11]=0,200,3e8,3ff --shake *opll-regs* --shake *opll-regs*[e-e]=0,20,3f --shake *opll-regs*[30-38]=0,f0 --shake *opll-phase*
+    --shake *opll-fb0* --shake *opll-fb1* --shake *opll-rhy-env*=0,100,2ff,300,3f0,3ff --shake *opll-rhy-phase* --shake *opll-eg-div*=0,1,2,3
+    --shake *opll-noise*=1,2,3,7fffff,400000,123456
+# the registers are the guest's: each shake is a value that a register write leaves there (CSND-SET-CNT, the
+# volumes clamp at 8000h, ADPCM's index within 88, the predictor within 16 bits); a block's address stays below
+# 100000h so that A + 1 is an address. CLAMP16 is SOURCE's, so SOURCE runs as written
+ctr --file src/sys/ctr/audio/csnd.lisp
+    --object 'frame=(make-array 320 :element-type (quote (signed-byte 16)))' --among at=0,10 --among count=0,1,9 --among c=0,1,1f --real source
+    --shake *ch-cnt*=0,8000,c000,c040,c080,c400,c440,c800,c840,cc00,d000,d440,d800,e040,e440,e840,e880,e8c0,ec80,f000,f400,4000
+    --shake *ch-timer*=0,fc00,ffc0,ff00,fffe,ffff --shake *ch-position*=0,1,2,3,4,8,9 --shake *ch-block-size*=0,1,4,8 --shake *ch-size*=0,4,8
+    --shake *ch-loop-adpcm*=0,80000000,80007fff,00588000,80588000 --shake *ch-index*=0,1,57,58 --shake *ch-predictor*=0,7fff,-7fff,7000,-7000
+    --shake *ch-counter*=0,800,7ff,10000 --shake *ch-holding*=0,1 --shake *ch-current*=0,7fff,-7fff --shake *ch-previous*=0,7fff,-7fff
+    --shake *ch-vol-l*=0,8000,1 --shake *ch-vol-r*=0,8000,7fff --shake *ch-high*=0,1 --shake *ch-adpcm*=0,8000,7fff,588000
+ctr --file src/sys/ctr/audio/out.lisp
+    --real sound --rows 1500
 dkong
 galaxian
+# the four channels' state set from outside: a counter from a trigger would take too long to run out
+gb --file src/dev/audio/psg/psg.lisp
+    --rows 6000 --timeout 3000 --not psg-power-off --among now=0,a,28,64,190,3e8,bb8,4e20 --among n=0,1,2,3,4,6,7,8,9,a,b,c,d,e,10,11,12,13,14,15,16
+    --among i=0,1,2,3 --among keep-len=0,1 --shake *ps-on*=0,1 --shake *ps-dac*=0,1 --shake *env-vol*=0,1,e,f --shake *env-active*=0,1
+    --shake *env-dir*=0,1 --shake *env-div*=0,1,2 --shake *env-step*=0,1,2 --shake *len-on*=0,1 --shake *ps-len*=0,1,2 --shake *ps-freq*=0,7f0,7ff
+    --shake *ps-phase*=0,1,7,1e,1f --shake *ps-next*=0,64,190,3e8,ffffffffffffffff --shake *sw-active*=0,1 --shake *sw-div*=0,1,7
+    --shake *sw-shift*=0,1,7 --shake *sw-dir*=0,1 --shake *sw-step*=0,1,2 --shake *sw-shadow*=0,400,7ff --shake *sw-neg*=0,1 --shake *wv-force*=0,1
+    --shake *wv-volume*=0,1,2,3 --shake *wv-dim*=0,1 --shake *wv-playing*=0,1 --shake *wv-ram* --shake *nz-width*=0,1 --shake *nz-shift*=0,1,d,e
+    --shake *nz-lfsr*=0,1,2,3,7fff --shake *psg-banks*=0,1 --shake *fs-step*=0,1,2,3,4,5,6,7
+gba --file src/sys/gba/apu.lisp
+    --real sound --rows 1500
 mc10
+# 24 operators; the master clock is a few samples ahead at most, or AUDIO-CATCH-UP does not end
+md --file src/sys/md/ym.lisp
+    --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --made audio-catch-up --not ym-eg-step-inc --not ym-step-eg
+    --shake *ym-eg-state*=0,1,2,3 --shake *ym-eg* --shake *ym-eg*[0-17]=0,200,3e8,3ff --shake *ym-tl* --shake *ym-tl*[0-17]=0 --shake *ym-ar*
+    --shake *ym-d1r* --shake *ym-d2r* --shake *ym-d1l* --shake *ym-rr* --shake *ym-rs*=0,1,2,3 --shake *ym-ssg* --shake *ym-ssg-inv*=0,1
+    --shake *ym-alg*=0,1,2,3,4,5,6,7 --shake *ym-fb*=0,1,5,7 --shake *ym-pan*=0,1,2,3 --shake *ym-ams*=0,1,2,3 --shake *ym-am*=0,1
+    --shake *ym-fms*=0,1,4,7 --shake *ym-fnum* --shake *ym-blk*=0,1,4,7 --shake *ym-mul*=0,1,f --shake *ym-dt*=0,1,3,5,7 --shake *ym-ctl*=0,40,80,c0
+    --shake *ym-phase* --shake *ym-lfo-on*=0,1 --shake *ym-lfo-freq*=0,6,7 --shake *ym-lfo-cnt*=0,3f,40,7f --shake *ym-eg-div*=0,1,2
+    --shake *ym-eg-cnt*=0,1,ffe,fff --shake *ym-dac-on*=0,1 --shake *ym-dac* --shake *ym-fb0* --shake *ym-fb1*
 midway8080
 msx1
 # 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
 msx1 --file src/dev/audio/ay8910/ay8910.lisp
     --never '(= next 0)'
+# the registers are the guest's: any value that a write leaves there (the step's index within 88, the volume within
+# 7 bits); lengths small so that a channel reaches its end within the call
+nds --file src/sys/nds/spu.lisp
+    --among i=0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f --clocks 40 --shake *ch-cnt* --shake *ch-reload*=0,ff00,ffc0,fff0,ffff,8000 --shake *ch-loop*=0,4,10,40
+    --shake *ch-len*=0,4,10,40 --shake *ch-keyon*=0,1 --shake *ch-pos* --shake *ch-timer*=0,fe00,ffff --shake *ch-adi*=0,1,10,57,58 --shake *ch-adv*
+    --shake *ch-noise*=1,2,7fff,6000 --shake *ch-vol*=0,1,7f,80 --shake *ch-shift*=0,1,2,4 --shake *ch-pan*=0,40,80 --shake *soundcnt*
+    --shake *cap-cnt*
 odyssey2
 pacman
 # three voices; what is below 6 and 11 went to the clauses before
 pacman --file src/dev/audio/namcowsg/namcowsg.lisp
     --among v=0,1,2 --never '(>= r 6)' --never '(>= r 11)'
+# the noise stepper and what a chip calls; spuv-gauss is reached only through a chip's voice
+ps1 --file src/dev/audio/spu/spu.lisp
+    --object b=(make-spu-voices) --steps spuv-noise-step --among v=1,2,3,4,11,17 --among exp=0,1 --among decr=0,1 --among shift=0,1,9,a,b,c,1e,1f
+    --among step=0,1,2,3 --shake b.flags --shake b.block --shake b.buf --shake b.phase[0-17]=0,1,2,3,4 --shake b.env --shake b.counter --shake b.noise
+    --shake b.noise-timer --shake b.prev1 --shake b.prev2 --shake b.out --among level=-10000,0,1,800,5fff,6000,6001,7ffe,7fff
+    --among counter=0,1,3fff,4000,7ffe,7fff --among pitch=0,7ff,1000,4001,8000,ffff --among modulated=0,1 --among nshift=0,4,e,f --among nstep=4,5,6,7
+    --shake b.noise-timer=0,1,4,7,fffffff0 --never '(MIN 27 (ASH C -12))' --clocks 3
+# ranges the chip keeps: phase 0-4 (key-on, key-off, the envelope), counter below 1c000h (key-on 0, the advance),
+# addr and repeat in sound RAM (masked at each block), indices of voices, registers and the reverb inside their arrays
+ps1 --file src/sys/ps1/spu.lisp
+    --real spu --object *spu-voices*=(make-spu-voices) --steps spu-sample --among k=0,1,2,3,4,5,6 --among ch=0,1 --among side=0,1 --among v=0,1,2,3,17
+    --among base=0,400,800,c00 --among addr=0,10,7fff0,7ffff,1000
+    --among o=c00,c02,c04,c06,c08,c0a,c0c,c0e,c14,c1e,d7c,d80,d82,d84,d88,d8a,d8c,d8e,d90,d92,d94,d98,d9a,d9c,d9e,da2,da4,da6,da8,daa,dac,dae,db0,db2,e00,e02,e04,e5c,e60,fc0
+    --among *cd-atv0*=0,7f,80,ff --among *cd-atv1*=0,7f,80,ff --among *cd-atv2*=0,7f,80,ff --among *cd-atv3*=0,7f,80,ff
+    --among l=-8000,-1,0,1,1234,7fff --among r=-8000,-1,0,1,7fff,8000,a000,c000,ffff --among *spu-voices*.counter=0,1,7ff,1000,3000,18000,1a000,1bfff
+    --among *spu-voices*.addr=0,10,1000,7ffe0,7fff0 --among *spu-voices*.repeat=0,1000,7fff0 --among *spu-voices*.phase=0,1,2,3,4 --shake *spu-reg*
+    --shake *spu-reg*[d5-d5]=0,4000,8040,c000,c0c5,c0f7,8020,8030 --shake *spu-reg*[d6-d6]=0,4,c --shake *spu-reg*[c0-c3] --shake *spu-reg*[c8-cd]
+    --shake *spu-reg*[0-bf]=0,800,3fff,7fff,8000,a000,c000,ffff --shake *spu-capture*=0,1,ff,100,1ff --shake *cd-wr*=0,1,2,3 --shake *cd-rd*=0,1,2,3
+    --shake *cd-ring-l* --shake *cd-ring-r* --shake *rv-cur*=0,2,7fffe --shake *rv-phase*=0,1 --shake *spu-next*=0,6000,c000,ffffffffffffffff
+    --shake *spu-out*=0,1,2 --shake *spu-stat-irq*=0,1 --shake *spu-tsa*=0,2,7fffe --among off=-80000,-7fff0,-10,-2,0,2,8,fffe,7fffe,80000 --clocks 3
+# ranges the chip keeps, as the PS1's; the register offsets are the ones the file reads, the RAM words those of
+# its capture and ADPCM areas
+ps2 --file src/dev/audio/spu2/spu2.lisp
+    --real spu --object s=(make-spu2) --object b=(make-spu-voices) --steps spu2-sample --steps core-voices --among core=0,1 --among c=0,1
+    --among right=0,1 --among v=0,1,2,3,17
+    --among o=0,2,4,5,6,7,f,10,bd,c0,c2,c4,c6,c8,ca,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d8,e0,e1,e2,e3,e4,e5,e6,16f,1a0,1a1,1a2,1a3
+    --among off=0,4,8,a,c,10,180,19a,1a0,1a2,1a4,1a6,1a8,1aa,1ac,1b0,1c0,340,342,344,400,59a,5a0,5ac,740,760,762,788,7c2,7fe
+    --among a=0,8,400,1000,fff8,ffff0 --among cap=0,1,ff,1fe,1ff --among samples=0,1,2,3,40,201,600 --among write=0,1 --among src=0,100,2000
+    --among n=0,1,2,100,200,201,400 --among vc=0,1 --among h=0,1,7,40,60,fff,8000,c0c5,ffff,3fff,7fff --shake s.regs --shake s.regs[c0-cd]
+    --shake s.regs[2c0-2cd] --shake s.regs[cf-cf]=0,8,400,1000,2000,2080,2100,2300,4000 --shake s.regs[2cf-2cf]=0,8,400,1000,2000,2400,2500,2700,4000
+    --shake s.regs[3b0-3e1]=0,1,4,8,c,3fff,7fff,8000,ffff --shake s.regs[0-bf]=0,800,3fff,7fff,8000,a000,c000,ffff
+    --shake s.regs[200-2bf]=0,800,3fff,7fff,8000,a000,c000,ffff --shake s.regs[cd-cd]=0,40,c040,8010,8020,8030
+    --shake s.regs[2cd-2cd]=0,40,c040,8010,8020,8030 --shake s.tsa=0,8,400,ffff8 --shake s.filled=0,1,2,3 --shake s.play=0,1 --shake s.left=0,1,2,100
+    --shake s.fill=0,1 --shake s.src=0,100 --shake s.pending=0,1,200,400 --shake s.irq=0,1,2,3 --shake s.cap=0,1,ff,1fe,1ff
+    --shake s.out-n=0,1,fe,ff,100 --shake b.phase[0-17]=0,1,2,3,4 --among b.env=0,1,7fff --among b.counter=0,1,7ff,1000,3000,18000,1bfff
+    --among b.addr=0,8,400,1000,2000,ffff8 --among b.repeat=0,8,400,1000,ffff8 --among b.flags=0,1,2,3,4,5,6,7 --among b.envctr=0,7fff,4000
+    --shake b.out --shake s.regs[ce-ce]=0,0,0,1 --shake s.regs[2ce-2ce]=0,0,0,1 --shake s.ram[0-0]=0,100,300,700,500
+    --shake s.ram[8-8]=0,100,300,700,500 --shake s.ram[10-10]=0,100,300,700,500 --shake s.ram[400-400]=0,100,300,700
+    --shake s.ram[408-408]=0,100,300,700 --shake s.ram[1a00-1bff]=0,0,1 --shake s.ram[1c00-1dff]=0,0,1 --shake s.ram[1e00-1fff]=0,0,1
+    --shake s.left=0,1,2,80,100 --shake s.pending=0,1,200 --among b.noise-timer=0,3,7,100,20000 --clocks 3
+ps2 --file src/sys/ps2/spu2io.lisp
+    --real sound --rows 1500
 # the DSP and the ISA DMA controller that it reads by; a transfer's length, format and state in every mix that the ticks tell apart
 q35 --file src/dev/audio/sb16/dsp.lisp
     --object b=(make-sb) --object dma=(make-isadma) --steps dsp-catch-up --clocks 40 --among auto=0,1 --among out=0,1 --among signed=0,1
@@ -55,11 +146,41 @@ q35 --file src/dev/audio/sb16/dsp.lisp
     --shake b.dacpos=0,1 --shake b.rate=0,1,2 --shake b.silence=-1,0,1 --shake b.stp=-8,0,8,10,18,20,28,30,38,3f --shake b.ref=0,1,80,fe,ff
 segas16
 sg1000
+# no machine loads it yet: its files by --also, its state by --object. OFF: every register and the gaps between, any offset
+# being the guest's; the channels' values are what their writes allow (gains within 15 bits). Reset clears 768 KiB and
+# changes nothing that sounds; a verbosity is never negative. So the row does not call it
+sg1000 --file src/dev/audio/djis2/djis2.lisp
+    --also src/dev/dev/package.lisp src/dev/dev/dev.lisp src/dev/audio/djis2/package.lisp src/dev/audio/djis2/djis2.lisp --object d=(make-djis2)
+    --among off=0,4,8,c,10,14,18,1c,20,24,28,2c,30,34,38,3c,40,44,48,4c,50,54,58,5c,60,64,68,6c,70,74,78,7c,80,84,88,8c,90,ffc
+    --never '(>= *fmt-verbose* 0)' --not djis2-reset --clocks 6 --shake d.ctrl=0,1 --shake d.master-gain=0,1,7fff --shake d.ch-ctrl[0-3]=0,1,2,3
+    --shake d.ch-len[0-3]=0,1,2,3 --shake d.ch-pos[0-3]=0,1,2,4 --shake d.ch-gain[0-3]=0,1,7fff --shake d.ch-base[0-3]=0,2,7fffe,7ffff
+    --shake d.dmem[0-f]=0,7f,80,ff --shake d.irq-mask=0,4
 sg1000 --file src/dev/audio/sn76489/sn76489.lisp
 sms
 taitof2
+# 16 operators; the ROMs are the machine's to define
+taitof2 --file src/dev/audio/ym2610/ym2610.lisp
+    --among ch=0,1,2,3 --among slot=0,1,2,3 --clocks 300 --real fm --not opnb-ch-reg --not opnb-op-reg
+    --among reg=0,1,7,8,9,a,d,10,11,12,13,14,15,19,1a,1b,1c,24,25,26,27,28,30,3f,a0,a7,b0 --shake *opnb-regs-a*[b0-b6] --shake *opnb-regs-b*[b0-b6]
+    --shake *opnb-regs-a*[50-8e] --shake *opnb-regs-b*[50-8e] --made ym2610-adpcma-read --made ym2610-adpcmb-read --shake *opnb-eg-state*=0,1,2,3,4
+    --shake *opnb-regs-a* --shake *opnb-regs-b* --shake *opnb-regs-a*[41-4e]=0 --shake *opnb-regs-b*[41-4e]=0 --shake *opnb-eg*[0-f]=0
+    --shake *opnb-pinc* --shake *opnb-aa-on*=0,1 --shake *opnb-aa-pos*=0,1,2 --shake *opnb-aa-end*=0,1,2 --shake *opnb-aa-step*=0,1,2f,30
+    --shake *opnb-aa-acc* --shake *opnb-aa-vol* --shake *opnb-aa-pan*=0,1,2,3 --shake *opnb-ab-on*=0,1 --shake *opnb-ab-rep*=0,1
+    --shake *opnb-ab-pos*=0,1,2 --shake *opnb-ab-end*=0,1,2 --shake *opnb-ab-deltan* --shake *opnb-ab-pan*=0,1,2,3 --shake *opnb-ab-vol*
+    --shake *opnb-ab-step*=7f,6000 --shake *opnb-ab-acc* --shake *opnb-flag-mask*
 ti99
+# the speech chip's state is set by its host's bytes; the values are what its registers and tables hold (bit position
+# below 8, at most 16 bytes, K and the lattice within 16 bits), and the decoder's long frames need the FIFO set.
+# The lattice clamps U at its last stage, so the clamp of the output never acts
+ti99 --file src/dev/audio/tms5220/tms5220.lisp
+    --rows 40000 --clocks 500 --never '(min 32767 u)' --never '(max -32768 (min 32767 u))' --shake *tms5220-fifo*
+    --shake *tms5220-fifo*[0-f]=24,ca,42,a5 --shake *tms5220-fifo-count*=0,1,2,3,4,5,6,8,9,10 --shake *tms5220-fifo-head*=0,7,f
+    --shake *tms5220-bit-pos*=0,3,7 --shake *tms5220-talking*=0,1 --shake *tms5220-speak-ext*=0,1 --shake *tms5220-frame-pos*=0,1,c6,c7
+    --shake *tms5220-energy*=0,2,b4,7fff --shake *tms5220-pitch*=0,1,f,28,29,a2 --shake *tms5220-pitch-cnt*=0,27,28,29,30
+    --shake *tms5220-k*=0,1f4,-1f4,7fff,-8000 --shake *tms5220-x*=0,7fff,-8000 --shake *tms5220-lfsr*=1,1fff,1000
 toaplan1
 vectrex
+vita --file src/sys/vita/hle/audio.lisp
+    --real sound --rows 1500
 williams
 zxspec --file src/sys/zxspec/ula.lisp
