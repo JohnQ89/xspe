@@ -36,4 +36,4 @@
     ;; the palette (pal.lisp)
     #:*pal-ntsc* #:*pal-pal* #:*pal-secam* #:+secam+
     ;; the audio (audio.lisp)
-    #:*audio-on* #:tia-audio-power-on #:tia-audio-write #:tia-audio-tick #:tia-audio-sample))
+    #:*audio-on* #:tia-audio-power-on #:tia-audio-write #:tia-audio-tick))
