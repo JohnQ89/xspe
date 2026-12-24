@@ -106,10 +106,12 @@ static void tna_set_mask(struct snd_pcm_hw_params *p, int n, unsigned bit)
 static void tna_set_iv(struct snd_pcm_hw_params *p, int n, unsigned lo, unsigned hi)
 {
 	struct snd_interval *i = tna_iv(p, n);
+	/* openmin, openmax, integer and empty are the first four bits of the third word: integer alone is set. Not by
+	   their names, as xcc lowers no bit-field yet */
+	const unsigned one = 1, lsb_first = *(const unsigned char *)&one, flags = lsb_first ? 1u << 2 : 1u << 29;
 	i->min = lo;
 	i->max = hi;
-	i->openmin = i->openmax = 0;
-	i->integer = 1;
+	memcpy((char *)i + 2 * sizeof(unsigned), &flags, sizeof flags);
 }
 
 /* the PCM's parameters: FMT, RATE, a period near PERIOD frames, PERIODS -> 0, or -1 with O->why */
