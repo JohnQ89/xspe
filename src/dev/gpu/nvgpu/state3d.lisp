@@ -16,6 +16,10 @@
 ;;;;   (name KIND F)      a value with a name in the class header, as DEFINE-MX-NAMES gives it to a canonical one
 ;;;;   (low N F NAME)     the low N bits; the others are those of the value NAME
 ;;;;   (float F)          the bits of a single float
+;;;;   (less N F)         the field is N less than the value
+;;;;   (fixed F)          a number in 1/256, and (signed F) one with a sign: a host gives the nearest that the field has
+;;;;   (steps F X ...)    the field is the place of a float in this list, the smallest first: a host gives the last that is
+;;;;                      not above the value
 ;;;;   (constant KIND X)  the value X of the canonical KIND, whatever the method holds
 ;;;;   (truth TEST)       1 where TEST holds of the method's own fields, else 0: (in F X ...), one of these values, and
 ;;;;                      AND, OR and NOT of such
@@ -40,6 +44,9 @@
 ;;;; The order of the methods. Each writes a register of its own, and nothing reads one before the draw, so any order
 ;;;; gives the same state. They go by their numbers, which makes the fewest headers. A method that acts by itself has no
 ;;;; clause here: MX-STATE-ONLY-STORES stops the build at one, as its place in the order would be its effect's to say.
+;;;;
+;;;; A descriptor in memory, the texture header or the sampler, is a method too, by its kind (:TIC-BL, :TSC; gen/tex.lisp):
+;;;; its fields are bits of 8 words. headmap.lisp has its clauses, MX-HEAD-DERIVE reads them forward, MX-HEAD-PUT backward.
 ;;;;
 ;;;; This file needs mxcls.lisp and core alone, so that a host back end can load it without the guest's engines.
 
@@ -66,12 +73,14 @@
             (error "~S ~A ~A has no value ~A" engine method field x))))
 
   ;; the names
+  (defvar *mx-names-enums* nil "((kind canonical kind) ...): names that are not the canonical kind's only ones")
+  (defun mx-names-enum (kind) (or (second (mx-named kind *mx-names-enums*)) kind))
   (defun mx-names-of (kind) (or (mx-named kind *mx-names*) (error "no DEFINE-MX-NAMES of ~A" kind)))
   (defun mx-names-codes (engine kind)
     "((canonical code, number...) ...)"
     (destructuring-bind (k fn (method field) odd &rest rows) (mx-names-of kind)
       (declare (ignore fn odd))
-      (mapcar (lambda (r) (cons (gfx-enum-code k (symbol-name (first r)))
+      (mapcar (lambda (r) (cons (gfx-enum-code (mx-names-enum k) (symbol-name (first r)))
                                 (mapcar (lambda (n) (mx-number-of engine method field n)) (rest r))))
               rows)))
 
@@ -199,6 +208,8 @@
             ((string= k "OR") `(or ,@(mapcar (lambda (x) (mx-truth-form x method field)) (rest test))))
             ((string= k "NOT") `(not ,(mx-truth-form (second test) method field)))
             (t (error "no test ~S" test)))))
+  (defun mx-field-width (engine method field)
+    (let ((x (mx-field-find engine method field))) (+ 1 (- (second x) (third x)))))
   (defun mx-constant-code (value) (gfx-enum-code (second value) (symbol-name (third value))))
   (defun mx-value-form (value method field)
     "a clause's VALUE of METHOD, FIELD a function from a field's name to its form"
@@ -208,6 +219,11 @@
             ((string= k "NAME") `(,(second (mx-names-of (first f))) ,(funcall field (second f))))
             ((string= k "LOW") `(ldb (byte ,(first f) 0) ,(funcall field (second f))))
             ((string= k "FLOAT") `(mx-f32 ,(funcall field (first f))))
+            ((string= k "LESS") `(+ ,(first f) ,(funcall field (second f))))
+            ((string= k "FIXED") `(/ (float ,(funcall field (first f)) 1.0) 256.0))
+            ((string= k "SIGNED") `(/ (float (sext ,(mx-field-width :3d method (first f)) ,(funcall field (first f))) 1.0) 256.0))
+            ((string= k "STEPS") `(case ,(funcall field (first f))
+                                    ,@(loop for (x . more) on (rest f) for n from 0 collect (list (if more n 'otherwise) x))))
             ((string= k "CONSTANT") (mx-constant-code value))
             ((string= k "TRUTH") `(if ,(mx-truth-form (first f) method field) 1 0))
             (t (error "no value ~S" value)))))
@@ -220,7 +236,7 @@
   (defun mx-value-fields (value)
     (let ((k (symbol-name (first value))))
       (cond ((string= k "BITS") (rest value)) ((string= k "NAME") (list (third value)))
-            ((string= k "LOW") (list (third value)))
+            ((or (string= k "LOW") (string= k "LESS")) (list (third value)))
             ;; no field of its own; and MX-TRUTH-FIELDS works out all of a method's together
             ((or (string= k "CONSTANT") (string= k "TRUTH")) nil)
             (t (list (second value))))))
@@ -323,7 +339,16 @@
              (list (list (second f) `(logior ,(logandc2 (mx-number-of engine method (second f) (third f))
                                                          (- (ash 1 (first f)) 1))
                                              (ldb (byte ,(first f) 0) ,p)))))
-            ((string= k "FLOAT") (list (list (first f) `(f32-bits ,p)))))))
+            ((string= k "FLOAT") (list (list (first f) `(f32-bits ,p))))
+            ((string= k "LESS") (list (list (second f) `(ldb (byte ,(mx-field-width engine method (second f)) 0) (- ,p ,(first f))))))
+            ((string= k "FIXED") (list (list (first f) `(mx-in-256ths ,p ,(- (ash 1 (mx-field-width engine method (first f))) 1)))))
+            ((string= k "SIGNED")
+             (let ((top (ash 1 (- (mx-field-width engine method (first f)) 1))))
+               (list (list (first f) `(if (< ,p 0.0)
+                                          (logand (- 0 (mx-in-256ths (- 0.0 ,p) ,top)) ,(- (* 2 top) 1))
+                                          (mx-in-256ths ,p ,(- top 1)))))))
+            ((string= k "STEPS")
+             (list (list (first f) `(cond ,@(reverse (loop for x in (cddr f) for n from 1 collect `((>= ,p ,x) ,n))) (t 0))))))))
   (defun mx-word-form (engine method fields)
     `(logior ,@(mapcar (lambda (f) (if (= (third (mx-field-find engine method (first f))) 0)
                                        (second f)
@@ -415,10 +440,21 @@
                     #'< :key #'car))))
   (defun mx-constant-condition-p (c) (and (second c) (eq (first (second c)) :is))))
 
+(defun mx-in-256ths (v top)
+  "V, 0 when below, as a number of 1/256: the nearest, and TOP at most"
+  (declare (type single-float v) (type (unsigned-byte 32) top))
+  (cond ((not (> v 0.0)) 0)
+        ((>= (* v 256.0) (float top 1.0)) top)
+        (t (the (unsigned-byte 32) (truncate (+ (* v 256.0) 0.5))))))
+
 (defmacro define-mx-names (kind (function method field what fallback) &rest rows)
   "the canonical values of KIND by the header's names of METHOD's FIELD: (canonical name ...), the first name the one a
    host sends. MX-NAMES-FUNCTION defines FUNCTION; an unnamed number counts as WHAT (MX-ODD-VALUE; nil: not at all) and
-   is FALLBACK"
+   is FALLBACK. KIND is a canonical kind, or (NAME KIND) where a kind has other names in another method"
+  (when (consp kind)
+    (return-from define-mx-names
+      `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (pushnew '(,(first kind) ,(second kind)) *mx-names-enums* :test #'equal))
+              (define-mx-names ,(first kind) (,function ,method ,field ,what ,fallback) ,@rows))))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *mx-names* (cons '(,kind ,function (,method ,field) (,what ,fallback) ,@rows)
                             (remove ',kind *mx-names* :key #'first :test #'mx-same-name)))))
@@ -432,7 +468,7 @@
        (declare (type (unsigned-byte 32) v))
        (case v
          ,@(mapcar (lambda (r) (list (rest r) (first r))) (mx-names-codes :3d kind))
-         (otherwise ,@(and what `((mx-odd-value ,what v 0))) ,(gfx-enum-code k (symbol-name fallback)))))))
+         (otherwise ,@(and what `((mx-odd-value ,what v 0))) ,(gfx-enum-code (mx-names-enum k) (symbol-name fallback)))))))
 
 (defmacro define-mx-state (group &rest methods)
   "GROUP's methods, (METHOD () clause...) or (METHOD (I count) clause...), added to those it has"
@@ -559,7 +595,8 @@
     "((group method the acting method's name) ...): the clauses' methods that act by themselves"
     (let ((out nil))
       (dolist (g *mx-state* (reverse out))
-        (dolist (m (rest g))
+        ;; a descriptor lies in memory, it is no method
+        (dolist (m (remove-if #'keywordp (rest g) :key #'first))
           (let ((stride (if (second m) (first (second (mx-method-find :3d (first m)))) 0)))
             (dotimes (i (or (second m) 1))
               (let* ((k (+ (mx-method-index :3d (first m)) (* i stride)))

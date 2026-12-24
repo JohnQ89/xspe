@@ -41,8 +41,13 @@
       (+ base (reduce #'+ (mapcar #'* idx strides)))))
 
   (defun mx-field-find (engine method field)
-    (or (find (symbol-name field) (third (mx-method-find engine method))
-              :key (lambda (f) (symbol-name (first f))) :test #'string=)
+    (or (if (keywordp method)
+            ;; a descriptor's kind (defmx.lisp): the field's bits in its word
+            (destructuring-bind (hi lo strides &rest values) (mx-tex-find method field)
+              (declare (ignore strides))
+              (list* field (mod hi 32) (mod lo 32) values))
+            (find (symbol-name field) (third (mx-method-find engine method))
+                  :key (lambda (f) (symbol-name (first f))) :test #'string=))
         (error "~S ~A has no field ~A" engine method field))))
 
 (defmacro define-mx-class (engine class name header &rest methods)

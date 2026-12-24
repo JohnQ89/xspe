@@ -62,6 +62,7 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/state3d.lisp
         ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
         ${CMAKE_CURRENT_LIST_DIR}/report.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/headmap.lisp
         ${CMAKE_CURRENT_LIST_DIR}/tic.lisp
         ${CMAKE_CURRENT_LIST_DIR}/sph.lisp
         ${CMAKE_CURRENT_LIST_DIR}/blit.lisp

@@ -114,17 +114,6 @@
     (say 0 "maxwell: a sampler's VCAA magnification filter is not in the abstract state: linear"))
   nil)
 
-(defun mx-tic-swizzle (v)
-  "a header's X_SOURCE (the same values for each component) as a component swizzle"
-  (declare (type (unsigned-byte 32) v))
-  (cond ((= v (mxtv :tic-bl x-source in-r)) (gfx-code component-swizzle r))
-        ((= v (mxtv :tic-bl x-source in-g)) (gfx-code component-swizzle g))
-        ((= v (mxtv :tic-bl x-source in-b)) (gfx-code component-swizzle b))
-        ((= v (mxtv :tic-bl x-source in-a)) (gfx-code component-swizzle a))
-        ((or (= v (mxtv :tic-bl x-source in-one-int)) (= v (mxtv :tic-bl x-source in-one-float)))
-         (gfx-code component-swizzle one))
-        (t (gfx-code component-swizzle zero))))
-
 (defun mx-tic-bl-p (version)
   "Non-nil when TIC HEADER_VERSION selects block-linear layout (SELECT_BLOCKLINEAR or SELECT_BLOCKLINEAR_COLOR_KEY)."
   (declare (type (unsigned-byte 32) version))
@@ -180,6 +169,15 @@
         (and (or (not (logbitp 1 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic g-data-type)) crt))
              (or (not (logbitp 2 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic b-data-type)) crt))
              (or (not (logbitp 3 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic a-data-type)) crt))))))
+
+(defun mx-tic-srgb-p (comps rt)
+  "does the texture unit turn sRGB texels of COMPONENTS and R_DATA_TYPE into linear light? It has the switch in every
+   header and does nothing for these (seen on a GTX 1050 and a GTX 1060, nvrm_nxcard3d_hw)"
+  (declare (type (unsigned-byte 32) comps rt))
+  (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(= comps (mxtv :tic-bl components ,n))))))
+    (not (or (one-of sizes-r32-g32-b32-a32 sizes-r32-g32-b32 sizes-r16-g16-b16-a16 sizes-r32-g32 sizes-a2b10g10r10 sizes-r16-g16 sizes-r32
+                     sizes-g8r8 sizes-r16 sizes-bf10gf11rf11)
+             (and (= rt (mxtv :tic-bl r-data-type num-snorm)) (one-of sizes-a8b8g8r8 sizes-r8))))))
 
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
@@ -267,13 +265,7 @@
          (when (or (> width #xFFFF) (> layers #xFFFF))
            (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
          (setf (gs texture u enable) 1
-               (gs texture u kind) (cond ((= type (mxtv :tic-bl texture-type three-d)) (gfx-code texture-kind d3))
-                                         ((= type (mxtv :tic-bl texture-type cubemap)) (gfx-code texture-kind cube))
-                                         ((= type (mxtv :tic-bl texture-type cubemap-array)) (gfx-code texture-kind cube-array))
-                                         ((or (= type (mxtv :tic-bl texture-type one-d-array))
-                                              (= type (mxtv :tic-bl texture-type two-d-array)))
-                                          (gfx-code texture-kind d2-array))
-                                         (t (gfx-code texture-kind d2)))
+               (gs texture u kind) (mx-tic-kind type)
                (gs texture u format) code
                (gs texture u address) (cond (bl
                                              (logior (ash (mxt :tic-bl tic address-bits47to32) 32)
@@ -303,83 +295,24 @@
                                               (/= (mxt :tic-bl tic border-size)
                                                   (mxtv :tic-bl border-size border-sampler-color)))
                                          1 0)
-               (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl tic x-source))
-               (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl tic y-source))
-               (gs texture u swizzle-b) (mx-tic-swizzle (mxt :tic-bl tic z-source))
-               (gs texture u swizzle-a) (mx-tic-swizzle (mxt :tic-bl tic w-source))
-               (gs texture u srgb) (if (= (if buf
-                                              (mxt :tic-1d tic s-r-g-b-conversion)
-                                              (mxt :tic-bl tic s-r-g-b-conversion))
-                                          1)
+               (gs texture u srgb) (if (and (= (if buf
+                                                   (mxt :tic-1d tic s-r-g-b-conversion)
+                                                   (mxt :tic-bl tic s-r-g-b-conversion))
+                                               1)
+                                            (mx-tic-srgb-p comps rt))
                                        7 0)
                (gs texture u unnormalized) (if (or buf (/= (mxt :tic-bl tic normalized-coords) 1)) 1 0))
+         (mx-head-derive texture-channels tic gfx u)
          (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
          1)))))
-
-(defun mx-tsc-address (v)
-  "an ADDRESS_U (V, P: the same values) as an address mode"
-  (declare (type (unsigned-byte 32) v))
-  (cond ((= v (mxtv :tsc address-u mirror)) (gfx-code address-mode mirrored-repeat))
-        ((= v (mxtv :tsc address-u clamp-to-edge)) (gfx-code address-mode clamp-to-edge))
-        ((= v (mxtv :tsc address-u border)) (gfx-code address-mode clamp-to-border))
-        ((= v (mxtv :tsc address-u clamp-ogl)) (gfx-code address-mode clamp))
-        ((= v (mxtv :tsc address-u mirror-once-clamp-to-edge)) (gfx-code address-mode mirror-clamp-to-edge))
-        ((= v (mxtv :tsc address-u mirror-once-border)) (gfx-code address-mode mirror-once-clamp-to-border))
-        ((= v (mxtv :tsc address-u mirror-once-clamp-ogl)) (gfx-code address-mode mirror-once-clamp))
-        (t (gfx-code address-mode repeat))))
-
-(defun mx-tsc-compare (v)
-  "a DEPTH_COMPARE_FUNC as a compare operation (ZC_NEVER to ZC_ALWAYS: Vulkan's order)"
-  (declare (type (unsigned-byte 32) v))
-  (cond ((= v (mxtv :tsc depth-compare-func zc-less)) (gfx-code compare-op less))
-        ((= v (mxtv :tsc depth-compare-func zc-equal)) (gfx-code compare-op equal))
-        ((= v (mxtv :tsc depth-compare-func zc-lequal)) (gfx-code compare-op less-or-equal))
-        ((= v (mxtv :tsc depth-compare-func zc-greater)) (gfx-code compare-op greater))
-        ((= v (mxtv :tsc depth-compare-func zc-notequal)) (gfx-code compare-op not-equal))
-        ((= v (mxtv :tsc depth-compare-func zc-gequal)) (gfx-code compare-op greater-or-equal))
-        ((= v (mxtv :tsc depth-compare-func zc-always)) (gfx-code compare-op always))
-        (t (gfx-code compare-op never))))
-
-(defun mx-tsc-anisotropy (v)
-  "MAX_ANISOTROPY's ratio"
-  (declare (type (unsigned-byte 32) v))
-  (case v (0 1.0) (1 2.0) (2 4.0) (3 6.0) (4 8.0) (5 10.0) (6 12.0) (otherwise 16.0)))
-
 
 (defun mx-tsc-sampler (gfx u tsc)
   "sampler U of GFX from the sampler's words TSC"
   (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tsc))
-  (let ((mag (mxt :tsc tsc mag-filter)) (mip (mxt :tsc tsc mip-filter))
-        (red (mxt :tsc tsc reduction-filter)))
-    (declare (type (unsigned-byte 32) mag mip red))
+  (let ((mag (mxt :tsc tsc mag-filter)))
+    (declare (type (unsigned-byte 32) mag))
     (when (or (= mag (mxtv :tsc mag-filter vcaa-4-tap)) (= mag (mxtv :tsc mag-filter vcaa-8-tap))) (mx-tsc-note 1))
-    (setf (gs sampler u address-u) (mx-tsc-address (mxt :tsc tsc address-u))
-          (gs sampler u address-v) (mx-tsc-address (mxt :tsc tsc address-v))
-          (gs sampler u address-w) (mx-tsc-address (mxt :tsc tsc address-p))
-          (gs sampler u compare-enable) (mxt :tsc tsc depth-compare)
-          (gs sampler u compare) (mx-tsc-compare (mxt :tsc tsc depth-compare-func))
-          (gs sampler u reduction) (cond ((= red (mxtv :tsc reduction-filter red-minimum))
-                                          (gfx-code reduction-mode min))
-                                         ((= red (mxtv :tsc reduction-filter red-maximum))
-                                          (gfx-code reduction-mode max))
-                                         (t (gfx-code reduction-mode average)))
-          (gs sampler u mag-filter) (if (= mag (mxtv :tsc mag-filter mag-point))
-                                        (gfx-code filter nearest)
-                                        (gfx-code filter linear))
-          (gs sampler u min-filter) (if (= (mxt :tsc tsc min-filter) (mxtv :tsc min-filter min-point))
-                                        (gfx-code filter nearest)
-                                        (gfx-code filter linear))
-          (gs sampler u mipmap-mode) (cond ((= mip (mxtv :tsc mip-filter mip-point)) (gfx-code mipmap-mode nearest))
-                                           ((= mip (mxtv :tsc mip-filter mip-linear)) (gfx-code mipmap-mode linear))
-                                           (t (gfx-code mipmap-mode none)))
-          (gs sampler u lod-bias) (/ (float (sext 13 (mxt :tsc tsc mip-lod-bias)) 1.0) 256.0)
-          (gs sampler u min-lod) (/ (float (mxt :tsc tsc min-lod-clamp) 1.0) 256.0)
-          (gs sampler u max-lod) (/ (float (mxt :tsc tsc max-lod-clamp) 1.0) 256.0)
-          (gs sampler u anisotropy) (mx-tsc-anisotropy (mxt :tsc tsc max-anisotropy))
-          (gs sampler u border-r) (mx-f32 (mxt :tsc tsc border-color-r))
-          (gs sampler u border-g) (mx-f32 (mxt :tsc tsc border-color-g))
-          (gs sampler u border-b) (mx-f32 (mxt :tsc tsc border-color-b))
-          (gs sampler u border-a) (mx-f32 (mxt :tsc tsc border-color-a)))
+    (mx-head-derive sampler tsc gfx u)
     (when (= (mxt :tsc tsc float-coord-normalization)
              (mxtv :tsc float-coord-normalization force-unnormalized-coords))
       (setf (gs texture u unnormalized) 1))

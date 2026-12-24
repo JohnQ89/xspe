@@ -4,4 +4,5 @@
 (define-entry main "main" ()
   (if (= (+ (values-test) (states-test 1000000) (test-values-test) (test-states-test 1000000)
          (raster-states-test 1000000) (clip-test) (viewport-states-test 60000)
-         (formats-test) (input-states-test 60000)) 0) 0 1))
+         (formats-test) (input-states-test 60000)
+         (tex-formats-test) (tex-swapped-test) (tex-states-test 1000000) (tex-refusals-test)) 0) 0 1))
