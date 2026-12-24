@@ -1245,6 +1245,11 @@ xspe_eval_test(core_branch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0}
     ${PROJECT_SOURCE_DIR}/src/isa/spu/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/cost.lisp
     ${xspe_tests}/core/branch.lisp)
+# lavapipe's ICD manifest, for the tests that draw on a CPU device and never on a card: /usr/local has the one of a Mesa
+# built by hand, /usr a distribution's, whose name may leave the processor out (Debian, Ubuntu)
+find_file(XSPE_LVP_ICD NAMES lvp_icd.${CMAKE_HOST_SYSTEM_PROCESSOR}.json lvp_icd.x86_64.json lvp_icd.json
+    PATHS /usr/local/share/vulkan/icd.d /usr/share/vulkan/icd.d NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH
+    DOC "lavapipe's Vulkan ICD manifest, for the tests")
 # can the compiler build and run a 32-bit i486 program (the lower_*_i486 tests below, rec_vr4300_i486)?
 include(CheckCSourceRuns)
 set(CMAKE_REQUIRED_FLAGS "-m32 -march=i486")

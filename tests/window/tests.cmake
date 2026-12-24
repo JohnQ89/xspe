@@ -28,7 +28,6 @@ add_test(NAME window_scrguest COMMAND window_scrguest)
 # on lavapipe only. Each says "skipped" without its window system (no Xvfb, no SDL 3). The X11 ones run with the
 # facts asked at run time (the window build model dynamic, as CI builds); window_<host>_probe_* bake them from a
 # probe of an Xvfb first (native), and window_x11_raw_probe_mismatch must be refused at connect
-set(window_lvp /usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json)
 set(window_backends)
 foreach(h x11_raw x11_raw_iouring x11_xcb x11_xlib)
     if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h})
@@ -44,7 +43,7 @@ foreach(host ${window_backends})
         add_test(NAME window_${host}_${n}
             COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${host} -DN=${n} -DVKINC=${XSPE_VULKAN_INCLUDE}
-                -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${window_lvp} -DSDLINC=${XSPE_SDL3_INCLUDE} -DSDLLIB=${window_sdllib}
+                -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${XSPE_LVP_ICD} -DSDLINC=${XSPE_SDL3_INCLUDE} -DSDLLIB=${window_sdllib}
                 -P ${window_t}/backend.cmake)
         set_tests_properties(window_${host}_${n} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
     endforeach()
@@ -62,7 +61,7 @@ foreach(host ${window_backends})
             add_test(NAME window_${host}_probe_${pl}
                 COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${host} -DN=1 -DPROBE=${p}
-                    -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${window_lvp}
+                    -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${XSPE_LVP_ICD}
                     -P ${window_t}/backend.cmake)
             if(p STREQUAL "ON")
                 set_tests_properties(window_${host}_probe_${pl} PROPERTIES SKIP_REGULAR_EXPRESSION "skipped"
@@ -190,7 +189,7 @@ foreach(h x11_raw x11_raw_iouring)
         add_test(NAME window_${h}_dmabuf
             COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${h} -DVKINC=${XSPE_VULKAN_INCLUDE}
-                -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${window_lvp} -P ${window_t}/dmabuf.cmake)
+                -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${XSPE_LVP_ICD} -P ${window_t}/dmabuf.cmake)
         set_tests_properties(window_${h}_dmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
     endif()
 endforeach()

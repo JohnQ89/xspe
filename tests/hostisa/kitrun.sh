@@ -20,7 +20,12 @@ for at, to in ((0x3FFA, 0x8007), (0x3FFC, 0x8000), (0x3FFE, 0x8007)):
 chr_ = bytes((i * 37) & 0xFF for i in range(8192))
 open(sys.argv[1], "wb").write(b"NES\x1a" + bytes([1, 1, 0, 0]) + bytes(8) + bytes(prg) + chr_)
 EOF
-icd=/usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json
+icd=
+for i in /usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json /usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+	/usr/share/vulkan/icd.d/lvp_icd.json; do
+	[ -n "$icd" ] || [ ! -e "$i" ] || icd=$i
+done
+[ -n "$icd" ] || { echo "kitrun.sh: no lavapipe (lvp_icd*.json)"; exit 1; }
 for table in 0 1; do
 	echo "== --frame-table $table"
 	VK_DRIVER_FILES=$icd VK_ICD_FILENAMES=$icd \

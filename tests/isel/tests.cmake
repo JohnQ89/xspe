@@ -268,17 +268,11 @@ add_test(NAME isel_grvspv_texdec
         -DVAL=${XSPE_SPIRV_VAL} "-DINPUT=${grvspv_td_in}"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvspv_texdec -P ${CMAKE_CURRENT_LIST_DIR}/grvspvtd.cmake)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
-    set(grvspv_td_lvp_icd "")
-    foreach(d /usr/local/share/vulkan/icd.d /usr/share/vulkan/icd.d)
-        if(NOT grvspv_td_lvp_icd AND EXISTS ${d}/lvp_icd.x86_64.json)
-            set(grvspv_td_lvp_icd ${d}/lvp_icd.x86_64.json)
-        endif()
-    endforeach()
-    if(grvspv_td_lvp_icd)
+    if(XSPE_LVP_ICD)
         add_test(NAME isel_grvspv_texdec_lvp
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_texdec_lvp.rsp
                 ${XSPE_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
-                -DICD=${grvspv_td_lvp_icd} "-DINPUT=${grvspv_td_in}" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/texdecrun.c
+                -DICD=${XSPE_LVP_ICD} "-DINPUT=${grvspv_td_in}" -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/texdecrun.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvspv_texdec_lvp -P ${CMAKE_CURRENT_LIST_DIR}/grvspvtd.cmake)
         set_tests_properties(isel_grvspv_texdec_lvp PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     endif()

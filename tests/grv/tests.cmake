@@ -39,14 +39,14 @@ foreach(m a610 a830)
 endforeach()
 # and as SPIR-V on a Vulkan device, lavapipe (onspv.lisp): every module valid, every line drawn by tests/isel/gpurun.c, the
 # planted faults found there and no other; a shift by 32 or more has no value in SPIR-V, so its lines may differ
-if(grvspv_plans_exact AND grvspv_td_lvp_icd)
+if(grvspv_plans_exact AND XSPE_LVP_ICD)
     set(grv_spv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
         ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
         ${grv_t}/judge.lisp ${grv_t}/onspv.lisp)
     add_test(NAME grv_judge_spv
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/grv_judge_spv.rsp
             ${XSPE_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
-            -DICD=${grvspv_td_lvp_icd} -DPLANS=${grvspv_plans_exact} "-DINPUT=${grv_spv};${grv_t}/faults.lisp;${grv_t}/run.lisp"
+            -DICD=${XSPE_LVP_ICD} -DPLANS=${grvspv_plans_exact} "-DINPUT=${grv_spv};${grv_t}/faults.lisp;${grv_t}/run.lisp"
             -DRUNNER=${PROJECT_SOURCE_DIR}/tests/isel/gpurun.c -DDIFFER=^wrong- -DANY=^undefined-decides
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grv_judge_spv -P ${PROJECT_SOURCE_DIR}/tests/isel/grvspv.cmake)
 endif()

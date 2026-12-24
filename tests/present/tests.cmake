@@ -142,11 +142,9 @@ endif()
 # NVIDIA's to compare with it): swgpu.cmake. Any build of the PS3 registers it: its lists name their files
 if(present_rsx)
     set(xspe_lvp_icd "")
-    foreach(d /usr/local/share/vulkan/icd.d /usr/share/vulkan/icd.d)
-        if(NOT xspe_lvp_icd AND EXISTS ${d}/lvp_icd.x86_64.json)
-            set(xspe_lvp_icd ${d}/lvp_icd.x86_64.json)
-        endif()
-    endforeach()
+    if(XSPE_LVP_ICD)
+        set(xspe_lvp_icd ${XSPE_LVP_ICD})
+    endif()
     set(XSPE_TEST_VK_ICD "${xspe_lvp_icd}" CACHE FILEPATH
         "the Vulkan ICD (a JSON manifest) present_swgpu compares the software rasterizer with: lavapipe or NVIDIA, never a desktop's GPU")
     set(present_sw_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_PRESENT_SW}
