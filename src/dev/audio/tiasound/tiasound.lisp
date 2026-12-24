@@ -88,11 +88,11 @@
   (:shift (aref *tia-noise* ch) :right 5 (tia-noise-in audc noise pulse))
   (:while (= (tia-pulse-shifts-p audc noise) 1))
   (:shift (aref *tia-pulse* ch) :right 4 (tia-pulse-in audc noise pulse))
-  (:level (tiasound-level ch)))
+  (:on-off (= (logand (aref *tia-pulse* ch) 1) 0) (aref *tia-audv* ch)))
 
 (defun tiasound-level (ch)
   "channel CH's level now, 0..15"
   (declare (type u8 ch))
-  (if (= (logand (aref *tia-pulse* ch) 1) 0) (aref *tia-audv* ch) 0))
+  (voice-now tia-channel))
 
 (defsoundchip tiasound :divider 114 :reset (tiasound-reset) :step (tiasound-step) :out ((tiasound-mix)) :voices (tia-channel))

@@ -171,24 +171,10 @@
   (declare (type u8 reg))
   (aref *wsg-regs* (logand reg #x1F)))
 
-(defun wsg-step ()
-  "advance all 3 WSG voices by one sample tick (96 kHz at 3.072 MHz / 32) and update output"
-  (let ((sum 0))
-    (declare (type s32 sum))
-    (dotimes (v 3)
-      (let* ((np (logand (+ (aref *wsg-phase* v) (aref *wsg-freq* v)) #xFFFFF))
-             (idx (logior (ash (aref *wsg-wave* v) 5) (logand (ash np -15) #x1F)))
-             (raw (aref *wsg-prom* idx))
-             (centered (- (the s32 raw) 8))
-             (vol (aref *wsg-vol* v)))
-        (declare (type u32 np) (type u8 idx raw vol) (type s32 centered))
-        (setf (aref *wsg-phase* v) np)
-        (setq sum (+ sum (* centered (the s32 vol) 24)))))
-    (setq *wsg-out* (if (= *wsg-enable* 1) sum 0)))
-  nil)
+(defvoice wsg-voice (v 3)               ; a phase of 20 bits, its top five the place in the wave
+  (:add (aref *wsg-phase* v) (aref *wsg-freq* v) 20)
+  (:wave (- (the s32 (aref *wsg-prom* (logior (ash (aref *wsg-wave* v) 5) (ash (aref *wsg-phase* v) -15)))) 8)
+         (* 24 (aref *wsg-vol* v))))
 
-(defun wsg-sample ()
-  "return current mixed signed mono WSG sample"
-  *wsg-out*)
-
-(defsoundchip namcowsg :divider 32 :reset (wsg-reset) :step (wsg-step) :out ((wsg-sample)))
+(defsoundchip namcowsg :divider 32 :reset (wsg-reset) :step (wsg-step) :out ((wsg-sample))
+  :voices (wsg-voice) :gate (= *wsg-enable* 1) :latch *wsg-out*)

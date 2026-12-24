@@ -1,21 +1,9 @@
 ;;;; audio.lisp - Signetics 2637 UVI 3-channel audio (2 tones + LFSR noise) at 48 kHz.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): this machine's sound output. Wanted: a form of its chips and clocks beside DEFINE-MACHINE-FRAME.
 
 (in-package :sys.arcadia)
 
-(declaim (type u8 *audio-on* *aud-p1-out* *aud-p2-out* *aud-n-out*)
-         (type u16 *aud-p1-cnt* *aud-p2-cnt* *aud-n-cnt* *aud-lfsr*)
-         (type u32 *aud-buf* *aud-n*)
-         (type u64 *aud-phase* *aud-periods* *audio-samples* *audio-nonzero*))
-
-(defparameter *audio-on* 1)
-(defparameter *aud-buf* 0)
-(defparameter *aud-n* 0)
-(defparameter *aud-phase* 0)
-(defparameter *aud-periods* 0)
-(defparameter *audio-samples* 0)
-(defparameter *audio-nonzero* 0)
+(declaim (type u8 *aud-p1-out* *aud-p2-out* *aud-n-out*) (type u16 *aud-p1-cnt* *aud-p2-cnt* *aud-n-cnt* *aud-lfsr*))
 (defparameter *aud-p1-cnt* 0)
 (defparameter *aud-p2-cnt* 0)
 (defparameter *aud-n-cnt* 0)
@@ -24,77 +12,35 @@
 (defparameter *aud-n-out* 0)
 (defparameter *aud-lfsr* #x7FFF)
 
-(defun arc-audio-power-on ()
-  (setq *aud-n* 0 *aud-phase* 0 *aud-periods* 0
-        *audio-samples* 0 *audio-nonzero* 0
-        *aud-p1-cnt* 0 *aud-p2-cnt* 0 *aud-n-cnt* 0
-        *aud-p1-out* 0 *aud-p2-out* 0 *aud-n-out* 0
-        *aud-lfsr* #x7FFF)
-  nil)
+(defmacro uvi-pitch (reg) "the pitch at 18xxh, seven bits: 0 is off" `(logand (mem-read 8 (+ +uvi-ram+ ,reg)) #x7F))
+(defmacro uvi-mode (bit)
+  "register 18FBh: bits 0-2 the volume, 3 the tones, 4 the noise"
+  `(logbitp ,bit (mem-read 8 (+ +uvi-ram+ #xFB))))
+(defmacro uvi-volume () `(the s32 (logand (mem-read 8 (+ +uvi-ram+ #xFB)) 7)))
 
-(defun arc-audio-emit (sample)
-  (declare (type s32 sample))
-  (setq *audio-samples* (+ *audio-samples* 1))
-  (when (/= sample 0)
-    (setq *audio-nonzero* (+ *audio-nonzero* 1)))
-  (when (= *audio-on* 1)
-    (when (= *aud-buf* 0)
-      (setq *aud-buf* (stage-alloc 2048)))
-    (let* ((s (/ (float sample 1.0) 16384.0))
-           (bits (f32-bits s))
-           (ea (+ *aud-buf* (* 8 *aud-n*))))
-      (declare (type u32 bits ea))
-      (mem-write 32 ea bits)
-      (mem-write 32 (+ ea 4) bits))
-    (setq *aud-n* (+ *aud-n* 1))
-    (when (>= *aud-n* 256)
-      (host-audio-block 0 *aud-buf* 2 #x3F800000)
-      (host-audio-period *aud-periods*)
-      (setq *aud-periods* (+ *aud-periods* 1) *aud-n* 0)))
-  nil)
+(defvoice uvi-tone-1 ()
+  (:while (> (uvi-pitch #xFA) 0) :silent)
+  (:every (* 2 (uvi-pitch #xFA)) :up *aud-p1-cnt*)
+  (:toggle *aud-p1-out*)
+  (:square (= *aud-p1-out* 1) (if (uvi-mode 3) (* 512 (uvi-volume)) 0)))
 
-(defun arc-audio-step-sample ()
-  "generate one 48 kHz sample from UVI registers 18FAh (pitch1), 18FBh (vol/mode), 18FCh (pitch2)"
-  (let* ((p1 (logand (mem-read 8 (+ +uvi-ram+ #xFA)) #x7F))
-         (vm (mem-read 8 (+ +uvi-ram+ #xFB)))
-         (p2 (logand (mem-read 8 (+ +uvi-ram+ #xFC)) #x7F))
-         (vol (logand vm 7))
-         (mode (logand (ash vm -3) 3))
-         (amp (ash vol 9))
-         (mix 0))
-    (declare (type u32 p1 vm p2 vol mode) (type s32 amp mix))
-    ;; Channel 0: primary tone
-    (when (> p1 0)
-      (setq *aud-p1-cnt* (+ *aud-p1-cnt* 1))
-      (when (>= *aud-p1-cnt* (max 2 (* p1 2)))
-        (setq *aud-p1-cnt* 0 *aud-p1-out* (logxor *aud-p1-out* 1)))
-      (when (and (/= (logand mode 1) 0) (> vol 0))
-        (setq mix (+ mix (if (/= *aud-p1-out* 0) amp (- amp))))))
-    ;; Channel 1: secondary tone
-    (when (> p2 0)
-      (setq *aud-p2-cnt* (+ *aud-p2-cnt* 1))
-      (when (>= *aud-p2-cnt* (max 2 (* p2 2)))
-        (setq *aud-p2-cnt* 0 *aud-p2-out* (logxor *aud-p2-out* 1)))
-      (when (and (/= (logand mode 1) 0) (> vol 0))
-        (setq mix (+ mix (if (/= *aud-p2-out* 0) (ash amp -1) (- (ash amp -1)))))))
-    ;; Channel 2: 15-bit LFSR noise
-    (when (and (/= (logand mode 2) 0) (> vol 0))
-      (setq *aud-n-cnt* (+ *aud-n-cnt* 1))
-      (when (>= *aud-n-cnt* (max 4 (ash (max 1 p1) -1)))
-        (setq *aud-n-cnt* 0)
-        (let* ((l *aud-lfsr*)
-               (fb (logand (logxor l (ash l -1)) 1)))
-          (declare (type u32 l fb))
-          (setq *aud-lfsr* (logior (ash l -1) (ash fb 14))
-                *aud-n-out* (logand l 1))))
-      (setq mix (+ mix (if (/= *aud-n-out* 0) amp (- amp)))))
-    (arc-audio-emit mix))
-  nil)
+(defvoice uvi-tone-2 ()
+  (:while (> (uvi-pitch #xFC) 0) :silent)
+  (:every (* 2 (uvi-pitch #xFC)) :up *aud-p2-cnt*)
+  (:toggle *aud-p2-out*)
+  (:square (= *aud-p2-out* 1) (if (uvi-mode 3) (* 256 (uvi-volume)) 0)))
 
-(defun arc-audio-advance (dt)
-  (declare (type u32 dt))
-  (setq *aud-phase* (+ *aud-phase* (* dt 48000)))
-  (loop while (>= *aud-phase* +cpu-hz+) do
-    (setq *aud-phase* (- *aud-phase* +cpu-hz+))
-    (arc-audio-step-sample))
-  nil)
+(defvoice uvi-noise ()                  ; stands still at volume 0
+  (:while (and (uvi-mode 4) (> (uvi-volume) 0)) :silent)
+  (:every (max 4 (ash (uvi-pitch #xFA) -1)) :up *aud-n-cnt*)
+  (:set *aud-n-out* (logand *aud-lfsr* 1))
+  (:shift *aud-lfsr* :right 15 (logand (logxor *aud-lfsr* (ash *aud-lfsr* -1)) 1))
+  (:square (= *aud-n-out* 1) (* 512 (uvi-volume))))
+
+(define-machine-sound arc-audio
+  (:clock +cpu-hz+)
+  (:chips (tone-1 :voice uvi-tone-1) (tone-2 :voice uvi-tone-2) (noise :voice uvi-noise))
+  (:frames 48000)
+  (:full 16384)
+  (:power-on (setq *aud-p1-cnt* 0 *aud-p2-cnt* 0 *aud-n-cnt* 0 *aud-p1-out* 0 *aud-p2-out* 0 *aud-n-out* 0
+                   *aud-lfsr* #x7FFF)))

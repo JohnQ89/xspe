@@ -50,6 +50,14 @@ GIVEN = {
     'src/dev/audio/tiasound/tiasound.lisp': ['--among', 'ch=0,1'],
     # 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
     'src/dev/audio/ay8910/ay8910.lisp': ['--never', '(= next 0)'],
+    # as the AY's: each counter starts with all its bits 1, and none but 0 leads to 0
+    'src/dev/audio/pokey/pokey.lisp': [
+        '--among', 'ch=0,1,2,3', '--clocks', '600', '--never', '(= *pokey-poly4* 0)', '--never', '(= *pokey-poly5* 0)',
+        '--never', '(= *pokey-poly9* 0)', '--never', '(= *pokey-poly17* 0)'],
+    # three voices; what is below 6 and 11 went to the clauses before
+    'src/dev/audio/namcowsg/namcowsg.lisp': ['--among', 'v=0,1,2', '--never', '(>= r 6)', '--never', '(>= r 11)'],
+    # the pitch is above 0 there, so twice the pitch is 2 or more
+    'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
 }
 ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up', re.I)
 RESETS = re.compile(r'reset|power-on', re.I)
@@ -185,6 +193,9 @@ LISP = r"""
 (defparameter *sweep-chips* (make-array 64 :initial-element 0))
 (defparameter *sweep-numbers* #(0))
 (defun sweep-mix (h x) (logand (logxor (* (+ h 1) 2654435769) x (ash h -7)) #xFFFFFFFF))
+(defun sweep-stir (h)
+  "H again, so that what was mixed in last reaches every bit: two addresses side by side give two numbers without a tie"
+  (let* ((a (sweep-mix h 0)) (b (sweep-mix (logxor a (ash a -15)) 0))) (logxor b (ash b -16))))
 (defun sweep-num (x)
   (cond ((integerp x) (logand x #xFFFFFFFFFFFFFFFF)) ((null x) 1) ((eq x t) 2) ((floatp x) (sweep-num (truncate (* x 1048576)))) (t 3)))
 (defun sweep-event (&rest what)
@@ -192,11 +203,13 @@ LISP = r"""
   (dolist (x what) (setq *sweep-events* (sweep-mix *sweep-events* (sweep-num x)))))
 (defun sweep-level (h)
   "a chip's level made of H: silence, both ends of 16 bits and past them, small ones, any"
+  (setq h (sweep-stir h))
   (case (logand h 15)
     (0 0) (1 32767) (2 -32768) (3 (* 3 (logand (ash h -4) #x7FFF))) (4 (* -3 (logand (ash h -4) #x7FFF))) (5 1) (6 -1)
     (t (- (logand (ash h -8) #xFFFF) 32768))))
 (defun sweep-answer (h)
   "what a function answers that only reads: a number that something is compared with, 0, 1, or a byte"
+  (setq h (sweep-stir h))
   (case (logand h 7)
     (0 0) (1 1) ((2 3) (aref *sweep-numbers* (mod (ash h -3) (length *sweep-numbers*)))) (t (logand (ash h -9) 255))))
 (defun sweep-args (h args) (dolist (a args) (setq h (sweep-mix h (sweep-num a)))) h)
@@ -204,7 +217,8 @@ LISP = r"""
   (let ((n n) (rd (find-symbol (format nil "HOST-MEM-READ~D" n) :core))
         (wr (find-symbol (format nil "HOST-MEM-WRITE~D" n) :core)))
     (when (and rd (fboundp rd))
-      (setf (symbol-function rd) (lambda (a) (logand (sweep-mix (sweep-mix *sweep-epoch* n) a) (1- (ash 1 n))))))
+      (setf (symbol-function rd) (lambda (a) (let ((h (sweep-stir (sweep-mix (sweep-mix *sweep-epoch* n) a))))
+                                          (logand (logior h (ash (sweep-stir (+ h 1)) 32)) (1- (ash 1 n)))))))
     (when (and wr (fboundp wr))
       (setf (symbol-function wr) (lambda (a v) (sweep-event 'mem n (logand a 2047) v))))))
 (setf (symbol-function 'lib::host-audio-block) (lambda (port ea channels level) (sweep-event 'block port channels level)))

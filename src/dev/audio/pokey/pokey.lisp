@@ -149,111 +149,51 @@
       (t nil)))
   nil)
 
-(defun pokey-step-polys ()
-  "advance 4-, 5-, 9- and 17-bit LFSR poly counters by one 1.79 MHz clock"
-  (when (/= (logand *pokey-skctl* 3) 0)
-    ;; 4-bit LFSR: feedback = ~(b3 ^ b2) or standard non-zero maximal (b3 ^ b2)
-    (let ((b4 (logand (logxor (ash *pokey-poly4* -3) (ash *pokey-poly4* -2)) 1))
-          (b5 (logand (logxor (ash *pokey-poly5* -4) (ash *pokey-poly5* -2)) 1))
-          (b9 (logand (logxor (ash *pokey-poly9* -8) (ash *pokey-poly9* -3)) 1))
-          (b17 (logand (logxor (ash *pokey-poly17* -16) (ash *pokey-poly17* -11)) 1)))
-      (declare (type u32 b4 b5 b9 b17))
-      (setq *pokey-poly4*  (logand (logior (ash *pokey-poly4* 1) b4) #x0F)
-            *pokey-poly5*  (logand (logior (ash *pokey-poly5* 1) b5) #x1F)
-            *pokey-poly9*  (logand (logior (ash *pokey-poly9* 1) b9) #x1FF)
-            *pokey-poly17* (logand (logior (ash *pokey-poly17* 1) b17) #x1FFFF))
-      (when (= *pokey-poly4* 0)  (setq *pokey-poly4* #x0F))
-      (when (= *pokey-poly5* 0)  (setq *pokey-poly5* #x1F))
-      (when (= *pokey-poly9* 0)  (setq *pokey-poly9* #x1FF))
-      (when (= *pokey-poly17* 0) (setq *pokey-poly17* #x1FFFF))))
-  nil)
-
-(defun pokey-channel-underflow (ch)
-  "handle divider underflow on POKEY channel CH (0..3): output flip-flop and timer IRQ"
+(defun pokey-timer-irq (ch)
+  "channel CH ran out: timers 1, 2 and 4 are channels 0, 1 and 3"
   (declare (type u8 ch))
-  (let* ((audc (aref *pokey-audc* ch))
-         (dist (ash audc -5))
-         (p5 (logand *pokey-poly5* 1))
-         (p4 (logand *pokey-poly4* 1))
-         (p17 (if (logbitp 7 *pokey-audctl*) (logand *pokey-poly9* 1) (logand *pokey-poly17* 1))))
-    (declare (type u8 audc dist) (type u32 p5 p4 p17))
-    (unless (logbitp 4 audc) ; volume-only bypasses flip-flop
-      (let ((gate (if (or (>= dist 4) (= p5 1)) 1 0)))
-        (declare (type u8 gate))
-        (when (= gate 1)
-          (cond
-            ((or (= dist 5) (= dist 7) (= dist 1) (= dist 3)) ; pure tone / 5-bit gated tone
-             (setf (aref *pokey-out* ch) (logxor (aref *pokey-out* ch) 1)))
-            ((or (= dist 2) (= dist 6)) ; 4-bit poly
-             (setf (aref *pokey-out* ch) (logand p4 1)))
-            (t ; 0 or 4: 17-bit/9-bit poly noise
-             (setf (aref *pokey-out* ch) (logand p17 1))))))))
-  ;; Timer IRQs: Ch0 -> bit 0, Ch1 -> bit 1, Ch3 -> bit 2
   (let ((irq-bit (case ch (0 #x01) (1 #x02) (3 #x04) (t 0))))
     (declare (type u8 irq-bit))
-    (when (and (/= irq-bit 0) (/= (logand *pokey-irqen* irq-bit) 0))
+    (when (/= (logand *pokey-irqen* irq-bit) 0)
       (setq *pokey-irqst* (logand *pokey-irqst* (logxor #xFF irq-bit)))
       (pokey-update-irq)))
   nil)
 
-(defun pokey-tick-ch (ch)
-  (declare (type u8 ch))
-  (let ((c (aref *pokey-cnt* ch)))
-    (declare (type u32 c))
-    (if (<= c 1)
-        (progn
-          (pokey-reload-ch ch)
-          (pokey-channel-underflow ch)
-          1)
-        (progn
-          (setf (aref *pokey-cnt* ch) (- c 1))
-          0))))
+(defvoice pokey-polys ()                ; SKCTL's low two bits 0: held at their start
+  (:while (/= (logand *pokey-skctl* 3) 0))
+  (:shift *pokey-poly4* :left 4 (logand (logxor (ash *pokey-poly4* -3) (ash *pokey-poly4* -2)) 1))
+  (:shift *pokey-poly5* :left 5 (logand (logxor (ash *pokey-poly5* -4) (ash *pokey-poly5* -2)) 1))
+  (:shift *pokey-poly9* :left 9 (logand (logxor (ash *pokey-poly9* -8) (ash *pokey-poly9* -3)) 1))
+  (:shift *pokey-poly17* :left 17 (logand (logxor (ash *pokey-poly17* -16) (ash *pokey-poly17* -11)) 1)))
+
+(defvoice pokey-base ()                 ; 64 kHz or 15 kHz
+  (:every (if (logbitp 0 *pokey-audctl*) 114 28) :up *pokey-base-cnt*)
+  (:pulse base))
+
+(defvoice pokey-channel (ch 4)
+  ;; AUDCTL: channels 0 and 2 may take the machine's clock (bits 6, 5); 1 and 3 the end of the one before (bits 4, 3)
+  (:from ((case ch (0 (logbitp 6 *pokey-audctl*)) (2 (logbitp 5 *pokey-audctl*)) (t nil)) :clock)
+         ((case ch (1 (logbitp 4 *pokey-audctl*)) (3 (logbitp 3 *pokey-audctl*)) (t nil)) (ended ch))
+         (t (base)))
+  (:every (+ (aref *pokey-audf* ch) 1) :down (aref *pokey-cnt* ch))
+  (:pulse ended (+ ch 1))
+  (:branch                              ; AUDC: bit 4 the volume alone, 7 past the 5-bit poly
+   (:while (not (logbitp 4 (aref *pokey-audc* ch))))
+   (:while (or (logbitp 7 (aref *pokey-audc* ch)) (logbitp 0 *pokey-poly5*)))
+   (:choose (aref *pokey-out* ch)
+            ((logbitp 5 (aref *pokey-audc* ch)) :square)
+            ((logbitp 6 (aref *pokey-audc* ch)) :noise (logand *pokey-poly4* 1))
+            ((logbitp 7 *pokey-audctl*) :noise (logand *pokey-poly9* 1))
+            (t :noise (logand *pokey-poly17* 1))))
+  (:do (pokey-timer-irq ch))
+  (:square (or (logbitp 4 (aref *pokey-audc* ch)) (= (aref *pokey-out* ch) 1))
+           (* 256 (logand (aref *pokey-audc* ch) #x0F))))
+
+(defsoundchip pokey :divider 1 :reset (pokey-reset) :step (pokey-step) :out ((pokey-sample))
+  :voices (pokey-polys pokey-base pokey-channel))
 
 (defun pokey-step-cycles (cycles)
-  "advance POKEY poly counters, dividers, audio channels and timer IRQs by CYCLES 1.79 MHz clocks"
+  "advance POKEY by CYCLES 1.79 MHz clocks"
   (declare (type u32 cycles))
-  (let ((base-div (if (logbitp 0 *pokey-audctl*) 114 28))
-        (ch1-fast (if (logbitp 6 *pokey-audctl*) 1 0))
-        (ch3-fast (if (logbitp 5 *pokey-audctl*) 1 0))
-        (join12   (if (logbitp 4 *pokey-audctl*) 1 0))
-        (join34   (if (logbitp 3 *pokey-audctl*) 1 0)))
-    (declare (type u32 base-div) (type u8 ch1-fast ch3-fast join12 join34))
-    (dotimes (i cycles)
-      (pokey-step-polys)
-      (setq *pokey-base-cnt* (+ *pokey-base-cnt* 1))
-      (let ((base-tick 0)
-            (u0 0) (u2 0))
-        (declare (type u8 base-tick u0 u2))
-        (when (>= *pokey-base-cnt* base-div)
-          (setq *pokey-base-cnt* 0 base-tick 1))
-        ;; Channel 1 (index 0)
-        (when (or (= ch1-fast 1) (= base-tick 1))
-          (setq u0 (pokey-tick-ch 0)))
-        ;; Channel 2 (index 1): clocked by Ch1 underflow if joined, else base-tick
-        (when (if (= join12 1) (= u0 1) (= base-tick 1))
-          (pokey-tick-ch 1))
-        ;; Channel 3 (index 2)
-        (when (or (= ch3-fast 1) (= base-tick 1))
-          (setq u2 (pokey-tick-ch 2)))
-        ;; Channel 4 (index 3): clocked by Ch3 underflow if joined, else base-tick
-        (when (if (= join34 1) (= u2 1) (= base-tick 1))
-          (pokey-tick-ch 3)))))
+  (dotimes (i cycles) (pokey-step))
   nil)
-
-(defun pokey-sample ()
-  "current mixed 4-channel POKEY audio sample (signed s32, range -15360..+15360)"
-  (let ((acc 0))
-    (declare (type s32 acc))
-    (dotimes (ch 4)
-      (let* ((audc (aref *pokey-audc* ch))
-             (vol (logand audc #x0F)))
-        (declare (type u8 audc vol))
-        (when (> vol 0)
-          (let ((amp (* (the s32 vol) 256)))
-            (declare (type s32 amp))
-            (if (or (logbitp 4 audc) (= (aref *pokey-out* ch) 1))
-                (setq acc (+ acc amp))
-                (setq acc (- acc amp)))))))
-    acc))
-
-(defsoundchip pokey :divider 1 :reset (pokey-reset) :step (pokey-step-cycles 1) :out ((pokey-sample)))

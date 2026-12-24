@@ -15,7 +15,7 @@
     (setq *disc-dur* 2000))
   nil)
 
-(defvoice dk-discrete ()                ; one tone of 1 kHz for every trigger: the circuits behind them are not described
+(defvoice dk-discrete ()                ; one tone of 1 kHz for every trigger: the circuits themselves are not described
   (:while (> *disc-dur* 0) :silent)
   (:set *disc-dur* (- *disc-dur* 1))
   (:every 24 :up *disc-cnt*)
