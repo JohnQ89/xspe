@@ -330,7 +330,9 @@ goes to instance 0 (`isel_satinst`).
   semantics, before `simp` and the pair's memory model.
 * **The host side** is the plan's forms composed, each operand as the
   machine holds it: a register `(wrap 64 x)`, an immediate its encoded
-  bits, sign-extended where the encoding says so.
+  bits, sign-extended where the encoding says so. A narrow slot that the
+  host keeps in a vector register is proved as the whole register, 0
+  beside the word (`slot-register`, `isel_proofslot`).
 * **A question asked again** is answered from a memo (`aig-sat-memo`), in
   the same run or in a later build: UNSAT, and UNKNOWN at a budget, never a
   model. Its name (`sat-question`) holds all that the answer depends on:

@@ -1081,6 +1081,9 @@ xspe_eval_test(isel_rspcell ${XSPE_CORE} ${isel_rsp} ${isel_ppc_cell} ${XSPE_SPU
     ${XSPE_ISEL_CELLVEC} ${CMAKE_CURRENT_LIST_DIR}/rspcell.lisp)
 set_tests_properties(isel_rspcell PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_rspcell OPTS --workers ${XSPE_CTIL_WORKERS})
+# a narrow slot held in a vector register, proved as the whole register
+xspe_eval_test(isel_proofslot ${XSPE_CORE} ${isel_rsp} ${isel_ppc_cell} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
+    ${XSPE_ISEL_CELLVEC} ${CMAKE_CURRENT_LIST_DIR}/proofslot.lisp)
 # The Allegrex (the PSP's CPU, a 32-bit MIPS with no load delay) -> IA-32 (i686), the R3000A's pair on its
 # description alone (allegrex, the flat memory): every covering sampled and proved, then the count of the
 # instructions the pair covers, per instruction set (mipssets.lisp)

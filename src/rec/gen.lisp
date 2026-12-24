@@ -417,17 +417,11 @@
     (and (consp x) (eq (car x) 'ash) (eql (third x) 96)
          (consp (second x)) (eq (car (second x)) :slot) (symbolp (second (second x)))))
 
-  (defun word0-slot-write-p (target plan)
-    "does writing PLAN to TARGET store a vector register's word 0 (:word) into a narrow state slot?"
-    (and (consp target) (eq (car target) :slot) (symbolp (second target)) (integerp (third target))
-         (<= (third target) 32)
-         (consp plan) (eq (car plan) :op) (eq (second plan) :word) (consp (fifth plan))))
-
   (defun write-effective (w)
     "when W is a word-0 narrow slot write on a vector host, unwrap (:op :word ...) to its inner :v128 plan;
      otherwise return W unchanged. Returns (values effective-write kind)"
     (let ((target (car w)) (plan (cdr w)))
-      (if (and (> +rec-nvscratch+ 0) (word0-slot-write-p target plan))
+      (if (and (> +rec-nvscratch+ 0) (isel:slot-register target plan))
           (values (cons target (fifth plan)) :v128)
           (values w (plan-kind target plan)))))
 
@@ -2420,7 +2414,7 @@
         (error "a variant makes ~D calls: at most one defcall per instruction" (length calls)))
       (labels ((emit-write (w &key no-commit)
                  (let* ((target (car w)) (raw-plan (cdr w))
-                        (w0-p (and (not no-commit) (> +rec-nvscratch+ 0) (word0-slot-write-p target raw-plan)))
+                        (w0-p (and (not no-commit) (> +rec-nvscratch+ 0) (isel:slot-register target raw-plan)))
                         (plan (if w0-p (fifth raw-plan) raw-plan))
                         (kind (if w0-p :v128 (plan-kind target raw-plan)))
                         (effect (eq kind :effect))
@@ -2570,7 +2564,7 @@
                         (mapcan (lambda (w) (plan-word0-slots (cdr w) (plan-kind (car w) (cdr w)))) writes)))
              (w0-writes (remove-duplicates
                          (loop for w in writes
-                               when (and (> +rec-nvscratch+ 0) (word0-slot-write-p (car w) (cdr w)))
+                               when (and (> +rec-nvscratch+ 0) (isel:slot-register (car w) (cdr w)))
                                  collect (second (car w)))))
              (w0-all (remove-duplicates (append w0-writes w0-reads)))
              (vconsts (and (> +rec-nvscratch+ 0)
@@ -2616,7 +2610,7 @@
                                                     (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
                                                     (loop for w in writes
                                                           when (or (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128))
-                                                                        (not (word0-slot-write-p (car w) (cdr w))))
+                                                                        (not (isel:slot-register (car w) (cdr w))))
                                                                    (eq (caar w) :field))
                                                             collect (second (car w)))))))
                            ;; narrow state slots accessed as non-vector scalar (e.g. cfc2/ctc2 on rspvco/vcc/vce)
@@ -2631,7 +2625,7 @@
                                      (mapcan (lambda (w) (plan-slots (cdr w) (plan-kind (car w) (cdr w)) nil)) writes)
                                      (loop for w in writes
                                            when (and (eq (caar w) :slot) (not (eq (plan-kind (car w) (cdr w)) :v128))
-                                                     (not (word0-slot-write-p (car w) (cdr w))))
+                                                     (not (isel:slot-register (car w) (cdr w))))
                                              collect (second (car w))))))
                            ;; an aliased file's element read or written other than whole stays in the state
                            (mapcar #'vec-file-off

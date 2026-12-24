@@ -51,7 +51,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(state-width target-width prove-write prove-writes guest-accesses verify-plans))
+  (export '(state-width target-width prove-write prove-writes slot-register guest-accesses verify-plans))
 
   (defun gpr-file (isa &optional (errorp t))
     "ISA's GPR file (DEFREGS :role :gpr)"
@@ -170,6 +170,13 @@
     (let ((w (target-width isa target)))
       (if (member (car target) '(:gpr :reg)) (max 64 w) w)))
 
+  (defun slot-register (target plan)
+    "the plan of the vector register that holds TARGET, a narrow slot, where PLAN is the word of it (COVER-STRATEGY);
+     nil for another write. The recompiler keeps the whole register, and a later plan reads 0 beside the word"
+    (and (consp target) (eq (car target) :slot) (symbolp (second target)) (integerp (third target))
+         (<= (third target) 32)
+         (consp plan) (eq (car plan) :op) (eq (second plan) :word) (consp (fifth plan)) (fifth plan)))
+
   (defvar *prove-write-memo* nil
     "nil, or an EQUAL hash table memoizing proved (target guest plan assume image) sub-writes across an instruction's variants")
 
@@ -183,23 +190,30 @@
      plan reads each register as its image, and must write the image of the
      guest's value to all COMPARED-WIDTH bits, as VERIFY-PLANS checks it. The
      bits above the guest's width are then no junk that a later reader takes
-     as clean"
+     as clean. A narrow slot that the host holds in a vector register
+     (SLOT-REGISTER) is proved as that register: all 128 bits, 0 beside the
+     word"
     (when (eq (car target) :call)
       (return-from prove-write (prove-call-target target guest plan)))
     (let* ((memo-key (and *prove-write-memo* (list target guest plan assume image)))
            (hit (and memo-key (gethash memo-key *prove-write-memo*))))
       (when hit (return-from prove-write hit))
-      (let* ((operand (host-entry host :operand))
+      (let* ((register (slot-register target plan))
+             (at (and register (host-entry host :word-place nil)))
+             (operand (host-entry host :operand))
              (*prove-flat-bits* (getf (host-entry host :memory nil) :address-width))
-             (host (image-leaves (catch 'unprovable (host-plan-expr plan host)) image))
+             (host (image-leaves (catch 'unprovable (host-plan-expr (if at register plan) host)) image))
              (res (cond ((and (consp host) (eq (car host) :unsupported)) host)
                         ((member (car target) '(:store :sstore))
                          (prove-store-same guest host :fields fields :slots slots :assume assume :isa isa
                                                       :reg-width (or (guest-gpr-held-width isa) (target-width isa '(:gpr nil)))))
-                        (t (let* ((w (target-width isa target)) (cw (compared-width isa target))
-                                  (kind (if (> w 64) :v128 :i64))
+                        (t (let* ((w (target-width isa target)) (cw (if at 128 (compared-width isa target)))
+                                  (kind (if (or at (> w 64)) :v128 :i64))
                                   (rw (or (guest-gpr-held-width isa) (target-width isa '(:gpr nil))))
-                                  (g (if (and image (member (car target) '(:gpr :reg))) (funcall image `(wrap ,w ,guest)) guest)))
+                                  (g (cond (at `(ash (wrap ,w ,guest) ,at))
+                                           ((and image (member (car target) '(:gpr :reg)))
+                                            (funcall image `(wrap ,w ,guest)))
+                                           (t guest))))
                              (labels ((whole (g h pre)
                                         (prove-same `(wrap ,cw ,(if isa (join-view-unfold g isa) g))
                                                     `(wrap ,cw ,(let ((x (funcall operand kind h))) (if isa (join-view-unfold x isa) x)))

@@ -1,0 +1,22 @@
+vmx, a flag of 16 bits written with
+  another flag's register: proved
+  two flags' registers, OR: proved
+  another flag's register, bit 0 of the register set: refuted
+  another flag's register, the bit below the word set: refuted
+  another flag's register, the word's bit above the flag set: refuted
+  another flag's register, the flag's own bit 0 set: refuted
+spu-vec, a flag of 16 bits written with
+  another flag's register: proved
+  two flags' registers, OR: proved
+  another flag's register, bit 0 of the register set: refuted
+  another flag's register, the bit below the word set: refuted
+  another flag's register, the word's bit above the flag set: refuted
+  another flag's register, the flag's own bit 0 set: refuted
+ppc, a flag of 16 bits written with
+  another flag's register: proved
+  two flags' registers, OR: proved
+  another flag's register, bit 0 of the register set: refuted
+  another flag's register, the bit below the word set: refuted
+  another flag's register, the word's bit above the flag set: refuted
+  another flag's register, the flag's own bit 0 set: refuted
+[exit 0]
