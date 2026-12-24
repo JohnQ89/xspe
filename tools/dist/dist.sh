@@ -8,7 +8,8 @@
 #             linux-arm64; cbcaot/cbcaot_a64, cbcaot_exe/cbcaot_exe_a64, libcbcaot_lib.dylib, libc on
 #             macos-x86_64/macos-arm64; cbcaot.exe, cbcaot_exe_win64.exe, libc on windows-x86_64; cbcaot_a64.exe,
 #             cbcaot_exe_winarm64.exe, libc on windows-arm64) xcc's link: tools/cbcaot, its runtime and xcc's
-#             C library, so that xspe makes a kit with xcc where no system C compiler is
+#             C library, so that xspe makes a kit with xcc where no system C compiler is. That has been seen on
+#             linux-x86_64 alone: linux-arm64 is issue #4436, Windows issue #4410, macOS not tried
 #   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
@@ -1000,7 +1001,7 @@ esac
 # ---- LICENSE, README, the archive ----
 
 cp "$tree/COPYING" "$stage/LICENSE"
-# with cbcaot beside it xcc makes a program of this system, and so a kit; on Windows it has no windows.h (issue #4410)
+# with cbcaot beside it xcc makes a program of this system. A README promises a kit by it only where one was made and run
 xcc_files=
 if [ -n "$(find "$stage" -maxdepth 1 -name 'cbcaot*')" ]; then
 	xcc_files="
@@ -1012,18 +1013,20 @@ windows-*)
 headers of Windows: put the folder of llvm-mingw's clang.exe or of MinGW-w64's
 gcc.exe on the PATH. The xcc of this archive cannot make a kit on Windows yet."
 	xcc_note="xcc cannot make a kit on Windows yet: it has no windows.h." ;;
-*)
-	if [ -n "$xcc_files" ]; then
-		kitcc="xspe makes a kit with a C compiler: cc, gcc or
+linux-x86_64)
+	kitcc="xspe makes a kit with a C compiler: cc, gcc or
 clang on the PATH, or without one the xcc of this archive. A kit by xcc has no
 Vulkan, FFmpeg or other library of the system."
-		xcc_note="xspe makes a kit with xcc where no other C compiler is on the PATH. For that
-keep xcc, cbcaot*, libcbcaot* and libc/ in one folder."
-	else
-		kitcc="xspe makes a kit with a C compiler: cc, gcc or
-clang on the PATH. The xcc of this archive has no linker for $target."
-		xcc_note="xcc cannot replace the C compiler that makes a kit on $target."
-	fi ;;
+	xcc_note="xspe makes a kit with xcc where no other C compiler is on the PATH. For that
+keep xcc, cbcaot* and libc/ in one folder." ;;
+*)
+	kitcc="xspe makes a kit with a C compiler: put cc, gcc or
+clang on the PATH."
+	case $target in
+	linux-arm64) xcc_note="A kit by xcc does not work on $target yet (issue #4436)." ;;
+	macos-*) xcc_note="Without another C compiler xspe tries xcc, which has not been tested on macOS." ;;
+	*) xcc_note="xcc cannot replace the C compiler that makes a kit on $target." ;;
+	esac ;;
 esac
 case $os in
 linux | macos)
