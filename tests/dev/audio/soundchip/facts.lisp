@@ -103,6 +103,41 @@
   (facts-hold (list 'wsg-voice f) (dev.audio.namcowsg::wsg-voice 1) 20 (dev.audio.namcowsg::wsg-step)
               ((aref dev.audio.namcowsg::*wsg-phase* 1) (< now was))))
 
+;;; ---- the YM2151: the line names a call, and its operators' clauses give each one's pitch, level and envelope
+(defmacro operator-now (chip channel slot)
+  "of an operator of CHIP: what a step adds to its phase, its total level, and its rates"
+  (let ((set (first (getf (voice-facts chip) :call))))
+    `(let* ((,(first (dev.audio.fm:fm-facts set :index)) ,channel)
+            (,(third (dev.audio.fm:fm-facts set :index)) ,slot)
+            (op (+ (* ,channel 4) ,slot)))
+       (list (aref ,(second (dev.audio.fm:fm-facts set :phase)) op) ,(first (dev.audio.fm:fm-facts set :level))
+             ,@(rest (rest (dev.audio.fm:fm-facts set :envelope)))))))
+
+(defun opm (reg v) (dev.audio.ym2151::ym2151-write-addr reg) (dev.audio.ym2151::ym2151-write-data v))
+(dev.audio.ym2151::ym2151-reset)
+(opm #x22 #xC7)                         ; channel 2: all four operators heard, on both sides
+(dolist (r '(#x62 #x6A #x72)) (opm r 127))
+(dolist (s '((#x4A 1 5) (#x5D 3 40) (#x50 15 12)))
+  (opm #x2A (first s))                  ; the note, the multiple and the level of its last operator
+  (opm #x5A (second s))
+  (opm #x7A (third s))
+  (opm #x9A 31)
+  (opm #xBA 0)
+  (opm #xDA 0)
+  (opm #xFA #x5B)
+  (opm #x08 #x02)
+  (opm #x08 #x42)
+  (let ((n 0) (was 0) (high 0) (low 0) (said (operator-now dev.audio.ym2151::opm-channel 2 3)))
+    (dotimes (i 6) (dev.audio.ym2151::ym2151-step))
+    (dotimes (i 4000)
+      (dev.audio.ym2151::ym2151-step)
+      (let ((now (dev.audio.ym2151::ym2151-sample-l)))
+        (when (and (< now 0) (>= was 0)) (setq n (+ n 1)))
+        (setq was now high (max high now) low (min low now))))
+    (format t "rates ~A: " (rest (rest said)))
+    (report (cons 'opm-operator s) (ash (* 4000 (first said)) -20) n low high
+            (dev.audio.fm:fm-sin-eval 63 (* 8 (second said)) 1024))))
+
 ;;; ---- a counter that goes through 0, which none of these chips has
 (defparameter *toy-last* 0)
 (defparameter *toy-cnt* 0)

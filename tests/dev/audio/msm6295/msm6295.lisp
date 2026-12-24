@@ -26,9 +26,9 @@
   (msm-write #x81)
   (msm-write #x10)
   (chk "ch0-active" (msm-read-status) 1)
-  (let ((s1 (msm-step))
-        (s2 (msm-step))
-        (s3 (msm-step)))
+  (let ((s1 (progn (msm-step) (msm-sample)))
+        (s2 (progn (msm-step) (msm-sample)))
+        (s3 (progn (msm-step) (msm-sample))))
     (chk "pos-ramp" (if (and (> s1 0) (> s2 s1) (> s3 s2)) 1 0) 1))
   ;; Step past remaining 13 nibbles -> channel auto-stops
   (dotimes (i 14) (msm-step))

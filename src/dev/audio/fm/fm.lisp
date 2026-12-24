@@ -173,20 +173,98 @@
          (setf (aref ,phase-arr ,op) (logand (+ (aref ,phase-arr ,op) (aref ,pinc-arr ,op)) #xFFFFF)))
        nil)))
 
-(defmacro fm-eval-4op-alg (alg o0 eval-fn ch)
-  "evaluate OPM/OPN 4-operator algorithm ALG (0..7) given slot-0 output O0 and (EVAL-FN CH SLOT MOD)"
-  (let ((o1 (gensym "O1")) (o2 (gensym "O2")) (o3 (gensym "O3")))
-    `(let ((,o1 0) (,o2 0) (,o3 0))
-       (declare (type s32 ,o1 ,o2 ,o3))
-       (case ,alg
-         (0 (setq ,o1 (,eval-fn ,ch 1 ,o0) ,o2 (,eval-fn ,ch 2 ,o1) ,o3 (,eval-fn ,ch 3 ,o2)) ,o3)
-         (1 (setq ,o1 (,eval-fn ,ch 1 0)   ,o2 (,eval-fn ,ch 2 (+ ,o0 ,o1)) ,o3 (,eval-fn ,ch 3 ,o2)) ,o3)
-         (2 (setq ,o1 (,eval-fn ,ch 1 0)   ,o2 (,eval-fn ,ch 2 ,o1) ,o3 (,eval-fn ,ch 3 (+ ,o0 ,o2))) ,o3)
-         (3 (setq ,o1 (,eval-fn ,ch 1 ,o0) ,o2 (,eval-fn ,ch 2 0)   ,o3 (,eval-fn ,ch 3 (+ ,o1 ,o2))) ,o3)
-         (4 (setq ,o1 (,eval-fn ,ch 1 ,o0) ,o2 (,eval-fn ,ch 2 0)   ,o3 (,eval-fn ,ch 3 ,o2)) (+ ,o1 ,o3))
-         (5 (setq ,o1 (,eval-fn ,ch 1 ,o0) ,o2 (,eval-fn ,ch 2 ,o0) ,o3 (,eval-fn ,ch 3 ,o0)) (+ ,o1 ,o2 ,o3))
-         (6 (setq ,o1 (,eval-fn ,ch 1 ,o0) ,o2 (,eval-fn ,ch 2 0)   ,o3 (,eval-fn ,ch 3 0)) (+ ,o1 ,o2 ,o3))
-         (t (setq ,o1 (,eval-fn ,ch 1 0)   ,o2 (,eval-fn ,ch 2 0)   ,o3 (,eval-fn ,ch 3 0)) (+ ,o0 ,o1 ,o2 ,o3))))))
+;; the OPM's and OPN's eight connections of four operators: for each, whose outputs modulate the operators 1, 2 and 3,
+;; and whose are heard
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fm-algorithms*
+    '(((0) (1)   (2)   (3))
+      (()  (0 1) (2)   (3))
+      (()  (1)   (0 2) (3))
+      ((0) ()    (1 2) (3))
+      ((0) ()    (2)   (1 3))
+      ((0) (0)   (0)   (1 2 3))
+      ((0) ()    ()    (1 2 3))
+      (()  ()    ()    (0 1 2 3))))
+
+  (defparameter *fm-sets* nil "(NAME (CH CHANNELS SLOT SLOTS) clause ...) of each DEFFM")
+
+  (defun fm-facts (name word)
+    "what the operators of the DEFFM NAME read for WORD: the rest of that clause; :index: (CH CHANNELS SLOT SLOTS)"
+    (let ((set (rest (or (assoc name *fm-sets*) (error "no operators ~S (DEFFM)" name)))))
+      (if (eq word :index)
+          (first set)
+          (rest (or (assoc word (rest set)) (error "no ~S in the operators ~S (DEFFM)" word name)))))))
+
+(defmacro fm-eval-4op-alg (alg o0 eval-fn ch &optional (algorithms *fm-algorithms*))
+  "evaluate connection ALG of ALGORITHMS given slot-0 output O0 and (EVAL-FN CH SLOT MOD)"
+  (let ((outs (loop for nil in (first algorithms) for n from 0 collect (gensym (format nil "O~D" n)))))
+    (flet ((sum (slots)
+             (let ((v (mapcar (lambda (n) (nth n outs)) slots))) (if (rest v) (cons '+ v) (if v (first v) 0)))))
+      `(let ((,(first outs) ,o0) ,@(mapcar (lambda (o) (list o 0)) (rest outs)))
+         (declare (type s32 ,@outs))
+         (case ,alg
+           ,@(loop for a in algorithms for n from 0
+                   collect `(,(if (= n (- (length algorithms) 1)) t n)
+                             ,@(loop for o in (rest outs) for slot from 1 for modulators in a
+                                     collect `(setq ,o (,eval-fn ,ch ,slot ,(sum modulators))))
+                             ,(sum (first (last a))))))))))
+
+;;; ---- a chip's operators, declared ------------------------------------------------------------
+;;;
+;;;   (deffm opm-fm (ch 8 slot 4)
+;;;     (:algorithm (logand (aref *opm-regs* (+ #x20 ch)) 7))
+;;;     (:feedback (logand (ash (aref *opm-regs* (+ #x20 ch)) -3) 7) 8 *opm-fb0* *opm-fb1*)
+;;;     (:phase *opm-phase* *opm-pinc* -6)
+;;;     (:level (logand (opm-op #x60) #x7F) *opm-eg* 1000)
+;;;     (:envelope *opm-eg-state* fm-step-op-eg AR D1R D2R D1L RR))
+;;;
+;;;   :algorithm FORM [LIST]    how the operators are connected: which row of *FM-ALGORITHMS*, or of a list like it
+;;;   :feedback FORM BASE LAST BEFORE   operator 0 on itself: its last two outputs, added and shifted by FORM - BASE
+;;;   :phase PHASE INC SHIFT    each operator's 20-bit phase and what it adds a step; a modulator's output goes in shifted
+;;;   :level TL EG SILENT       TL, 7 bits of 0.75 dB, on the envelope of 10 bits; from SILENT on it gives 0
+;;;   :envelope STATE STEP AR D1R D2R D1L RR    (STEP EG STATE OP AR D1R D2R D1L RR) moves one envelope
+;;;
+;;; The forms read the registers of channel CH, operator SLOT. Made are (OPM-FM CH), a step of the channel and what it gives:
+;;; a voice names it in a line :fm; (OPM-FM-ENVELOPES), a step of all envelopes; and (OPM-FM-OPERATOR CH SLOT MODULATION).
+;;; The clauses are data: (FM-FACTS NAME WORD) gives them, in the names that (FM-FACTS NAME :INDEX) gives, to whoever plays
+;;; the operators on a chip of its own.
+(defmacro deffm (name (ch channels slot slots) &rest clauses)
+  (let ((operator (intern (format nil "~A-OPERATOR" name))) (envelopes (intern (format nil "~A-ENVELOPES" name))))
+    (dolist (c clauses)
+      (unless (member (first c) '(:algorithm :feedback :phase :level :envelope))
+        (error "DEFFM ~S has no clause ~S" name c)))
+    (flet ((clause (word) (rest (or (assoc word clauses) (error "DEFFM ~S: no ~S" name word)))))
+      (destructuring-bind ((algorithm &optional (algorithms *fm-algorithms*)) (fb base last before)
+                           (phase inc shift) (tl eg silent) (state step &rest rates))
+          (mapcar #'clause '(:algorithm :feedback :phase :level :envelope))
+        `(progn
+           (eval-when (:compile-toplevel :load-toplevel :execute)
+             (setq *fm-sets* (cons '(,name (,ch ,channels ,slot ,slots) ,@clauses)
+                                   (remove ',name *fm-sets* :key #'car))))
+           (defun ,operator (,ch ,slot in)
+             (declare (type u8 ,ch ,slot) (type s32 in))
+             (let* ((op (+ (* ,ch ,slots) ,slot))
+                    (att (min 1023 (+ (aref ,eg op) (ash ,tl 3))))
+                    (ph (logand (+ (ash (aref ,phase op) -12) (ash in ,shift)) #xFF)))
+               (declare (type u8 op ph) (type u16 att))
+               (fm-sin-eval ph att ,silent)))
+           (defun ,envelopes ()
+             (dotimes (,ch ,channels)
+               (dotimes (,slot ,slots)
+                 (,step ,eg ,state (+ (* ,ch ,slots) ,slot) ,@rates)))
+             nil)
+           (defun ,name (,ch)
+             (declare (type u8 ,ch))
+             (dotimes (,slot ,slots)
+               (let ((op (+ (* ,ch ,slots) ,slot)))
+                 (declare (type u8 op))
+                 (setf (aref ,phase op) (logand (+ (aref ,phase op) (aref ,inc op)) #xFFFFF))))
+             (let ((o0 (,operator ,ch 0
+                                  (fm-feedback ,fb (aref ,last ,ch) (aref ,before ,ch) ,base))))
+               (declare (type s32 o0))
+               (setf (aref ,before ,ch) (aref ,last ,ch)
+                     (aref ,last ,ch) o0)
+               (fm-eval-4op-alg ,algorithm o0 ,operator ,ch ,algorithms))))))))
 
 ;;; ---- Shared OPM/OPN Timer A (10-bit) & Timer B (8-bit, /16 prescaler) -----------------------
 

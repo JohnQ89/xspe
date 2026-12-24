@@ -15,21 +15,24 @@ to the host (so each frame of sound, both sides, bit for bit), the calls into ot
 variable that both sides name.
 
 What stands behind the file is made up, the same on both sides. A chip's step counts, its levels are numbers made of how
-often it was stepped (silence, both ends of 16 bits and past them among them, and rows in which all are silent): so a step too many, too few or too late is
-heard. Another file's function that only reads answers a number that changes between the calls, and so does guest memory.
+often it was stepped (silence, both ends of 16 bits and past them among them, and rows in which all are silent): so a step
+too many, too few or too late is heard. Another file's function that only reads answers a number that changes between the calls, and so does guest memory.
 
 Which inputs: each scalar that the file reads and another file declares. One that the file declares itself moves by the
 file's own functions; --shake '*dur*' lets the sweep set it as well (a counter that takes too long to run out), as it does
-*AUDIO-ON*, which only tests set. They take random numbers of their type, 0, 1, all ones, and each number that a condition compares with, and its neighbours.
+*AUDIO-ON*, which only tests set. Of an array one element is set at a time, or all of a part, --shake '*regs*[60-7f]=0,40'
+(hex: the elements, and the values if not any). They take random numbers of their type, 0, 1, all ones, and each number that a condition compares with, and its neighbours.
 
 What passes: no difference, AND every condition of the old functions and of those that the declaration makes was seen
 both true and false, every clause of a CASE was taken, and each side of a MIN and a MAX. A condition that was not is named,
 and there is NO PASS. What a reader of the result has to believe instead is an option, and the output repeats it:
 
     --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it. Also a parameter, by its name: ch=0,1
-    --real tiasound            this chip is not made up: for one whose levels have a range that the file relies on
+    --real tiasound            this chip, or file of functions, is not made up: for one whose levels or answers have a
+                               range that the file relies on
     --never '(= p 0)'          the condition with this text never goes the other way here, for the reason that you give in
                                the pull request
+    --void 'msm-step'          this function's result is not compared: nobody reads it
 
 Exit code 0: pass. 1: a difference, the first ones shown with the calls before it; or NO PASS. 2: could not run.
 """
@@ -48,6 +51,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # what the sweep of a file takes as given, as its options
 GIVEN = {
+    # the write's registers are the TIA's; nothing sets *AUDIO-ON* there, and with 0 the old file stood still
+    'src/sys/a2600/audio.lisp': [
+        '--real', 'tiasound', '--among', 'r=15,16,17,18,19,1a', '--among', '*audio-on*=1', '--never', '(= *audio-on* 1)'],
     'src/dev/audio/tiasound/tiasound.lisp': ['--among', 'ch=0,1'],
     # 17 bits from 1 on: 0 comes only after 0, or after 1, whose feedback is 1
     'src/dev/audio/ay8910/ay8910.lisp': ['--never', '(= next 0)'],
@@ -57,6 +63,13 @@ GIVEN = {
         '--never', '(= *pokey-poly9* 0)', '--never', '(= *pokey-poly17* 0)'],
     # three voices; what is below 6 and 11 went to the clauses before
     'src/dev/audio/namcowsg/namcowsg.lisp': ['--among', 'v=0,1,2', '--never', '(>= r 6)', '--never', '(>= r 11)'],
+    # 17 bits from 1 on, as the AY's
+    'src/dev/audio/ym2151/ym2151.lisp': [
+        '--among', 'ch=0,1,2,3,4,5,6,7', '--among', 'slot=0,1,2,3', '--clocks', '300', '--never', '(= next 0)', '--real', 'fm',
+        '--never', '(max 1 (- 32 (logand nreg 31)))', '--shake', '*opm-eg-state*=0,1,2,3,4', '--shake', '*opm-regs*',
+        '--shake', '*opm-regs*[20-27]', '--shake', '*opm-regs*[60-7f]=0', '--shake', '*opm-eg*[0-1f]=0',
+        '--shake', '*opm-regs*[7f-7f]', '--shake', '*opm-eg*[1f-1f]=0,200,3e8,3ff'],
+    'src/dev/audio/msm6295/msm6295.lisp': ['--among', 'ch=0,1,2,3', '--clocks', '600', '--void', 'msm-step', '--shake', '*msm-end*'],
     # the pitch is above 0 there, so twice the pitch is 2 or more
     'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
 }
@@ -299,7 +312,7 @@ LISP = r"""
 """
 
 
-def program(package, forms, stubs, setters, calls, rows, numbers, common, show):
+def program(package, forms, stubs, setters, calls, rows, numbers, common, show, void=()):
     out = [f'(in-package {package})', LISP, f'(setq *sweep-numbers* #({" ".join(map(str, numbers))}))']
     out += [f"(sweep-define '{f})" for f in forms]
     for k, (name, kind, chip) in enumerate(stubs):
@@ -313,7 +326,7 @@ def program(package, forms, stubs, setters, calls, rows, numbers, common, show):
         }[kind]
         out.append(f"(when (fboundp '{name}) (setf (symbol-function '{name}) (lambda (&rest args) {body})))")
     out.append('(defparameter *sweep-set* (vector ' + ' '.join(f'(lambda (i v) {s})' for s in setters) + '))')
-    out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(symbol-function '{c})" for c in calls) + '))')
+    out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(lambda (&rest args) (apply '{c} args) nil)" if c in void else f"(symbol-function '{c})" for c in calls) + '))')
     out.append('(defun sweep-state (&optional show) (let ((h 5)) ' + ' '.join(
         f'(let ((x {v})) (if (arrayp x) (dotimes (i (min (length x) 4096)) (setq h (sweep-mix h (sweep-num (aref x i))))) '
         f'(setq h (sweep-mix h (sweep-num x)))) (when show (format t "at {v} ~S~%" (if (arrayp x) (list h) x))))' for v in common) + ' h))')
@@ -353,7 +366,8 @@ def main() -> int:
     ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable, or a parameter, ever has')
     ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
     ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
-    ap.add_argument('--real', action='append', default=[], metavar='CHIP', help="a chip that runs as written: its levels have its own range")
+    ap.add_argument('--real', action='append', default=[], metavar='CHIP', help='a chip, or a file by its name, that runs as written')
+    ap.add_argument('--void', action='append', default=[], metavar='FN', help='a function whose result nobody reads')
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
     ap.add_argument('--timeout', type=int, default=600)
     ap.add_argument('--lisp', type=Path, nargs='+', help="these files, in the order they load, in place of MACHINE's")
@@ -405,13 +419,14 @@ def main() -> int:
             for c in t.chips:
                 chips[c['name']] = c
         real = {bare(x) for x in args.real}
-        if real - set(chips):
-            print(f'step-sweep: --real {" ".join(sorted(real - set(chips)))}: {file} and its machine have no such chip', file=sys.stderr)
+        for x in real - set(chips) - {Path(t).stem for t in texts}:
+            print(f'step-sweep: --real {x}: {args.machine} has no such chip or file', file=sys.stderr)
             return 2
-        stubs, seen = [], set(old.functions) | set(new.functions)
-        for t in texts.values():
-            if any(c['name'] in real for c in t.chips):
-                seen |= set(t.functions)  # a chip that runs: no function of its file is made up
+        stubs, seen, ran = [], set(old.functions) | set(new.functions), set()
+        for rel, t in texts.items():
+            if Path(rel).stem in real or any(c['name'] in real for c in t.chips):
+                seen |= set(t.functions)  # it runs: no function of its file is made up, and no variable set
+                ran |= t.declared
         for number_of, c in enumerate(chips.values()):
             if any(bare(a) in seen for k in (':reset', ':step', ':out') for a in atoms(c.get(k))):
                 continue  # this file's own chip: it runs
@@ -444,11 +459,13 @@ def main() -> int:
         home = {v: t.package for t in [*texts.values(), old, new] for v in t.declared}
         variables = sorted(v for v in named if re.fullmatch(r'\*.+\*', v) and v in declared)
         inputs = [v for v in variables if v not in old.declared and v not in new.declared]
-        shake = {bare(x.split('=')[0]): x.split('=')[1] if '=' in x else '' for x in args.shake}
-        if '*audio-on*' in variables:  # a test's switch
-            shake.setdefault('*audio-on*', '0,1')
+        shake = [(bare(v), part, only) for v, part, only in
+                 (re.fullmatch(r'([^=[]+)(?:\[(\w+-\w+)\])?(?:=(.*))?', x).groups() for x in args.shake)]
+        if '*audio-on*' in variables and not any(v == '*audio-on*' for v, _, _ in shake):  # a test's switch
+            shake.append(('*audio-on*', None, '0,1'))
         among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
-        inputs += [v for v in shake if v not in inputs]
+        own = [v for v in inputs if v not in ran]
+        inputs = own + [v for v in dict.fromkeys(v for v, _, _ in shake) if v not in own]
         full = lambda v: f'{home[v].lstrip("#").lstrip(":")}::{v}'
         numbers = set()
         for f in used:
@@ -465,15 +482,17 @@ def main() -> int:
             return n - (1 << bits) if signed and n >> (bits - 1) else n
 
         setters, how, fixed = [], [], []
-        for v in inputs:
+        for v, part, only in [*((v, None, None) for v in own), *shake]:
             t = types.get(v)
             scalar = type_of(t) if t is not None else None
             element = type_of(t[1]) if isinstance(t, list) and bare(t[0]) in ('simple-array', 'array') else None
             if not scalar and not element:
                 fixed.append(v)
                 continue
-            only = among.get(v) or [int(x, 16) for x in shake.get(v, '').split(',') if x]
-            setters.append(f'(setq {full(v)} v)' if scalar else f'(setf (aref {full(v)} (mod i (length {full(v)}))) v)')
+            only = among.get(v) or [int(x, 16) for x in (only or '').split(',') if x]
+            low, high = (int(x, 16) for x in part.split('-')) if part else (0, 0)
+            setters.append(f'(setq {full(v)} v)' if scalar else f'(dotimes (k {high - low + 1}) (setf (aref {full(v)} (+ k {low})) v))' if part
+                           else f'(setf (aref {full(v)} (mod i (length {full(v)}))) v)')
             how.append((*(scalar or element), only))
 
         parameters = {}
@@ -487,7 +506,7 @@ def main() -> int:
                             kinds.update((bare(p), type_of(e[1])) for p in e[2:])
             parameters[f] = [(bare(p if isinstance(p, str) else p[0]), kinds.get(bare(p if isinstance(p, str) else p[0]))) for p in ps if p != '&optional']
 
-        for v in [*shake, *among]:
+        for v in [*(v for v, _, _ in shake), *among]:
             if v not in variables and not (v in among and any(v == p for ps in parameters.values() for p, _ in ps)):
                 print(f'step-sweep: {v} is no variable or parameter that {file} names', file=sys.stderr)
                 return 2
@@ -542,7 +561,7 @@ def main() -> int:
         def both(show, tag):
             sides = ((old_side, old_forms), (new_side, new_forms))
             with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show),
+                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show, args.void),
                                     work / f'{tag}-{name}.lisp', args.timeout) for (s, forms), name in zip(sides, ('old', 'new'))]
                 return [f.result() for f in futs]
 
@@ -555,7 +574,7 @@ def main() -> int:
         print(f'step-sweep: {file} of {args.machine}: {len(rows)} calls of {" ".join(calls)}')
         print(f'  varied: {" ".join(v for v in inputs if v not in fixed) or "nothing"}; made up: {" ".join(bare(s[0]) for s in stubs) or "nothing"}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
-                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real)):
+                            ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real), ('result not compared', args.void)):
             if what:
                 print(f'  {label}: {", ".join(what)}')
         if a != b or len(a) != len(rows):

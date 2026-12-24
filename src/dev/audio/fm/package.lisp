@@ -11,6 +11,8 @@
     #:fm-feedback #:fm-mul-inc #:fm-clamp16
     ;; Shared 4-op key-on/off, ADSR envelope, phase stepping & algorithm routing
     #:fm-key-slots #:fm-step-op-eg-val #:fm-step-op-eg #:fm-step-phases #:fm-eval-4op-alg
+    ;; A chip's operators, declared
+    #:deffm #:fm-facts #:*fm-algorithms*
     ;; Shared OPM/OPN Timer A (10-bit) & Timer B (8-bit /16)
     #:fm-timers #:make-fm-timers #:fm-timers-reset
     #:fm-timers-status #:fm-timers-tctrl

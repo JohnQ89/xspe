@@ -157,34 +157,15 @@
             (aref *msm-step-idx* ch) nidx)))
   nil)
 
-(defun msm-step ()
-  "advance all active MSM6295 channels by one ADPCM sample and update mixed output"
-  (let ((sum 0))
-    (declare (type s32 sum))
-    (dotimes (ch 4)
-      (when (= (aref *msm-active* ch) 1)
-        (let* ((a (aref *msm-addr* ch))
-               (b (msm-rom-byte a))
-               (nib (if (= (aref *msm-nibble* ch) 0)
-                        (logand (ash b -4) #x0F)
-                        (logand b #x0F))))
-          (declare (type u32 a) (type u8 b nib))
-          (msm-decode-nibble ch nib)
-          (if (= (aref *msm-nibble* ch) 0)
-              (setf (aref *msm-nibble* ch) 1)
-              (progn
-                (setf (aref *msm-nibble* ch) 0
-                      (aref *msm-addr* ch) (+ a 1))
-                (when (> (+ a 1) (aref *msm-end* ch))
-                  (setf (aref *msm-active* ch) 0)))))
-        (let ((gain (aref *msm-vol-tab* (aref *msm-vol* ch))))
-          (declare (type u16 gain))
-          (setq sum (+ sum (ash (* (aref *msm-signal* ch) gain) -8))))))
-    (setq *msm-out* sum))
-  *msm-out*)
+(defvoice msm-channel (ch 4)
+  (:while (= (aref *msm-active* ch) 1) :silent)
+  (:let (b u8 (msm-rom-byte (aref *msm-addr* ch))))     ; two samples a byte, the high half first
+  (:sample (aref *msm-signal* ch) (msm-decode-nibble ch (if (= (aref *msm-nibble* ch) 0) (ash b -4) (logand b #x0F))))
+  (:branch (:toggle (aref *msm-nibble* ch) :falling)
+           (:set (aref *msm-addr* ch) (+ (aref *msm-addr* ch) 1))
+           (:while (> (aref *msm-addr* ch) (aref *msm-end* ch)))
+           (:set (aref *msm-active* ch) 0))
+  (:wave (aref *msm-signal* ch) (aref *msm-vol-tab* (aref *msm-vol* ch)) :shift -8))
 
-(defun msm-sample ()
-  "return latest mixed signed mono ADPCM sample (range -8192..+8192)"
-  *msm-out*)
-
-(defsoundchip msm6295 :divider 132 :reset (msm-reset) :step (msm-step) :out ((msm-sample)))
+(defsoundchip msm6295 :divider 132 :reset (msm-reset) :step (msm-step) :out ((msm-sample))
+  :voices (msm-channel) :latch *msm-out*)
