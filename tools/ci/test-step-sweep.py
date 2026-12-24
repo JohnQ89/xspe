@@ -85,11 +85,13 @@ TABLE = CHIP.replace(' (type (simple-array u8 (4)) *volume*))', ')').replace(
   `(progn (declaim (type (simple-array ,type (,n)) ,@names))
           ,@(mapcar (lambda (x) `(defparameter ,x (make-array ,n :element-type ',type :initial-element 0))) names)))
 (toy-table u8 4 *volume*)""")
+# a condition with a name for its number
+STILL = CHIP.replace('(= *quiet* 1)', '(= *quiet* +still+)').replace('(defun toy-write', '(defconstant +still+ 1)\n(defun toy-write')
 GIVEN = ['--among', 'reg=0,1,2,3', '--shake', '*volume*[0-1]=0,1,ff']
 
 # name, the old text, what is replaced in the new text, options, exit code, a piece of the output
 CASES = [
-    ('the same text', CHIP, [], [], 0, 'no difference'),
+    ('the same text', CHIP, [], ['--every'], 0, 'no difference'),
     ('the same another way', CHIP, [
         ('(if (> *count* 1)\n      (setq *count* (- *count* 1))\n      (progn (setq *count* *period* *flip* (logxor *flip* 1))\n'
          '             (when (= *flip* 1) (board-irq 4))))',
@@ -105,11 +107,14 @@ CASES = [
     ('the upper half of a time', CHIP, [('#x100000000', '#x200000000')], [], 1, 'DIFFERENT'),
     ('an early return', CHIP, [('(return-from toy-step nil)', 'nil')], [], 1, 'DIFFERENT'),
     ('a condition that only goes one way', CHIP, [('(= *quiet* 1)', '(/= *quiet* 0)')], ['--among', 'v=0,2,4,fe'], 1, 'NO PASS'),
-    ('the same, and said so', CHIP, [], ['--among', 'v=0,2,4,fe', '--never', '(= *quiet* 1)', '--never', '(max 1 v)',
-                                         '--shake', '*volume*[0-0]=0,ff'], 0, 'no difference'),
-    ('a table that a macro declares', TABLE, [], [], 0, 'varied: *crystal* *ring* *volume*'),
+    ('the same, and said so', CHIP, [], ['--every', '--among', 'v=0,2,4,fe', '--never', '(= *quiet* 1)', '--never', '(max 1 v)',
+                                         '--shake', '*volume*[0]=0,ff'], 0, 'no difference'),
+    ('the same condition in a function that did not change', CHIP, [('(if (= *flip* 1) 256 -256)', '(if (/= *flip* 1) -256 256)')],
+     ['--among', 'v=0,2,4,fe'], 0, '1 conditions of those were not seen both ways, which is no fault: (= *QUIET* 1)'),
+    ('the same words, by a constant that changed', STILL, [('+still+ 1)\n', '+still+ 3)\n')], ['--among', 'v=0,2,4,fe'], 1, 'NO PASS'),
+    ('a table that a macro declares', TABLE, [], ['--every'], 0, 'varied: *crystal* *ring* *volume*'),
     ('a fault behind it', TABLE, [('(setf (aref *volume* 1) v)', '(setf (aref *volume* 2) v)')], [], 1, 'DIFFERENT'),
-    ('a struct handed in', HELD, [], ['--object', 'b=(make-box)'], 0, 'no difference'),
+    ('a struct handed in', HELD, [], ['--every', '--object', 'b=(make-box)'], 0, 'no difference'),
     ('a slot of it', HELD, [('(- (box-gain b) 1)', '(- (box-gain b) 2)')], ['--object', 'b=(make-box)'], 1, 'DIFFERENT'),
     ('an element of an array in it', HELD, [('(setf (aref (box-hold b) 1)', '(setf (aref (box-hold b) 0)')],
      ['--object', 'b=(make-box)'], 1, 'DIFFERENT'),

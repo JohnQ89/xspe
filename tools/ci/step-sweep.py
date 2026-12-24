@@ -21,11 +21,15 @@ too many, too few or too late is heard. Another file's function that only reads 
 Which inputs: each scalar that the file reads and another file declares. One that the file declares itself moves by the
 file's own functions; --shake '*dur*' lets the sweep set it as well (a counter that takes too long to run out), as it does
 *AUDIO-ON*, which only tests set. Of an array one element is set at a time, or all of a part, --shake '*regs*[60-7f]=0,40'
-(hex: the elements, and the values if not any). They take random numbers of their type, 0, 1, all ones, and each number that a condition compares with, and its neighbours.
+(hex: the elements, or one, and the values if not any). They take random numbers of their type, 0, 1, all ones, and each number that a condition compares with, and its neighbours.
 
 What passes: no difference, AND every condition of the old functions and of those that the declaration makes was seen
 both true and false, every clause of a CASE was taken, and each side of a MIN and a MAX. A condition that was not is named,
-and there is NO PASS. What a reader of the result has to believe instead is an option, and the output repeats it:
+and there is NO PASS. Not asked for are those of a function that both files have word for word, if no macro, constant, table
+or struct that it names changed (--every asks for them too): what it calls is compared by itself.
+What was not seen both ways there is said, and is no fault.
+
+What a reader of the result has to believe instead is an option, and the output repeats it:
 
     --among '*region*=0,1'     *region* is ever one of these (hex). See who sets it. Also a parameter, by its name: ch=0,1
     --real tiasound            this chip, or file of functions, is not made up: for one whose levels or answers have a
@@ -231,19 +235,24 @@ def number(token):
     return int(token) if re.fullmatch(r'-?\d+', token) else None
 
 
-def compared(form, into):
-    """the numbers that a condition anywhere in FORM compares something with"""
+def compared(form, into, constants):
+    """the numbers that a condition anywhere in FORM compares something with, by themselves or as one of CONSTANTS"""
     if not isinstance(form, list) or not form:
         return
+
+    def value(token):
+        n = number(token)
+        return constants.get(bare(token)) if n is None and isinstance(token, str) else n
+
     head = bare(form[0]) if isinstance(form[0], str) else ''
     if head in ('=', '/=', '<', '>', '<=', '>=', 'eql', 'max', 'min'):
-        into.update(n for x in form[1:] if (n := number(x)) is not None)
-    elif head in ('logbitp', 'logtest') and number(form[1]) is not None:
-        into.add(1 << number(form[1]) if head == 'logbitp' else number(form[1]))
+        into.update(n for x in form[1:] if (n := value(x)) is not None)
+    elif head in ('logbitp', 'logtest') and value(form[1]) is not None:
+        into.add(1 << value(form[1]) if head == 'logbitp' else value(form[1]))
     elif head in ('case', 'ecase'):
-        into.update(n for c in form[2:] if isinstance(c, list) and c for x in atoms(c[0]) if (n := number(x)) is not None)
+        into.update(n for c in form[2:] if isinstance(c, list) and c for x in atoms(c[0]) if (n := value(x)) is not None)
     for f in form:
-        compared(f, into)
+        compared(f, into, constants)
 
 
 class Text:
@@ -252,11 +261,14 @@ class Text:
     def __init__(self, text):
         self.package, self.functions, self.variables, self.declared, self.chips, self.forms, self.constants = None, {}, {}, set(), [], [], {}
         self.macros = set()
+        self.sources = {}  # {name: (what defines it, form, text without its spaces)}
         self.take(top_forms(text))
 
     def take(self, forms):
         for form, src in forms:
             head = bare(form[0]) if isinstance(form[0], str) else ''
+            for f in definitions(form):
+                self.sources[bare(f[1] if isinstance(f[1], str) else f[1][0])] = (bare(f[0]), f, re.sub(r'\s+', ' ', src))
             if head == 'in-package':
                 self.package = form[1]
             elif head == 'defun' and isinstance(form[1], str):
@@ -275,6 +287,35 @@ class Text:
                 for d in form[1:]:
                     if isinstance(d, list) and bare(d[0]) == 'type':
                         self.variables.update((bare(v), d[1]) for v in d[2:])
+
+
+def definitions(form):
+    """the forms in FORM, a top form, that define a name: itself, or those in a PROGN or an EVAL-WHEN"""
+    if not isinstance(form, list) or len(form) < 2 or not isinstance(form[0], str):
+        return []
+    if bare(form[0]) in ('progn', 'eval-when'):
+        return [d for f in form[1:] for d in definitions(f)]
+    named = isinstance(form[1], str) or isinstance(form[1], list) and form[1] and isinstance(form[1][0], str)
+    return [form] if bare(form[0]).startswith('def') and named else []
+
+
+def as_they_were(old, new, elsewhere):
+    """the functions of OLD that NEW has word for word, and that name nothing by which the same words mean something else now:
+    a macro, a constant, a table or a struct that changed, or a name of ELSEWHERE, the other files that changed. What they
+    call is compared by itself, so their own conditions ask for no proof"""
+    changed = {n for n, (_, _, src) in old.sources.items() if n not in new.sources or new.sources[n][2] != src} | (new.sources.keys() - old.sources.keys())
+    kind = {n: head for t in (new, old) for n, (head, _, _) in t.sources.items()}
+    functions = {n for n in changed if kind[n] == 'defun'}
+    retyped = {v for v, t in old.variables.items() if new.variables.get(v, t) != t}
+    moved = (changed - functions) | retyped | elsewhere
+    while more := {n for n, (head, form, _) in old.sources.items() if head != 'defun' and n not in moved
+                   and any(bare(a) in moved or bare(a) in functions for a in atoms(form))}:
+        moved |= more
+    slots = tuple(p for t in (old, new) for n, (head, form, _) in t.sources.items() if head == 'defstruct' and n in moved
+                  for p in [next((bare(o[1]) for o in form[1][1:] if isinstance(o, list) and bare(o[0]) == 'conc-name'), f'{n}-')
+                            if isinstance(form[1], list) else f'{n}-'])
+    return {n for n in old.functions if n in old.sources and n not in changed
+            and not any(bare(a) in moved or bare(a).startswith(slots) for a in atoms(old.functions[n][1]))}
 
 
 LISP = r"""
@@ -326,6 +367,7 @@ LISP = r"""
 
 ;;; ---- which conditions were seen
 (defparameter *sweep-seen* (make-array 4096 :initial-element 0))
+(defparameter *sweep-asked* 0)                          ; the conditions before this one stand in functions that did not change
 (defparameter *sweep-texts* nil)
 (defparameter *sweep-count* 0)
 (defun sweep-text (form)
@@ -402,9 +444,9 @@ LISP = r"""
 """
 
 
-def program(package, forms, stubs, setters, calls, rows, numbers, common, show, void=(), objects=(), hands=()):
+def program(package, unchanged, forms, stubs, setters, calls, rows, numbers, common, show, void=(), objects=(), hands=()):
     out = [f'(in-package {package})', LISP, f'(setq *sweep-numbers* #({" ".join(map(str, numbers))}))']
-    out += [f"(sweep-define '{f})" for f in forms]
+    out += [f"(sweep-define '{f})" for f in unchanged] + ['(setq *sweep-asked* *sweep-count*)'] + [f"(sweep-define '{f})" for f in forms]
     out += [f'(setq {holds} {form})' if '::' in holds else f'(defparameter {holds} {form})' for _, holds, form in objects]
     for k, (name, kind, chip) in enumerate(stubs):
         count = f'(aref *sweep-chips* {chip})'
@@ -433,7 +475,7 @@ def program(package, forms, stubs, setters, calls, rows, numbers, common, show, 
     (format t "r ~D ~X ~X ~X~%" n r *sweep-events* (sweep-state *sweep-show*))
     (when *sweep-show* (format t "at events~{ ~S~}~%" (reverse *sweep-shown*)))))""")
     out.append("(let ((n 0)) (dolist (row '(" + '\n'.join(rows) + ')) (sweep-row n row) (setq n (1+ n))))')
-    out.append(r'(let ((n *sweep-count*)) (dolist (x *sweep-texts*) (setq n (1- n)) (format t "c ~D ~S~%" (aref *sweep-seen* n) x)))')
+    out.append(r'(let ((n *sweep-count*)) (dolist (x *sweep-texts*) (setq n (1- n)) (format t "~A ~D ~S~%" (if (< n *sweep-asked*) "u" "c") (aref *sweep-seen* n) x)))')
     return '\n'.join(out) + '\n'
 
 
@@ -457,6 +499,7 @@ def main() -> int:
     ap.add_argument('--among', action='append', default=[], metavar='VAR=HEX,HEX', help='the only values that a variable, or a parameter, ever has')
     ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
     ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
+    ap.add_argument('--every', action='store_true', help='ask for the conditions of the functions that did not change too')
     ap.add_argument('--real', action='append', default=[], metavar='CHIP', help='a chip, or a file by its name, that runs as written')
     ap.add_argument('--steps', action='append', default=[], metavar='FN', help='a function that takes a clock on, if its name does not say so')
     ap.add_argument('--void', action='append', default=[], metavar='FN', help='a function whose result nobody reads')
@@ -482,7 +525,7 @@ def main() -> int:
         base = (git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
         changed = set((git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split())
         new_side, old_side, texts, structs = [], [], {}, {}
-        old = None
+        old, elsewhere = None, set()
         for f in files:
             rel = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
             here = rel == file or str(f) == str(Path(file).resolve())
@@ -495,6 +538,8 @@ def main() -> int:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(was, encoding='utf-8')
                 old_side.append(str(p))
+                if not here:
+                    elsewhere |= Text(was).sources.keys() | Text(now).sources.keys()
             elif was is not None or not args.lisp and rel not in (git('ls-tree', '-r', '--name-only', base, '--', rel, cwd=root) or rel):
                 old_side.append(str(f))
             if here:
@@ -506,6 +551,8 @@ def main() -> int:
         if old is None:
             print(f'step-sweep: {args.machine} does not load {file}', file=sys.stderr)
             return 2
+        if not args.was and git('diff', '--quiet', base, '--', file, cwd=root) is not None:
+            print(f'step-sweep: {file} is as it was at {base[:9]}; compared is only what stands behind it')
 
         steps = {bare(x) for x in args.steps}
         # what the file declares through macros of the machine's own files
@@ -587,7 +634,7 @@ def main() -> int:
         reads = {n: at for n, at, _, _ in inside}
         inputs = [v for v in variables if v not in old.declared and v not in new.declared and not any(v == o for o, _, _ in objects)]
         shake = [(bare(v), part, only) for v, part, only in
-                 (re.fullmatch(r'([^=[]+)(?:\[(\w+-\w+)\])?(?:=(.*))?', x).groups() for x in args.shake)]
+                 (re.fullmatch(r'([^=[]+)(?:\[(\w+(?:-\w+)?)\])?(?:=(.*))?', x).groups() for x in args.shake)]
         if '*audio-on*' in variables and not any(v == '*audio-on*' for v, _, _ in shake):  # a test's switch
             shake.append(('*audio-on*', None, '0,1'))
         among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
@@ -596,9 +643,11 @@ def main() -> int:
         own = [v for v in inputs if v not in ran and v not in given] + [n for n, _, _, foreign in inside if foreign]
         inputs = own + [v for v in dict.fromkeys(v for v, _, _ in shake) if v not in own]
         full = lambda v: reads[v] if v in reads else f'{home[v].lstrip("#").lstrip(":")}::{v}'
-        numbers = set()
+        numbers, constants = set(), {}
+        for t in [*texts.values(), old, new]:
+            constants.update(t.constants)
         for f in used:
-            compared(f, numbers)
+            compared(f, numbers, constants)
         near = sorted({n + d for n in numbers for d in (-1, 0, 1)} | {0, 1})
         rnd = random.Random(zlib.crc32(file.encode()))
 
@@ -619,7 +668,7 @@ def main() -> int:
                 fixed.append(v)
                 continue
             only = among.get(v) or [int(x, 16) for x in (only or '').split(',') if x]
-            low, high = (int(x, 16) for x in part.split('-')) if part else (0, 0)
+            low, high = (int(x, 16) for x in (part.split('-') * 2)[:2]) if part else (0, 0)
             setters.append(f'(setf {full(v)} v)' if scalar else f'(dotimes (k {high - low + 1}) (setf (aref {full(v)} (+ k {low})) v))' if part
                            else f'(setf (aref {full(v)} (mod i (length {full(v)}))) v)')
             how.append((*(scalar or element), only))
@@ -694,13 +743,15 @@ def main() -> int:
             row += [call(rnd.choice(others)) for _ in range(rnd.randrange(min(8, 2 * len(others) + 1)))]
             rows.append('(' + ' '.join([*row, call(rnd.choice(advances))]) + ')')
 
-        old_forms = [f[2] for f in old.functions.values()]
-        new_forms = [f[2] for f in new.functions.values()] + [s for f, s in new.forms if bare(f[0]).startswith(('define-machine-sound', 'defvoice', 'defsoundchip'))]
+        same = set() if args.every else as_they_were(old, new, elsewhere)
+        unchanged = [f[2] for n, f in old.functions.items() if n in same]
+        old_forms = [f[2] for n, f in old.functions.items() if n not in same]
+        new_forms = [f[2] for n, f in new.functions.items() if n not in same] + [s for f, s in new.forms if bare(f[0]).startswith(('define-machine-sound', 'defvoice', 'defsoundchip'))]
 
         def both(show, tag):
             sides = ((old_side, old_forms), (new_side, new_forms))
             with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show, args.void, objects, hands),
+                futs = [pool.submit(run, args.ctil, root, s, program(old.package, unchanged, forms, stubs, setters, calls, rows, near, common, show, args.void, objects, hands),
                                     work / f'{tag}-{name}.lisp', args.timeout) for (s, forms), name in zip(sides, ('old', 'new'))]
                 return [f.result() for f in futs]
 
@@ -715,6 +766,7 @@ def main() -> int:
         if given:
             print(f'  only handed to those: {" ".join(given)}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
+                            ('word for word as before', sorted(same)),
                             ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real), ('result not compared', args.void)):
             if what:
                 print(f'  {label}: {", ".join(what)}')
@@ -730,6 +782,9 @@ def main() -> int:
                     print(f'    old {x[3:900]}\n    new {y[3:900]}')
             return 1
         bad = 0
+        once = sorted({x.split(' ', 2)[2].strip() for x in results[0][0].splitlines() if x.startswith('u ') and int(x.split(' ', 2)[1]) & 3 != 3})
+        if once:
+            print(f'  {len(once)} conditions of those were not seen both ways, which is no fault: {"; ".join(once)[:600]}')
         never = {re.sub(r'\s+', ' ', x).lower() for x in args.never}
         for (o, _, _), name in zip(results, ('old', 'new')):
             seen_all = {}
@@ -754,4 +809,8 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.TimeoutExpired as e:
+        print(f'step-sweep: no end after {e.timeout:.0f} s (--timeout; fewer --rows or --clocks)', file=sys.stderr)
+        sys.exit(2)
