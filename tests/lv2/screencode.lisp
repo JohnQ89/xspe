@@ -1,7 +1,7 @@
 ;;;; screencode.lisp - what screen.c sends the RSX, printed as C: a machine's whole screen out of the machine's own rules.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The machine is the MC6847 (src/isa/mc6847): a pixel is a program of four instructions, the pins of the chip saying which.
+;;;; The machine is the MC6847 (src/isa/mc6847): a pixel is a program of three instructions, the pins of the chip saying which.
 ;;;; DEFINE-PIXEL-NODES makes a graph of their bodies, and that graph becomes a fragment program:
 ;;;;
 ;;;;   - each whole number is held in a float that is it exactly (src/core/grvwhole.lisp), as the RSX has no others;
@@ -44,6 +44,10 @@
     (list n float hi)))
 (defvar *screen-givens* 0)
 
+(defun screen-lines (pins)
+  "the lines that a row has for PINS (as the MC6847 counts)"
+  (if (logbitp 7 pins) (case (logand (ash pins -4) 7) ((6 7) 1) (4 2) (t 3)) 12))
+
 (defun screen-graph (pins)
   "the graph of a pixel with PINS, its colour the output"
   (let ((vdg (isa.mc6847:make-vdg)) (nodes (make-array (pixel-registers vdg-nodes) :element-type 'u32 :initial-element 0))
@@ -56,7 +60,10 @@
           base (screen-given 16 65535 (grv "cbank" (grv "const" :imm 0) :imm 1)))
     (dotimes (k (length nodes)) (setf (aref nodes k) +pixel-unset+))
     (setf (aref nodes (pixel-register vdg-nodes x)) (first x) (aref nodes (pixel-register vdg-nodes y)) (first y)
-          (aref nodes (pixel-register vdg-nodes base)) (first base))
+          (aref nodes (pixel-register vdg-nodes row))
+          (grv "and" (grv "add" (first base)
+                          (grv "mul" (grv "udiv" (first y) (grv "const" :imm (screen-lines pins))) (grv "const" :imm 32)))
+               (grv "const" :imm #xFFFF)))
     (dotimes (k isa.mc6847:+vdg-steps+) (vdg-nodes (aref (isa.mc6847:vdg-program vdg) k) nodes))
     (let ((rgb (aref nodes (pixel-register vdg-nodes rgb))))
       (when (/= *pixel-why* 0) (error "screencode: ~X: no graph, reason ~D" pins *pixel-why*))
