@@ -238,4 +238,3 @@
       ;; whose centre lies on such an edge, or next to it, differs now and then
       (when (or (= drawn 0) (> far 0) (and (< kind 5) (> near 0)) (> edge (if (= kind 4) 8 0))) (setq *b3-bad* (+ *b3-bad* 1)))))
   nil)
-(define-b3-main "nvrm_nxcard3d_hw" (nxcard-cases))
