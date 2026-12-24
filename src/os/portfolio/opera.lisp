@@ -21,6 +21,7 @@
                *pf-ent-flags* *pf-ent-size* *pf-ent-blocks* *pf-ent-block*)
          (type u8 *pf-disc* *pf-raw*))
 (defparameter *pf-sector* 0)           ; a block's staging, 2048 bytes
+(define-run-variables *pf-sector*)     ; an address this run gave out
 (defparameter *pf-disc* 0)             ; 1: an Opera volume was read
 (defparameter *pf-raw* 0)
 (defparameter *pf-root-block* 0)

@@ -246,7 +246,12 @@
   (let ((p (pft-str #x300 "data")))
     (declare (type u32 p))
     (pfc open-disk-file p) (pft-again)
-    (say 0 "close " (hex (pfc close-disk-file 1) 8)))
+    (say 0 "close " (hex (pfc close-disk-file 1) 8))
+    ;; a save state holds neither the image's file nor the staging: both are the run's that loads it
+    (say 0 "disc's file and staging: " #.(if (and (member '*td-disc* core::*ctil-state-run*)
+                                                  (member 'os.portfolio::*pf-sector* core::*ctil-state-run*))
+                                             "the run's"
+                                             "in the state")))
   nil)
 
 (defun pft-refusal-tests ()

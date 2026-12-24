@@ -15,6 +15,7 @@
          (type s32 *td-disc*))
 (defparameter *td-portfolio* 0)        ; 1: Portfolio answers this program
 (defparameter *td-disc* -1)            ; the disc image's host file
+(define-run-variables *td-disc*)       ; a file this run opened: a loaded state leaves it
 
 (defun portfolio-arg (i)
   (declare (type u32 i))

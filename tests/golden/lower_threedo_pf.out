@@ -63,6 +63,7 @@ startup halted 0
 portfolio: refused: a command line for the program's startup is not implemented
 portfolio: refused: OpenDiskFile: the program was not booted from a disc
 close D57B9001
+disc's file and staging: the run's
 portfolio: refused: SWI 010018 SendIO is not implemented
 portfolio: refused: SWI 020018 FillEllipse is not implemented
 portfolio: refused: SWI 01FFFF unknown is not implemented
