@@ -3732,6 +3732,8 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 		else if (mode == 1)
 			strs_push(&dirs, x);
 	}
+	const char *winv = lookup(m, "WIN32");
+	int win = GUI_PATH_DOS || (winv && *winv && !false_const(winv));
 	if (!nodef) {
 		if (kind == 0) {
 			const char *path = getenv("PATH");
@@ -3745,20 +3747,49 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			}
 			strs_copy(&dirs, &p);
 			strs_free(&p);
-		} else if (kind == 1) {
-			strs_push(&dirs, "/usr/local/include");
-			strs_push(&dirs, "/usr/include");
 		} else {
-			if (sizeof(void *) == 8) {
-				strs_push(&dirs, "/usr/local/lib64");
-				strs_push(&dirs, "/usr/lib64");
-				strs_push(&dirs, "/lib64");
-				strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
-				strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
+			if (win) {
+				/* As CMake does: for each X/bin on PATH, also search X/include and X/lib. */
+				const char *path = getenv("PATH");
+				if (path) {
+					const char *list = GUI_PATH_DOS ? ";" : ":";
+					const char *sub = kind == 1 ? "/include" : "/lib";
+					char *pp = xstrdup(path);
+					for (char *s = strtok(pp, list); s; s = strtok(NULL, list)) {
+						char *d = xstrdup(s);
+						for (char *p = d; *p; p++)
+							if (*p == '\\')
+								*p = '/';
+						size_t len = strlen(d);
+						while (len > 1 && d[len - 1] == '/')
+							d[--len] = 0;
+						if (len > 4 && d[len - 4] == '/' && ieq(d + len - 3, "bin")) {
+							Buf b = {0};
+							buf_put(&b, d, len - 4);
+							buf_puts(&b, sub);
+							strs_push(&dirs, b.p);
+							free(b.p);
+						}
+						free(d);
+					}
+					free(pp);
+				}
 			}
-			strs_push(&dirs, "/usr/local/lib");
-			strs_push(&dirs, "/usr/lib");
-			strs_push(&dirs, "/lib");
+			if (kind == 1) {
+				strs_push(&dirs, "/usr/local/include");
+				strs_push(&dirs, "/usr/include");
+			} else {
+				if (sizeof(void *) == 8) {
+					strs_push(&dirs, "/usr/local/lib64");
+					strs_push(&dirs, "/usr/lib64");
+					strs_push(&dirs, "/lib64");
+					strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
+					strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
+				}
+				strs_push(&dirs, "/usr/local/lib");
+				strs_push(&dirs, "/usr/lib");
+				strs_push(&dirs, "/lib");
+			}
 		}
 	}
 	{
@@ -3787,12 +3818,18 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			Buf b = {0};
 			buf_puts(&b, "lib");
 			buf_puts(&b, names.v[i]);
-			found = search_dirs(&dirs, b.p, ".so|.a|.dylib");
+			found = search_dirs(&dirs, b.p, win ? ".dll.a|.a|.lib" : ".so|.a|.dylib");
 			free(b.p);
+			if (!found && win)
+				found = search_dirs(&dirs, names.v[i], ".dll.a|.lib|.a");
 			if (!found && strchr(names.v[i], '.'))
 				found = search_dirs(&dirs, names.v[i], "");
 		}
 	}
+	if (found && win)
+		for (char *p = found; *p; p++)
+			if (*p == '\\')
+				*p = '/';
 	int rc = ST_OK;
 	if (found)
 		map_put(&m->cache, var, found);

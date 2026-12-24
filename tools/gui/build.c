@@ -1110,6 +1110,33 @@ static char *find_xcc(const char *self)
 	return prog_xcc(self, getenv("PATH"), GUI_PATH_DOS, prog_runs, out, sizeof out) ? xstrdup(out) : NULL;
 }
 
+/* the archive's sdl3/ folder beside SELF (tools/dist/dist.sh): absolute path with '/' separators, or 0 */
+static int find_sdl3_bundle(const char *self, char *out, size_t size)
+{
+	if (!self || !*self)
+		return 0;
+	size_t parent, last;
+	path_split(self, GUI_PATH_DOS, &parent, &last);
+	if (!parent)
+		return 0;
+	char cand[PATH_MAX], hdr[PATH_MAX], r[PATH_MAX];
+	int k = snprintf(cand, sizeof cand, "%.*s%ssdl3", (int)parent, self,
+			 path_sep(self[parent - 1], GUI_PATH_DOS) ? "" : "/");
+	if (k < 0 || (size_t)k >= sizeof cand)
+		return 0;
+	k = snprintf(hdr, sizeof hdr, "%s/include/SDL3/SDL.h", cand);
+	if (k < 0 || (size_t)k >= sizeof hdr || access(hdr, F_OK) != 0)
+		return 0;
+	const char *res = realpath(cand, r) ? r : cand;
+	if (strlen(res) >= size)
+		return 0;
+	strcpy(out, res);
+	for (char *p = out; GUI_PATH_DOS && *p; p++)
+		if (*p == '\\')
+			*p = '/';
+	return 1;
+}
+
 static Cmk *configure(const BuildOpts *o, char **ccp)
 {
 	char tmp[PATH_MAX];
@@ -1198,6 +1225,8 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "CMAKE_C_FLAGS_DEBUG", "-g");
 	cmk_set(m, "CMAKE_C_FLAGS_MINSIZEREL", "-Os -DNDEBUG");
 	cmk_set(m, "CMAKE_MODULE_PATH", modules_dir(o->src, tmp, sizeof tmp));
+	if (find_sdl3_bundle(o->self, tmp, sizeof tmp))
+		cmk_set(m, "XSPE_SDL3_BUNDLE", tmp);
 	cmk_cache(m, "XSPE_MACHINE", o->machine);
 	if (o->mode && *o->mode)
 		cmk_cache(m, "XSPE_MODE", o->mode);

@@ -269,8 +269,15 @@ jobs:
             if ($LASTEXITCODE -eq 0 -or $said -notmatch 'issue #4410') { throw 'the refusal of a kit by xcc is not there' }
             $env:PATH = "C:\mingw64\bin;$env:PATH"
           }
-          & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit | Out-Host
+          $buildOut = & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit | Out-String
+          $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($IsWindows) {
+            foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to sdl3', 'XSPE_INPUT_HOST=auto resolves to sdl3')) {
+              if ($buildOut -notmatch [regex]::Escape($want)) { throw "configure output misses: $want" }
+            }
+            if (-not (Test-Path kit/SDL3.dll)) { throw 'kit/SDL3.dll was not copied beside the kit' }
+          }
           $kit = (Get-ChildItem kit/kit.a2600.*${{ matrix.exe }} | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           if (-not $kit) { throw 'no kit.a2600 in the folder kit' }
           # It runs with nothing of the compiler's folder at hand, on a cartridge made here: each line has its own colour
@@ -288,6 +295,13 @@ jobs:
           $count = ($colours | Sort-Object -Unique).Count
           "the picture has $count colours in $($colours.Count) lines"
           if ($count -lt 100) { throw 'the picture is not the one of the cartridge' }
+          if ($IsWindows) {
+            # Run once without --headless so SDL3.dll opens the window, input and audio hosts.
+            $env:SDL_AUDIO_DRIVER = 'dummy'
+            $env:SDL_VIDEO_DRIVER = 'offscreen'
+            & $kit --frames 15 stripes.a26 | Out-Host
+            if ($LASTEXITCODE) { throw 'the kit (SDL 3) ends with status 0x{0:X8}' -f $LASTEXITCODE }
+          }
 
   publish:
     name: Publish release

@@ -40,6 +40,11 @@ endif()
 if(DEFINED TEST_KIT_CC)
     set(XSPE_KIT_CC \"\${TEST_KIT_CC}\")
 endif()
+if(TEST_NO_SYS_SDL)
+    set(CMAKE_IGNORE_PATH
+        /usr/include /usr/local/include /opt/homebrew/include
+        /usr/lib /usr/lib64 /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /opt/homebrew/lib)
+endif()
 include(\"\${XSPE_SRC}/cmake/switch.cmake\")
 message(STATUS \"HOSTS: win=\${XSPE_WINDOW_HOST_IS} in=\${XSPE_INPUT_HOST_IS} aud=\${XSPE_AUDIO_HOST_IS} med=\${XSPE_MEDIA_HOST_IS} net=\${XSPE_NET_HOST_IS} file=\${XSPE_FILE_HOST_IS} wait=\${XSPE_WAIT_HOST_IS}\")
 message(STATUS \"SHM_ALIAS: \${XSPE_SHM_ALIAS}\")
@@ -90,7 +95,14 @@ endmacro()
 
 # a NOTFOUND alone is searched for again, and found on a machine that has SDL 3
 set(no_sdl "-DXSPE_WITH_SDL3=OFF;-DXSPE_SDL3_INCLUDE=XSPE_SDL3_INCLUDE-NOTFOUND;-DXSPE_SDL3_LIBRARY=XSPE_SDL3_LIBRARY-NOTFOUND")
+# no SDL 3 on the system, where the archive's may still be taken: the folders are not searched
+set(no_sys_sdl "-DXSPE_SDL3_INCLUDE=XSPE_SDL3_INCLUDE-NOTFOUND;-DXSPE_SDL3_LIBRARY=XSPE_SDL3_LIBRARY-NOTFOUND;-DTEST_NO_SYS_SDL=ON")
 set(yes_sdl "-DXSPE_SDL3_INCLUDE=${fake_sdl_inc};-DXSPE_SDL3_LIBRARY=${fake_sdl_lib}")
+set(fake_bundle ${OUT}/pkg/sdl3)
+file(MAKE_DIRECTORY ${fake_bundle}/include/SDL3 ${fake_bundle}/lib)
+file(WRITE ${fake_bundle}/include/SDL3/SDL.h "")
+file(WRITE ${fake_bundle}/lib/libSDL3.dll.a "")
+file(WRITE ${OUT}/pkg/SDL3.dll "fake-dll")
 set(fake_wl_lib ${OUT}/wl/libwayland-client.so)
 file(MAKE_DIRECTORY ${OUT}/wl)
 file(WRITE ${fake_wl_lib} "")
@@ -142,10 +154,15 @@ check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
     "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
-# Windows native (dx12): raw Win32 window + rawinput + iocp + wsapoll + native wait
+# Windows native (dx12) without SDL3: raw Win32 window + rawinput + asio (with warning naming SDL 3) + iocp + wsapoll
 check_hosts(win-native-dx12
-    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
-    "HOSTS: win=win_raw in=rawinput_xinput_dll aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"
+    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 was not found.*HOSTS: win=win_raw in=rawinput_xinput_dll aud=asio med=lisp net=wsapoll file=iocp wait=native")
+
+# Windows native (sw) with archive SDL 3 bundle: resolves all three SDL 3 hosts from archive
+check_hosts(win-native-sw-bundle
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
+    "SDL 3 .archive.:.*HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows CI (vk, with SDL3): widest coverage
 check_hosts(win-ci-vk-sdl
@@ -197,4 +214,4 @@ check_hosts(linux-kitcc-xcc-raw
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")
 endif()
-message(STATUS "cmake_host_auto: all 17 platform/model cases and 4 refusals passed")
+message(STATUS "cmake_host_auto: all 18 platform/model cases and 4 refusals passed")

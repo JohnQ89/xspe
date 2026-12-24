@@ -54,8 +54,7 @@ if(NOT XSPE_PLATFORM STREQUAL "android")
 endif()
 # the extensions those headers declare: <build>/gen/vkexts.h (cmake/vkexts.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/vkexts.cmake)
-find_path(XSPE_SDL3_INCLUDE SDL3/SDL.h)
-find_library(XSPE_SDL3_LIBRARY SDL3)
+include(${PROJECT_SOURCE_DIR}/cmake/sdl3.cmake)
 find_program(XSPE_RSVG_CONVERT rsvg-convert)
 include(${PROJECT_SOURCE_DIR}/cmake/window.cmake)
 option(XSPE_WITH_SDL3 "the binary opens a window, reads input and plays audio with SDL 3" ON)
@@ -936,6 +935,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HAVE_SDL3)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt_inc}/sdl3 ${XSPE_SDL3_INCLUDE})
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_SDL3_LIBRARY})
+        xspe_sdl3_stage_runtime("${CMAKE_BINARY_DIR}")
     endif()
     # the input host (XSPE_INPUT_HOST, cmake/switch.cmake; docs/hid.md, "Back ends"): its file alone, and
     # CTIL_INPUT_<HOST>; none has no file (the platform's hid.c has its functions). One that cannot be built here

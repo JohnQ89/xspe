@@ -676,8 +676,11 @@ if [ "$os" != dos ]; then
 		pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
 	else
 		sdl_shared=OFF sdl_static=ON
-		if [ "$os" = android ]; then
-			sdl_shared=ON sdl_static=OFF # SDLActivity loads libSDL3.so [SDL3-ANDROID]
+		if [ "$os" = android ] || [ "$os" = windows ]; then
+			# Android: SDLActivity loads libSDL3.so [SDL3-ANDROID]. Windows: xspe.exe and the kits it makes
+			# share one SDL3.dll (the archive carries its headers and import library so kits do not depend on
+			# our C runtime or SDL's system libraries).
+			sdl_shared=ON sdl_static=OFF
 		fi
 		build_dep() { # build_dep KEY ARGS...
 			key=$1
@@ -768,6 +771,14 @@ windows)
 	echo "dist.sh: tools/gui: make win-xmb"
 	make -C "$gui" -j"$jobs" WINCC="$cc" HOSTCC="$hostcc" WINPKG="$pkgc" win-xmb
 	cp "$gui/w64/xmb.exe" "$stage/xspe.exe"
+	if [ $sysdeps = 0 ]; then
+		cp "$deps/bin/SDL3.dll" "$stage/SDL3.dll"
+		mkdir -p "$stage/sdl3/include/SDL3" "$stage/sdl3/lib"
+		cp "$deps"/include/SDL3/*.h "$stage/sdl3/include/SDL3/"
+		cp "$deps/lib/libSDL3.dll.a" "$stage/sdl3/lib/libSDL3.dll.a"
+		sdlsrc=$(ls -d "$work/sdl3"/*/ | head -n 1)
+		cp "${sdlsrc}LICENSE.txt" "$stage/sdl3/LICENSE.txt"
+	fi
 	;;
 dos)
 	echo "dist.sh: tools/gui: make dos"
@@ -1057,14 +1068,14 @@ xspe or xcc, remove the quarantine first:
 	;;
 windows)
 	if [ "$bundle_src" = 1 ]; then
-		start="Start it from this folder:
+		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
 
     xspe.exe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
 console). $kitcc"
 	else
-		start="Start it from this folder:
+		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
 
     xspe.exe
 
@@ -1121,6 +1132,12 @@ on a device; on the simulator, run it with xcrun simctl spawn."
 	;;
 esac
 
+sdl3_files=
+if [ "$os" = windows ] && [ -f "$stage/SDL3.dll" ]; then
+	sdl3_files="
+  SDL3.dll  SDL 3 shared by xspe.exe and kits (keep beside xspe.exe)
+  sdl3/     SDL 3 headers, import library and zlib licence for building kits"
+fi
 if [ "$os" = dos ]; then
 	contents="  XSPE.EXE  xmb, the kit builder GUI, on the VGA (tools/gui, make dos)
   XSPE.COM  the 32-bit MS-DOS kit loader (tools/dosload)
@@ -1128,12 +1145,12 @@ if [ "$os" = dos ]; then
   src/      the source code of this build
   LICENSE   the licence: GPL-3.0-or-later"
 elif [ "$bundle_src" = 1 ]; then
-	contents="  $item     the window of xspe (xmb, tools/gui)
+	contents="  $item     the window of xspe (xmb, tools/gui)$sdl3_files
   $xcc_name      a C compiler (tools/xcc)$xcc_files
   src/     the source code of this build
   LICENSE  the licence: GPL-3.0-or-later"
 else
-	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)
+	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)$sdl3_files
   $xcc_name      a C compiler (tools/xcc)$xcc_files
   LICENSE  the licence: GPL-3.0-or-later"
 fi

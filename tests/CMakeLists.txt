@@ -912,6 +912,9 @@ add_test(NAME cmake_nvrm_sm COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
 # default XSPE_*_HOST=auto across platforms, native vs CI/dynamic (cmake/switch.cmake)
 add_test(NAME cmake_host_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hostauto -P ${xspe_tests}/core/hostauto.cmake)
+# SDL 3 probe priority, same-prefix rule and Windows SDL3.dll staging (cmake/sdl3.cmake)
+add_test(NAME cmake_sdl3 COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sdl3probe -P ${xspe_tests}/core/sdl3.cmake)
 # default XSPE_HOST from CMAKE_SYSTEM_PROCESSOR (cmake/hostdefault.cmake)
 add_test(NAME cmake_host_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/hostdefault.cmake)
