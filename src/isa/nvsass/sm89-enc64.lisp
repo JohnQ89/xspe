@@ -57,9 +57,9 @@ NIL when that SM does not have the instruction."
                                                         `(type ,(if (> (third f) 32) 'u64 'u32) ,(first f)))
                                                       fields)
                                             (ignorable ,@params))))
-                          (wide (loop for (n from to) in widened
+                          (wide (loop for (n from to table-name) in widened
                                       collect `(,n (the ,(if (> to 32) 'u64 'u32)
-                                                        ,(nvsass-widen n from to)))))
+                                                        ,(nvsass-widen n from to table-name)))))
                           (lo-terms nil)
                           (hi-terms nil))
                      (loop for (n from width pos) in segments

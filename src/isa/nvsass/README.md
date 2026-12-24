@@ -34,7 +34,9 @@ A `sm120*` or `sm121*` build runs SM89's instruction bodies and its run-time emi
 places. `retarget.lisp` matches each field of `gen/sm89-enc.lisp` to SM89's SIDL class by its bits, and takes the
 place of the same name in SM120's class. A split field grows range by range, a bit that the table names no field for
 stays, and an instruction with no class or no place there gets no encoder (`MOV` from a constant bank: the emitter
-uses `LDC`). The check is `sm120_retarget`, and on a card `d3dkmt_nv_grv_sm120_hw`.
+uses `LDC`), so that a use of it does not compile. The table gives places and no values: a wider format field takes
+SM89's value with zeros above. Only the emitter is retargeted: such a build's interpreter still decodes SM89's
+places. The check is `sm120_retarget`, and on a card `d3dkmt_nv_grv_sm120_hw`.
 
 ## Roadmap
 

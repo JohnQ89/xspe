@@ -72,20 +72,20 @@ that names every field of OLD with the fewest others."
               (incf (third r))
               (push (list name (car p) 1 (cdr p)) runs))))))
 
-  (defun nvsass-widen (name from to)
+  (defun nvsass-widen (name from to table-name)
     "The form that gives field NAME's value of FROM bits in TO: a signed offset sign-extended, a uniform register's
-all-ones (URZ) kept all ones, and any other value as it is."
-    (let ((n (symbol-name name)))
-      (cond ((member n '("OFFSET" "TARGET") :test #'string=)
-             `(if (logbitp ,(1- from) ,name) (logior ,name ,(- (ash 1 to) (ash 1 from))) ,name))
-            ((char= (char n 0) #\U)
-             `(if (= ,name ,(1- (ash 1 from))) ,(1- (ash 1 to)) ,name))
-            (t name))))
+all-ones (URZ) kept all ones, and any other value as it is. TABLE-NAME is the field's SIDL name (URA, RA-URB, URD)."
+    (cond ((member (symbol-name name) '("OFFSET" "TARGET") :test #'string=)
+           `(if (logbitp ,(1- from) ,name) (logior ,name ,(- (ash 1 to) (ash 1 from))) ,name))
+          ((search "UR" (string-upcase (symbol-name table-name)))
+           `(if (= ,name ,(1- (ash 1 from))) ,(1- (ash 1 to)) ,name))
+          (t name)))
 
   (defun nvsass-retarget (match mask fields arch)
     "Encoding MATCH/MASK with FIELDS ((name position width) ...) of SM89 on ARCH: (values base segments widened),
-BASE the fixed bits, SEGMENTS runs (name value-bit width word-bit) and WIDENED ((name from to) ...) for each field
-ARCH gives more bits. NIL when ARCH has no class of that name or does not name a field's bits."
+BASE the fixed bits, SEGMENTS runs (name value-bit width word-bit) and WIDENED ((name from to table-name) ...) for each
+field ARCH gives more bits. A bit that a field gives is not in BASE, though the class fixes it (LDG's MEMDESC): the
+caller's value is the word's. NIL when ARCH has no class of that name or does not name a field's bits."
     (let ((old (%retarget-class mask match fields)))
       (unless old
         (return-from nvsass-retarget nil))
@@ -121,7 +121,9 @@ ARCH gives more bits. NIL when ARCH has no class of that name or does not name a
                               (dolist (b added)
                                 (push (cons top b) pairs)
                                 (incf top))
-                              (push (list name width top) widened)))))))))
+                              (push (list name width top (car s)) widened)))))))))
             (setq segments (append segments (%retarget-segments name pairs)))))
-        (values (logior (sidl-val-lo new) (ash (sidl-val-hi new) 64))
+        (values (logandc2 (logior (sidl-val-lo new) (ash (sidl-val-hi new) 64))
+                          (reduce #'logior (mapcar (lambda (s) (ash (1- (ash 1 (third s))) (fourth s))) segments)
+                                  :initial-value 0))
                 segments widened)))))

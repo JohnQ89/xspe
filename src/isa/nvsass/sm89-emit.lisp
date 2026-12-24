@@ -251,14 +251,18 @@
 
 ;;; ---- Memory and synchronisation (an address is the pair RA:RA + 1) ----------------
 
+;; SM120 reads and writes through a descriptor, in URZ (the form that ran on a card); SM89 without one
+(defmacro sass-memdesc ()
+  (if (fboundp 'nvsass-retarget) 1 0))
+
 (defun sass-ldg (rd ra)
   (declare (type u32 rd ra))
-  (sm89-reg-op rd ldg (1 1 7 #xA 0 4 1 0 0 0 63 ra rd 0 +sass-pt+) :stall 15 :r1 ra :r1-w 1 :bar-p 1))
+  (sm89-reg-op rd ldg (1 1 7 #xA (sass-memdesc) 4 1 0 0 0 63 ra rd 0 +sass-pt+) :stall 15 :r1 ra :r1-w 1 :bar-p 1))
 
 (defun sass-stg (ra rb)
   (declare (type u32 ra rb))
   (let ((wt (sass-wait-regs ra rb +sass-rz+ 1 0 0 1 +sass-rz+ 0 7 7)))
-    (sm89-op stg (1 1 #xA 0 4 1 63 0 rb ra 0 +sass-pt+) 15 7 1 wt)
+    (sm89-op stg (1 1 #xA (sass-memdesc) 4 1 63 0 rb ra 0 +sass-pt+) 15 7 1 wt)
     (sass-note-rd)))
 
 (defun sass-atomg (how rd ra rb)
