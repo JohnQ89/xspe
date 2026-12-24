@@ -101,10 +101,13 @@ endforeach()
 # Vulkan: the registry vk.xml (cmake/deps.cmake); the target vk_gen writes its files. gen/limits.lisp is
 # vklimits.cmake's, from Vulkan-Profiles (the target vk_limits_gen, the test vk_limits_regen).
 string(JSON xspe_vk_version GET "${xspe_cpm_json}" vulkan-headers version)
-foreach(p enums types structs cmds dynstate formats)
+foreach(p enums types structs cmds dynstate formats providers)
     xspe_isagen(vk_${p} SOURCE vk.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/${p}.lisp TARGET vk_gen
         SETTINGS in=${XSPE_VK_REGISTRY} version=${xspe_vk_version} part=${p})
 endforeach()
+string(REPLACE "vk.xml" "video.xml" xspe_vk_video_registry "${XSPE_VK_REGISTRY}")
+xspe_isagen(vk_video SOURCE vk.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/video.lisp TARGET vk_gen
+    SETTINGS in=${xspe_vk_video_registry} version=${xspe_vk_version} part=video)
 string(JSON xspe_vk_profiles_version GET "${xspe_cpm_json}" vulkan-profiles version)
 set(XSPE_VKLIMITS_GEN_ARGS -DPROFILE=${XSPE_VK_MIN_PROFILE} -DXML=${XSPE_VK_REGISTRY}
     -DPROFILES_VERSION=${xspe_vk_profiles_version} -DHEADERS_VERSION=${xspe_vk_version} CACHE INTERNAL "")

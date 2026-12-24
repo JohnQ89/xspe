@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; gen/*.lisp (generated from vk.xml by tools/isagen/vk.lisp) are calls to the macros
-;;;; below, one per constant block, enum, type, struct, command and dynamic
-;;;; state. Each call registers its entry at compile time and expands to
+;;;; below, one per constant block, enum, type, struct, command, dynamic state,
+;;;; macro, platform, feature and extension. Each call registers its entry at compile time and expands to
 ;;;; nothing at run time: the registry is compile-time data for the layouts
 ;;;; (layout.lisp), the semantics (defvk.lisp, sem.lisp) and the emitter
 ;;;; (emit.lisp), which turn names into values, sizes and offsets while they
@@ -34,7 +34,7 @@
     layout)        ; cached (size align offsets), see layout.lisp
 
   (defstruct (vk-member (:conc-name vkm-))
-    name type const (ptr 0) array bits len optional optional-count sync)
+    name type const (ptr 0) array bits len optional optional-count sync struct const-ptr)
 
   (defstruct (vk-command (:conc-name vkc-))
     name result params in queues pass levels tasks success errors
@@ -50,6 +50,11 @@
        :components ((\"R\" bits \"UNORM\" plane) ...)) ...), in registry order")
   (defvar *vk-format-support* nil
     "\"VK_FORMAT_X\" -> (feature ...) of the build's GPU model (support/<model>.lisp), :model -> its name")
+  (defvar *vk-defines* nil "((name . C text) ...) of the registry's macros, newest first")
+  (defvar *vk-includes* nil "((name . C text) ...), newest first")
+  (defvar *vk-externals* nil "((type . header) ...): the platform's types, newest first")
+  (defvar *vk-platforms* nil "((platform . guard macro) ...), newest first")
+  (defvar *vk-providers* nil "((name options constant ...) ...): features and extensions, newest first")
   (defvar *vk-dynamic-states* nil
     "((name :substate s :rasterization r :conditions c :commands ((cmd dynamic-state pipeline-only) ...)) ...)")
 
@@ -103,7 +108,9 @@
                       :array (getf* o :array) :bits (getf* o :bits) :len (getf* o :len)
                       :optional (and (member :optional o) t)
                       :optional-count (and (member :optional-count o) t)
-                      :sync (and (member :sync o) t))))
+                      :sync (and (member :sync o) t)
+                      :struct (and (member :struct o) t)
+                      :const-ptr (and (member :const-ptr o) t))))
 
   (defun getf* (list key)
     "GETF on a list mixing flags (:const) and key value pairs (:ptr 1)"
@@ -133,9 +140,38 @@
        (vk-add-type (make-vk-type :name ,name :kind :enum :base 32)))
      nil))
 
-(defmacro vk-basetype (name &optional ctype)
+(defmacro vk-basetype (name &optional ctype text)
+  (declare (ignore text))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (vk-add-type (make-vk-type :name ,name :kind :basetype :base ,ctype))
+     nil))
+
+(defmacro vk-define (name text)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (cons ,name ,text) *vk-defines*)
+     nil))
+
+(defmacro vk-include (name text)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (cons ,name ,text) *vk-includes*)
+     nil))
+
+(defmacro vk-external (name &optional header)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (cons ,name ,header) *vk-externals*)
+     nil))
+
+(defmacro vk-platform (name protect)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (cons ,name ,protect) *vk-platforms*)
+     nil))
+
+(defmacro vk-provider (name options &rest constants)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (list* ,name ',options ',constants) *vk-providers*)
+     (dolist (c ',constants)
+       (when (or (numberp (second c)) (stringp (second c)))
+         (setf (gethash (vk-key (first c)) *vk-values*) (cons (second c) ,name))))
      nil))
 
 (defmacro vk-handle (name kind &optional parent)
@@ -148,9 +184,10 @@
      (vk-add-type (make-vk-type :name ,name :kind :flags :base ,width :bits ,bits))
      nil))
 
-(defmacro vk-funcpointer (name)
+(defmacro vk-funcpointer (name &optional result options &rest params)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (vk-add-type (make-vk-type :name ,name :kind :funcpointer))
+     (vk-add-type (make-vk-type :name ,name :kind :funcpointer :base (cons ,result ',options)
+                                :members (mapcar #'vk-parse-member ',params)))
      nil))
 
 (defmacro vk-alias (name target)

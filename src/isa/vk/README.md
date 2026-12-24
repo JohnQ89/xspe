@@ -16,7 +16,7 @@ effect on the same state.
 
 | File | Role |
 |---|---|
-| `gen/enums.lisp`, `gen/types.lisp`, `gen/structs.lisp`, `gen/cmds.lisp`, `gen/dynstate.lisp` | Generated from `registry/vk.xml` by `tools/isagen/vk.lisp`. They hold the API constants, enums and bitmasks, the types and handles, the structs and unions, the commands, and the registry's dynamic states |
+| `gen/enums.lisp`, `gen/types.lisp`, `gen/structs.lisp`, `gen/cmds.lisp`, `gen/dynstate.lisp`, `gen/providers.lisp`, `gen/video.lisp` | Generated from `registry/vk.xml` by `tools/isagen/vk.lisp`. They hold the API constants, enums and bitmasks, the types and handles, the structs and unions, the commands, and the registry's dynamic states |
 | `registry.lisp` | The compile-time tables behind the generated forms, plus `vk-value` |
 | `gen/limits.lisp`, `limits.lisp` | The spec's required limits and features (generated from Vulkan-Profiles by `tools/isagen/vklimits.cmake`), and the build's values: `vk-limit`, `vk-feature`, `vk-extension` (see "Limits") |
 | `layout.lisp` | Host (LP64) sizes, alignments and offsets: `vk-sizeof`, `vk-offsetof`, `vk-layout` |
@@ -53,18 +53,13 @@ effect on the same state.
   ("vkCmdSetViewportWithCount" "VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT"))
 ```
 
-The selection is Vulkan 1.0 to 1.3 core, from the registry's
-`VK_{BASE_,COMPUTE_,GRAPHICS_,}VERSION_1_x` features. It also takes the
-extensions listed in `tools/isagen/vk.lisp`: surface, swapchain, dynamic rendering,
-synchronization2, push descriptors, maintenance5, line rasterization, uint8
-indices, extended dynamic state 1, 2 and 3, vertex input dynamic state,
-colour write enable, depth clip enable, provoking vertex, custom border
-colour, primitive restart index, descriptor buffer, and debug utils. The
-selection is closed over the types that members and parameters name.
-`:in` records the feature or extension that brought an entry in. A value
-that an extension aliases but that only a later core version defines is
-written under both names. The selection has 339 structs, 3 unions, 128
-enums, 277 commands and 41 dynamic states.
+The selection is the whole registry for the api vulkan: every feature, every
+extension that is not disabled, and every type, command and value. It also
+writes what a C header needs: macros, includes, platform types and guards,
+function pointer prototypes and each extension's constants
+(`gen/providers.lisp`), and the video standard types of `registry/video.xml`
+(`gen/video.lisp`). `:in` records the feature or extension that brought an
+entry in ("registry": none requires it).
 
 Names are the registry's. They are looked up ignoring case and hyphens, so
 `VkViewport`, `'vkCmdDraw` and `:min-depth` all work. `(vk-value

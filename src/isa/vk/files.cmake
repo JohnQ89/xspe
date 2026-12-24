@@ -8,6 +8,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gen/structs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/cmds.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/dynstate.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/providers.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/video.lisp
     ${CMAKE_CURRENT_LIST_DIR}/limits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/limits.lisp
     ${XSPE_VK_LIMITS_LISP}
