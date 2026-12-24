@@ -321,6 +321,7 @@
            (first-read (make-hash-table :test #'equal))
            (last-read (make-hash-table :test #'equal))
            (first-write (make-hash-table :test #'equal))
+           (has-sink-writer (make-hash-table :test #'equal))
            (synth nil)
            (missing nil)
            (work nil))
@@ -328,29 +329,31 @@
         (dolist (r (getf eff :reads))
           (unless (gethash r first-read) (setf (gethash r first-read) idx))
           (setf (gethash r last-read) idx))
-        (dolist (w (getf eff :writes))
-          (unless (or (gethash w first-write)
-                      (member w (getf eff :reads) :test #'equal))
-            (setf (gethash w first-write) idx))))
+        (let ((sink-w (cmd-sink-writer-p eff)))
+          (dolist (w (getf eff :writes))
+            (when sink-w (setf (gethash w has-sink-writer) t))
+            (unless (or (gethash w first-write)
+                        (member w (getf eff :reads) :test #'equal))
+              (setf (gethash w first-write) idx)))))
       ;; A state is provided by WANTED-ITEMS only if its first writer precedes (or is on) its first reader,
-      ;; OR (scrambled setup) the writer is a pure state setter (not a sink/draw op), no reader appears
-      ;; after its first writer, AND the state either has no neutral default or its first reader is a
-      ;; setup/RMW op rather than a draw/sink op.
+      ;; OR (scrambled setup) no writer of it is a sink/draw op, no reader appears after its first writer,
+      ;; AND the state either has no neutral default or its first reader is a setup/RMW op rather than a
+      ;; draw/sink op.
       ;; Otherwise synthesize the neutral initializer before the first reader (or report missing) so a
-      ;; trailing state write or draw-written counter (e.g. GET_REPORT, draw) is never hoisted ahead.
+      ;; trailing state write or draw-written counter (e.g. GET_REPORT, draw or GET_REPORT, CLEAR_REPORT_VALUE,
+      ;; draw) is never hoisted ahead and is judged consistently with the DAG.
       (let ((evec (coerce effs 'vector)))
         (maphash (lambda (w fw)
                    (let* ((fr (gethash w first-read))
                           (lr (gethash w last-read))
                           (fr-eff (and fr (aref evec fr)))
-                          (fw-eff (aref evec fw))
                           (fr-sink (and fr-eff
                                         (not (member w (getf fr-eff :writes) :test #'equal))
                                         (cmd-sink-effect-p fr-eff)))
-                          (fw-sink (cmd-sink-writer-p fw-eff))
+                          (any-w-sink (gethash w has-sink-writer))
                           (has-def (some #'ces-has-initial (cmd-writers-of isa-name w))))
                      (unless (and fr (< fr fw)
-                                  (or fw-sink
+                                  (or any-w-sink
                                       (and lr (< fw lr))
                                       (and has-def fr-sink)))
                        (pushnew w provided :test #'equal))))
@@ -977,9 +980,9 @@
 
   ;;; ---- 4. Independent verifier ----------------------------------------------------------------------
 
-  (defun cmdplan-verify (isa-name items &key context (check-known t))
+  (defun cmdplan-verify (isa-name items &key context (check-known t) (ignore-unknown nil))
     "Independently simulate ITEMS in ISA-NAME starting from CONTEXT and verify every effect rule:
-       - no unknown state read (when CHECK-KNOWN is true);
+       - no unknown state read (when CHECK-KNOWN is true, except states listed in IGNORE-UNKNOWN);
        - scope rules (:opens not already open, :closes matches open scope, :inside requires open scope,
          :forbids rejects open scope, no unclosed scopes at end);
        - no read of a stale :read cache;
@@ -1013,7 +1016,8 @@
               ;; 2. Known-state checks
               (when check-known
                 (dolist (r (getf eff :reads))
-                  (unless (member r (cmd-ctx-known ctx) :test #'equal)
+                  (unless (or (member r (cmd-ctx-known ctx) :test #'equal)
+                              (member r ignore-unknown :test #'equal))
                     (push (list idx plain :unknown-state r) violations))))
               ;; 3. Cache & cross-queue memory hazard checks
               (multiple-value-bind (nf ni nd) (cmd-hazards-for isa ctx eff)

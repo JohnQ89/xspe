@@ -1161,4 +1161,61 @@
 
 (format t "case 11 (#4492: CLEAR_SURFACE zeta/B/rect, stencil depth, fresh GET_REPORT, caller WFI+L2, partial RTT, RENDER_ENABLE, unknown size): ok~%")
 
+;;; ---- Case 12: Issue #4515 regressions (colour/depth at one address, consistent fresh GET_REPORT) --
+;; 12a. ZETA_OFFSET X, AOFFSET X, draw1 (depth off), AOFFSET Y, CLEAR_SURFACE 3, draw2:
+;;      CLEAR_SURFACE 3 must NOT hoist before draw1, must flush :rop-color first, and reversed order fails verifier
+(let ((st-cd (append (make-draw-goal :surface #x1000000 :size 64)
+                     '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                       (NV4097_SET_SURFACE_PITCH_Z 256)
+                       (NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
+                       (NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                       ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)
+                       (NV4097_SET_SURFACE_COLOR_AOFFSET #x1080000)
+                       (NV4097_CLEAR_SURFACE #x03)
+                       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000003) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx rep)
+      (rsx-plan-order st-cd :complete-context t)
+    (declare (ignore ctx rep))
+    (let ((draws (all-pos-of 'NV4097_DRAW_ARRAYS all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-clr (pos-of 'NV4097_CLEAR_SURFACE all)))
+      (check "colour at X then depth clear at X keeps draw1 < WAIT_FOR_IDLE < CLEAR_SURFACE 3 < draw2"
+             (and (= (length draws) 2) p-wfi p-clr
+                  (< (first draws) p-wfi p-clr (second draws))
+                  (eq (car (rsx-verify-order all)) :ok)))))
+  ;; Direct verifier check: depth clear at X followed by unflushed colour draw at X must fail verifier
+  (let* ((bad-list (append (make-draw-goal :surface #x1000000 :size 64)
+                           '((NV4097_SET_SURFACE_ZETA_OFFSET #x1000000)
+                             (NV4097_SET_SURFACE_PITCH_Z 256)
+                             (NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                             ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                             (NV4097_CLEAR_SURFACE #x03)
+                             (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))
+         (ver-bad (rsx-verify-order bad-list :check-known nil)))
+    (check "rsx-verify-order catches unflushed depth clear at X before colour draw at X"
+           (and (eq (car ver-bad) :error)
+                (some (lambda (v) (eq (third v) :dirty-cache-read)) (second ver-bad))))))
+
+;; 12b. Fresh-context GET_REPORT, CLEAR_REPORT_VALUE, draw is judged the same as GET_REPORT, draw,
+;;      and :ignore-unknown checks all non-missing resources rather than disabling :check-known globally
+(let ((st-rcd (append (make-draw-goal :surface #x1000000)
+                      '(((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                        (NV4097_GET_REPORT #x01000020)
+                        (NV4097_CLEAR_REPORT_VALUE 1)
+                        (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0)))))
+  (multiple-value-bind (all ctx rep)
+      (rsx-plan-order st-rcd :complete-context t)
+    (declare (ignore ctx))
+    (let ((p-rep (pos-of 'NV4097_GET_REPORT all))
+          (p-clr (pos-of 'NV4097_CLEAR_REPORT_VALUE all))
+          (p-drw (pos-of 'NV4097_DRAW_ARRAYS all)))
+      (check "fresh-context GET_REPORT, CLEAR_REPORT_VALUE, draw reports :report-counter missing and preserves order"
+             (and p-rep p-clr p-drw (< p-rep p-clr p-drw)
+                  (member :report-counter (getf rep :missing))
+                  (eq (car (rsx-verify-order all :ignore-unknown (getf rep :missing))) :ok)
+                  (eq (car (rsx-verify-order all)) :error))))))
+
+(format t "case 12 (#4515: colour/depth same-address overlap, consistent fresh GET_REPORT): ok~%")
+
 (format t "rsx_effects: ok~%")

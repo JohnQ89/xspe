@@ -172,6 +172,7 @@
   (JT_BEGIN    :queue :gfx :reads (:obj) :opens :batch :cost 1 :role-rank 60)
   (JT_END      :queue :gfx :reads (:obj) :closes :batch :cost 1 :role-rank 80)
   (JT_DRAW_CNT :queue :gfx :reads (:obj :mode) :writes (:cnt) :mem-writes (:v-mem) :inside :batch :cost 4 :role-rank 70)
+  (JT_CLR_CNT  :queue :gfx :reads (:obj) :writes (:cnt) :forbids (:batch) :cost 1 :role-rank 48)
   (JT_GET_CNT  :queue :gfx :reads (:obj :cnt) :mem-writes (:rep-mem) :forbids (:batch) :post-op t :cost 4 :role-rank 84))
 
 ;; Register 18 extra decoy barriers (total > 16 candidates) to verify exact bitmask DP over requirement bits
@@ -316,5 +317,31 @@
            (and (= (length drws) 2) p-fl p-in (< (first drws) p-fl p-in (second drws))
                 (eq (car (cmdplan-verify :test-dev ord)) :ok)))))
 (format t "issue #4492 core regressions (fresh reader before sink, consecutive caller barriers): ok~%")
+
+;; 9. Issue #4515 core regressions: reader before pure setter + sink writer on fresh context,
+;;    and :ignore-unknown only exempting listed missing states (not disabling :check-known globally)
+(multiple-value-bind (ord ctx rep)
+    (cmdplan-solve :test-joint '((JT_GET_CNT 0) (JT_CLR_CNT 1) (JT_BEGIN 1) (JT_DRAW_CNT 1) (JT_END 0))
+                   :complete-context t)
+  (declare (ignore ctx))
+  (let ((p-get (pos-of 'JT_GET_CNT ord))
+        (p-clr (pos-of 'JT_CLR_CNT ord))
+        (p-drw (pos-of 'JT_DRAW_CNT ord)))
+    (check "fresh-context JT_GET_CNT, JT_CLR_CNT, JT_DRAW_CNT reports :cnt in :missing and preserves order"
+           (and p-get p-clr p-drw (< p-get p-clr p-drw)
+                (member :cnt (getf rep :missing))
+                (eq (car (cmdplan-verify :test-joint ord :ignore-unknown (getf rep :missing))) :ok)
+                (eq (car (cmdplan-verify :test-joint ord)) :error)))))
+
+;; :ignore-unknown exempts :cnt alone and still catches an unrelated unknown state (:mode)
+(let ((ver-bad (cmdplan-verify :test-joint '((JT_OBJ 1) (JT_GET_CNT 0) (JT_BEGIN 1) (JT_DRAW_CNT 1) (JT_END 0))
+                               :ignore-unknown '(:cnt))))
+  (check ":ignore-unknown '(:cnt) still catches unrelated :unknown-state :mode"
+         (and (eq (car ver-bad) :error)
+              (some (lambda (v) (and (eq (third v) :unknown-state) (eq (fourth v) :mode)))
+                    (second ver-bad))
+              (notany (lambda (v) (and (eq (third v) :unknown-state) (eq (fourth v) :cnt)))
+                      (second ver-bad)))))
+(format t "issue #4515 core regressions (multi-writer fresh counter, per-resource ignore-unknown): ok~%")
 
 (format t "core_cmdplan: ok~%")

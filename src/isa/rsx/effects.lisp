@@ -1051,18 +1051,30 @@
                 ((and nm (string= nm "NV4097_CLEAR_SURFACE"))
                  (let* ((mask (or (first a) #xF0))
                         (has-c (and (integerp mask) (/= (logand mask #xF0) 0)))
-                        (has-z (and (integerp mask) (/= (logand mask #x03) 0))))
-                   (when has-c
-                     (dolist (e (rsx-active-color-entries surf-target surf-color surf-pitches surf-clip-v))
+                        (has-z (and (integerp mask) (/= (logand mask #x03) 0)))
+                        (ces (and has-c (rsx-active-color-entries surf-target surf-color surf-pitches surf-clip-v)))
+                        (ze (and has-z (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
+                        (alias-z (and ces drawn-depth
+                                      (some (lambda (e) (some (lambda (d) (rsx-range-overlaps-p e d)) drawn-depth)) ces)))
+                        (alias-c (and ze drawn-color
+                                      (some (lambda (c) (rsx-range-overlaps-p ze c)) drawn-color))))
+                   (if (and (not (cmd-tagged-p it)) (or alias-z alias-c))
+                       (let* ((eff (core::cmd-resolve-item isa it :errorp (not verify-p)))
+                              (mr (copy-list (getf eff :mem-reads)))
+                              (mw (copy-list (getf eff :mem-writes))))
+                         (when alias-z (pushnew :depth-mem mr) (pushnew :depth-mem mw))
+                         (when alias-c (pushnew :color-mem mr) (pushnew :color-mem mw))
+                         (push (cmd-tagged it :mem-reads mr :mem-writes mw) out))
+                       (push it out))
+                   (when ces
+                     (dolist (e ces)
                        (pushnew e drawn-color :test #'equal)
                        (pushnew e dirty-color :test #'equal)
                        (pushnew e rt-tex-stale :test #'equal)))
-                   (when has-z
-                     (let ((ze (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
-                       (pushnew ze drawn-depth :test #'equal)
-                       (pushnew ze dirty-depth :test #'equal)
-                       (pushnew ze rt-tex-stale :test #'equal))))
-                 (push it out))
+                   (when ze
+                     (pushnew ze drawn-depth :test #'equal)
+                     (pushnew ze dirty-depth :test #'equal)
+                     (pushnew ze rt-tex-stale :test #'equal))))
 
                 ((and nm (not (cmd-tagged-p it)) (rsx-draw-item-p it))
                  (let* ((eff (core::cmd-resolve-item isa it :errorp (not verify-p)))
@@ -1140,13 +1152,25 @@
                    (dolist (er stage-opt-reads) (pushnew er rds))
                    (when (and use-vtx-attr (search "SET_VERTEX_DATA" nm))
                      (pushnew :vtx-attr rds))
-                   ;; Record surfaces written by this draw for subsequent render-to-texture checks
-                   (dolist (e (rsx-active-color-entries surf-target eff-surf-color surf-pitches surf-clip-v))
-                     (pushnew e drawn-color :test #'equal)
-                     (pushnew e dirty-color :test #'equal)
-                     (pushnew e rt-tex-stale :test #'equal))
-                   (when zeta-writes
-                     (let ((ze (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v)))
+                   ;; Cross-kind colour/depth aliasing: if this draw's colour targets overlap a previously
+                   ;; drawn/cleared depth range (or its depth target overlaps a colour range), touch both
+                   ;; :color-mem and :depth-mem so ordering and ROP write-cache flushes stay intact.
+                   (let ((ces (rsx-active-color-entries surf-target eff-surf-color surf-pitches surf-clip-v))
+                         (ze (and (or zeta-reads zeta-writes) (rsx-depth-entry surf-zeta surf-pitch-z surf-clip-v))))
+                     (when (and ces drawn-depth
+                                (some (lambda (e) (some (lambda (d) (rsx-range-overlaps-p e d)) drawn-depth)) ces))
+                       (pushnew :depth-mem mr)
+                       (pushnew :depth-mem mw))
+                     (when (and ze drawn-color
+                                (some (lambda (c) (rsx-range-overlaps-p ze c)) drawn-color))
+                       (pushnew :color-mem mr)
+                       (when zeta-writes (pushnew :color-mem mw)))
+                     ;; Record surfaces written by this draw for subsequent render-to-texture & alias checks
+                     (dolist (e ces)
+                       (pushnew e drawn-color :test #'equal)
+                       (pushnew e dirty-color :test #'equal)
+                       (pushnew e rt-tex-stale :test #'equal))
+                     (when zeta-writes
                        (pushnew ze drawn-depth :test #'equal)
                        (pushnew ze dirty-depth :test #'equal)
                        (pushnew ze rt-tex-stale :test #'equal)))
@@ -1205,7 +1229,8 @@
           (multiple-value-bind (filled fp-out) (rsx-fill-fp-reloads ordered last-fp)
             (when (and insert-barriers (notany #'cmd-tagged-p items))
               (let ((ver (rsx-verify-order filled :context ctx
-                                           :check-known (and complete-context (null (getf rep :missing))))))
+                                           :check-known complete-context
+                                           :ignore-unknown (getf rep :missing))))
                 (unless (eq (car ver) :ok)
                   (cmdplan-refuse "rsx-plan: planned list failed verifier: ~S" (second ver)))))
             ;; Derive persisted props directly from the final emitted command stream (including barriers & synth)
@@ -1237,11 +1262,11 @@
               (push rep reports))))
       (values all ctx (nreverse reports))))
 
-  (defun rsx-verify-order (items &key context (check-known t))
+  (defun rsx-verify-order (items &key context (check-known t) (ignore-unknown nil))
     "Independently verify RSX command list ITEMS against the declared RSX method effect model,
      applying the same sequential RSX effect annotation used by RSX-PLAN-ORDER."
     (let ((ctx (if context (copy-cmd-context context) (make-cmd-context))))
       (multiple-value-bind (annotated _)
           (rsx-annotate-stage-draws (rsx-expand-items items) ctx :verify-p t :insert-barriers nil)
         (declare (ignore _))
-        (cmdplan-verify :rsx annotated :context ctx :check-known check-known)))))
+        (cmdplan-verify :rsx annotated :context ctx :check-known check-known :ignore-unknown ignore-unknown)))))
