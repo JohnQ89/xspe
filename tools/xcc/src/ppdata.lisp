@@ -402,11 +402,11 @@ int strcasecmp(const char *a, const char *b); int strncasecmp(const char *a, con
 ")
         ("sys/types.h"
          "#include <stddef.h>
-typedef long ssize_t; typedef long off_t; typedef int pid_t; typedef unsigned mode_t; typedef unsigned uid_t; typedef unsigned gid_t; typedef long time_t; typedef long clock_t; typedef int clockid_t; typedef long suseconds_t; typedef unsigned long dev_t; typedef unsigned long ino_t; typedef unsigned long nlink_t; typedef long blksize_t; typedef long blkcnt_t;
+typedef long ssize_t; typedef long off_t; typedef int pid_t; typedef unsigned mode_t; typedef unsigned uid_t; typedef unsigned gid_t; typedef long time_t; typedef long clock_t; typedef int clockid_t; typedef long suseconds_t; typedef unsigned long dev_t; typedef unsigned long ino_t; typedef unsigned long nlink_t; typedef long blksize_t; typedef long blkcnt_t; typedef int key_t;
 ")
         ("unistd.h"
          "#include <sys/types.h>
-ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, size_t n); ssize_t pread(int fd, void *b, size_t n, off_t o); ssize_t pwrite(int fd, const void *b, size_t n, off_t o); int close(int fd); off_t lseek(int fd, off_t o, int w); int ftruncate(int fd, off_t l); int truncate(const char *p, off_t l); int fsync(int fd); int fdatasync(int fd); int pipe(int fd[2]); int dup(int fd); int dup2(int a, int b); pid_t fork(void); int execv(const char *p, char *const a[]); int execvp(const char *f, char *const a[]); _Noreturn void _exit(int s); pid_t getpid(void); pid_t getppid(void); uid_t getuid(void); int pause(void); int setpgid(pid_t p, pid_t g); uid_t geteuid(void); gid_t getgid(void); gid_t getegid(void); int isatty(int fd); int access(const char *p, int m); int unlink(const char *p); int rmdir(const char *p); int chdir(const char *p); char *getcwd(char *b, size_t n); ssize_t readlink(const char *restrict p, char *restrict b, size_t n); unsigned sleep(unsigned s); int usleep(unsigned u); long sysconf(int n); long pathconf(const char *p, int n); long fpathconf(int fd, int n); long syscall(long n, ...); unsigned alarm(unsigned s);
+ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, size_t n); ssize_t pread(int fd, void *b, size_t n, off_t o); ssize_t pwrite(int fd, const void *b, size_t n, off_t o); int close(int fd); off_t lseek(int fd, off_t o, int w); int ftruncate(int fd, off_t l); int truncate(const char *p, off_t l); int fsync(int fd); int fdatasync(int fd); int pipe(int fd[2]); int dup(int fd); int dup2(int a, int b); pid_t fork(void); int execv(const char *p, char *const a[]); int execvp(const char *f, char *const a[]); _Noreturn void _exit(int s); pid_t getpid(void); int gethostname(char *b, size_t n); pid_t getppid(void); uid_t getuid(void); int pause(void); int setpgid(pid_t p, pid_t g); uid_t geteuid(void); gid_t getgid(void); gid_t getegid(void); int isatty(int fd); int access(const char *p, int m); int unlink(const char *p); int rmdir(const char *p); int chdir(const char *p); char *getcwd(char *b, size_t n); ssize_t readlink(const char *restrict p, char *restrict b, size_t n); unsigned sleep(unsigned s); int usleep(unsigned u); long sysconf(int n); long pathconf(const char *p, int n); long fpathconf(int fd, int n); long syscall(long n, ...); unsigned alarm(unsigned s);
 #define _SC_PAGESIZE 30
 #define _SC_PAGE_SIZE 30
 #define _SC_NPROCESSORS_ONLN 84
@@ -592,6 +592,25 @@ typedef struct __dirstream DIR; struct dirent { ino_t d_ino; off_t d_off; unsign
 #define PR_SVE_VL_LEN_MASK 0xffff
 #define PR_GET_TAGGED_ADDR_CTRL 56
 ")
+        ("sys/un.h"
+         "#include <sys/socket.h>
+struct sockaddr_un { sa_family_t sun_family; char sun_path[108]; };
+")
+        ("sys/uio.h"
+         "#include <sys/socket.h>
+")
+        ("sys/ipc.h"
+         "#include <sys/types.h>
+#define IPC_PRIVATE ((key_t)0)
+#define IPC_CREAT 01000
+#define IPC_EXCL 02000
+#define IPC_RMID 0
+")
+        ("sys/shm.h"
+         "#include <sys/ipc.h>
+struct shmid_ds; int shmget(key_t k, size_t n, int f); void *shmat(int id, const void *a, int f); int shmdt(const void *a); int shmctl(int id, int c, struct shmid_ds *b);
+#define SHM_RDONLY 010000
+")
         ("sys/sysmacros.h"
          "#include <sys/types.h>
 #define major(d) ((unsigned)(((unsigned long long)(d) >> 8 & 0xfff) | ((unsigned long long)(d) >> 32 & 0xfffff000)))
@@ -739,7 +758,12 @@ typedef struct { unsigned long fds_bits[16]; } fd_set; int select(int nfds, fd_s
 #define FD_ISSET(d, s) (((s)->fds_bits[(unsigned)(d) / (8 * sizeof(unsigned long))] >> ((unsigned)(d) % (8 * sizeof(unsigned long)))) & 1UL)
 ")
         ("sys/syscall.h"
-         "#define __NR_flock 73
+         "#define __NR_shmget 29
+#define __NR_shmat 30
+#define __NR_shmctl 31
+#define __NR_uname 63
+#define __NR_shmdt 67
+#define __NR_flock 73
 #define __NR_fchmod 91
 #define __NR_getuid 102
 #define __NR_setpgid 109
@@ -747,6 +771,11 @@ typedef struct { unsigned long fds_bits[16]; } fd_set; int select(int nfds, fd_s
 #define __NR_futex 202
 #define __NR_sched_setaffinity 203
 #define __NR_memfd_create 319
+#define SYS_shmget __NR_shmget
+#define SYS_shmat __NR_shmat
+#define SYS_shmctl __NR_shmctl
+#define SYS_uname __NR_uname
+#define SYS_shmdt __NR_shmdt
 #define SYS_flock __NR_flock
 #define SYS_fchmod __NR_fchmod
 #define SYS_getuid __NR_getuid
@@ -801,6 +830,13 @@ typedef unsigned int socklen_t; typedef unsigned short sa_family_t; struct socka
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
+#define SCM_RIGHTS 1
+struct cmsghdr { size_t cmsg_len; int cmsg_level; int cmsg_type; };
+#define CMSG_ALIGN(n) (((n) + 7) & ~(size_t)7)
+#define CMSG_LEN(n) (sizeof(struct cmsghdr) + (n))
+#define CMSG_SPACE(n) (sizeof(struct cmsghdr) + CMSG_ALIGN(n))
+#define CMSG_DATA(c) ((unsigned char *)((struct cmsghdr *)(c) + 1))
+#define CMSG_FIRSTHDR(m) ((m)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(m)->msg_control : (struct cmsghdr *)0)
 ")
         ("netinet/in.h"
          "#include <sys/socket.h>

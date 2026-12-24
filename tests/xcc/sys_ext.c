@@ -5,7 +5,8 @@
  *   B2: mmap, mprotect, mincore, munmap, memfd_create (file-backed mmap)
  *   B4: nanosleep, sigprocmask (SIG_BLOCK / SIG_UNBLOCK), sigaction (SA_SIGINFO)
  *   B5: ioctl (FIONREAD on pipe), syscall (SYS_gettid), sysconf (_SC_PAGESIZE), getuid,
- *       flock (two openers of one file), fchmod */
+ *       flock (two openers of one file), fchmod, gethostname
+ *   B8: what the raw X11 window asks for: shared memory of System V, a descriptor sent over a socket */
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -18,9 +19,13 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/shm.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/uio.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -299,10 +304,67 @@ main(int argc, char **argv)
 
 	/* a device's number and its two parts, as Linux lays them out in 64 bits */
 	if (major((dev_t)0xe201) != 226 || minor((dev_t)0xe201) != 1 || makedev(226, 1) != 0xe201)
-		return fail(58, "a small device number");
+		return fail(60, "a small device number");
 	if (major((dev_t)0x1234567890abcdef) != 0x12345bcd || minor((dev_t)0x1234567890abcdef) != 0x67890aef ||
 	    makedev(0x12345bcd, 0x67890aef) != 0x1234567890abcdef)
-		return fail(59, "a large device number");
+		return fail(61, "a large device number");
+
+	/* System V's shared memory: marked for removal while attached, it lives until the last detach */
+	{
+		int id = shmget(IPC_PRIVATE, 8192, IPC_CREAT | 0600);
+		char *m, *m2;
+
+		if (id < 0)
+			return fail(62, "shmget");
+		m = shmat(id, NULL, 0);
+		m2 = shmat(id, NULL, SHM_RDONLY);
+		if (shmctl(id, IPC_RMID, NULL) != 0)
+			return fail(63, "shmctl IPC_RMID");
+		if (m == (char *)-1 || m2 == (char *)-1 || m == m2)
+			return fail(64, "shmat");
+		memcpy(m + 4096, "shared", 7);
+		if (strcmp(m2 + 4096, "shared") != 0)
+			return fail(65, "the second view of the shared memory");
+		if (shmdt(m) != 0 || shmdt(m2) != 0)
+			return fail(66, "shmdt");
+		errno = 0;
+		if (shmdt(m) != -1 || errno != EINVAL)
+			return fail(67, "shmdt of what is not attached");
+	}
+	/* a pipe's write end sent over a Unix socket, and written to by the number that arrives */
+	{
+		int sv[2], sent[2], got = -1;
+		char byte = 'x', c = 0;
+		union { char b[CMSG_SPACE(sizeof(int))]; size_t align; } u;
+		struct iovec io = {&byte, 1};
+		struct msghdr h = {0};
+
+		if (sizeof(struct sockaddr_un) != 110 || CMSG_LEN(4) != 20 || CMSG_SPACE(4) != 24)
+			return fail(68, "the layout of a control message");
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0 || pipe(sent) != 0)
+			return fail(69, "socketpair");
+		memset(&u, 0, sizeof u);
+		h.msg_iov = &io;
+		h.msg_iovlen = 1;
+		h.msg_control = u.b;
+		h.msg_controllen = sizeof u.b;
+		CMSG_FIRSTHDR(&h)->cmsg_level = SOL_SOCKET;
+		CMSG_FIRSTHDR(&h)->cmsg_type = SCM_RIGHTS;
+		CMSG_FIRSTHDR(&h)->cmsg_len = CMSG_LEN(sizeof(int));
+		memcpy(CMSG_DATA(CMSG_FIRSTHDR(&h)), &sent[1], sizeof(int));
+		if (sendmsg(sv[0], &h, 0) != 1)
+			return fail(70, "sendmsg with a descriptor");
+		memset(&u, 0, sizeof u);
+		if (recvmsg(sv[1], &h, 0) != 1 || CMSG_FIRSTHDR(&h) == NULL ||
+		    CMSG_FIRSTHDR(&h)->cmsg_type != SCM_RIGHTS)
+			return fail(71, "recvmsg with a descriptor");
+		memcpy(&got, CMSG_DATA(CMSG_FIRSTHDR(&h)), sizeof(int));
+		if (got < 0 || got == sent[1] || write(got, "y", 1) != 1 || read(sent[0], &c, 1) != 1 || c != 'y')
+			return fail(72, "the descriptor that arrived");
+		close(got), close(sv[0]), close(sv[1]), close(sent[0]), close(sent[1]);
+	}
+	if (gethostname(buf, sizeof buf) != 0 || buf[0] == 0)
+		return fail(73, "gethostname");
 
 	puts("sys_ext ok");
 	return 0;

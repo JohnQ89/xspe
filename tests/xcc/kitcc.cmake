@@ -48,7 +48,7 @@ set(kitcc_raw "-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=tinyalsa|-DXSPE_W
 add_test(NAME kit_cc_hosts_raw_ok
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|${kitcc_raw}" ${kitcc_check})
 add_test(NAME kit_cc_hosts_xcc_id_raw_ok
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=amdgpu|-DXSPE_AUDIO_HOST=oss|-DXSPE_WINDOW_HOST=wayland_raw|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=i915" ${kitcc_check})
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=XCC|-DCHECK_HOSTS=1|-DXSPE_GPU=amdgpu|-DXSPE_AUDIO_HOST=oss|-DXSPE_WINDOW_HOST=x11_raw|-DXSPE_INPUT_HOST=none|-DXSPE_MEDIA_HOST=i915" ${kitcc_check})
 add_test(NAME kit_cc_hosts_cc_syslib_ok
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DCOMPILER_ID=Clang|-DCHECK_HOSTS=1|-DXSPE_GPU=vk|-DXSPE_AUDIO_HOST=pipewire|-DXSPE_WINDOW_HOST=x11_xcb|-DXSPE_INPUT_HOST=x11_xinput|-DXSPE_MEDIA_HOST=ffmpeg" ${kitcc_check})
 add_test(NAME kit_cc_hosts_xcc_hybrid_syslib_ok

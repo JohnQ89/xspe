@@ -28,6 +28,7 @@
 #include <sys/auxv.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/shm.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/select.h>
@@ -683,6 +684,46 @@ int
 fchmod(int fd, mode_t m)
 {
 	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_fchmod, fd, m, 0, 0, 0));
+}
+
+/* System V's shared memory, what the raw X11 window (MIT-SHM) asks of it: Linux's calls */
+int
+shmget(key_t k, size_t n, int f)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_shmget, k, (long long)n, f, 0, 0));
+}
+
+void *
+shmat(int id, const void *a, int f)
+{
+	return (void *)(uintptr_t)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_shmat, id, (long long)(uintptr_t)a, f, 0, 0));
+}
+
+int
+shmdt(const void *a)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_shmdt, (long long)(uintptr_t)a, 0, 0, 0, 0));
+}
+
+int
+shmctl(int id, int c, struct shmid_ds *b)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_shmctl, id, c, (long long)(uintptr_t)b, 0, 0));
+}
+
+int
+gethostname(char *b, size_t n)
+{
+	char u[6][65]; /* Linux's struct utsname: the second is the machine's name on the network */
+
+	if (proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_uname, (long long)(uintptr_t)u, 0, 0, 0, 0)) < 0)
+		return -1;
+	if (strlen(u[1]) >= n) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	strcpy(b, u[1]);
+	return 0;
 }
 
 uid_t

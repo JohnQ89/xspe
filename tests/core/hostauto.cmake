@@ -174,10 +174,11 @@ check_refused(lv2-cpu "${lv2};-DTEST_CPU=x86" "XSPE_PLATFORM=lv2 needs XSPE_HOST
 check_refused(lv2-gpu "${lv2};-DTEST_GPU=vk" "XSPE_PLATFORM=lv2 needs XSPE_GPU=sw, not vk")
 check_refused(lv2-parts "${lv2};-DTEST_NO_PARTS=1" "does not say which parts of guest memory the machine uses")
 
-# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): selects raw wayland_raw (no libwayland linked) + self-contained hosts (pure-Lisp media!)
+# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): self-contained hosts (pure-Lisp media!), and raw X11, as the raw Wayland
+# window includes <drm/drm.h>, which xcc does not have
 check_hosts(linux-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DTEST_CC_ID=XCC;${yes_sdl};${yes_wl}"
-    "HOSTS: win=wayland_raw in=(evdev|none) aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
+    "HOSTS: win=x11_raw in=x11_raw(_xi2)? aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
 
 # Linux with XSPE_KIT_CC=xcc (dynamic model with SDL3 installed, no Wayland): still resolves exclusively to self-contained backends
 check_hosts(linux-kitcc-xcc-raw
