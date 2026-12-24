@@ -11,6 +11,11 @@
 ;;;; they may differ between versions of the console's library.
 ;;;; A part of them, the texture formats among them, comes from Nouveau (Mesa, MIT).
 ;;;; Sources: docs/refs.md [EGLANTINE].
+;;;;
+;;;; UNVERIFIED (Liz, 2026-12-23): the names, types and values below, and the hooks' :nvn-ret and :nvn-args, are taken over
+;;;; as they stand. Checked is only that each hook's types agree with its :args and :ret in number and ABI class. Whoever
+;;;; reads a value from here for anything but a log checks it first against a program or a second source, and says so
+;;;; beside it.
 
 (in-package :sys.nx.nvn)
 

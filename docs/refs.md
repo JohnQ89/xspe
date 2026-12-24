@@ -1880,7 +1880,8 @@ they belong to.
   VTX-HLE tables of Vortex727's FUKKO and what they take from h1k421 and from
   seedds' nxnative (https://github.com/seedds/nxnative, MIT); a part, the
   texture formats among them, is derived from Nouveau in Mesa (MIT). Given by
-  Liz on 2026-12-23 as a table, not read here file by file: the names and types
+  Liz on 2026-12-23 as a table, not read here file by file and **unverified**:
+  the names and types
   of the graphics library's calls and the values of its enums,
   src/sys/nx/nvn/types.lisp and the hooks' :nvn-args and :nvn-ret.
 - **[SCARLETNX]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
