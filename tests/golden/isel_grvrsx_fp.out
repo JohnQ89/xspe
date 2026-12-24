@@ -23,3 +23,4 @@ a fetch: refused, reason 1: sample
 a gather: refused, reason 1: sample
 a size: refused, reason 1: sample
 a level's number: refused, reason 1: sample
+int-as-float TEV on rsx-fp: 16/16 bit-exact, 131 slots
