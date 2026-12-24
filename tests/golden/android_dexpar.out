@@ -1,0 +1,330 @@
+;;;; java.lisp - Java classes of java, their methods' bodies in DEX constructs (tools/dexpar).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; From a test [DEXFMT] [DEX039].
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
+
+(in-package :os.android)
+
+(java-class "Ljava/io/InputStream;" (:foreign 1) (:todo "read" "()I" () ()))
+(java-class "Ljava/lang/Enum;"
+  (:foreign 1)
+  (:todo "<init>" "(Ljava/lang/String;I)V" (a0 a1) ())
+  (:todo "valueOf" "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" (a0 a1) ()))
+(java-class "Ljava/lang/Integer;"
+  (:foreign 1)
+  (:todo "intValue" "()I" () ())
+  (:todo "valueOf" "(I)Ljava/lang/Integer;" (a0) ()))
+(java-class "Ljava/lang/Object;" (:foreign 1) (:todo "<init>" "()V" () ()))
+(java-class "Ljava/lang/Record;" (:foreign 1) (:todo "<init>" "()V" () ()))
+(java-class "Ljava/lang/String;"
+  (:foreign 1)
+  (:todo "format" "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;" (a0 a1) ())
+  (:todo "length" "()I" () ()))
+(java-class "Ljava/lang/StringBuilder;"
+  (:foreign 1)
+  (:todo "<init>" "()V" () ())
+  (:todo "append" "(C)Ljava/lang/StringBuilder;" (a0) ())
+  (:todo "append" "(I)Ljava/lang/StringBuilder;" (a0) ())
+  (:todo "append" "(Ljava/lang/String;)Ljava/lang/StringBuilder;" (a0) ())
+  (:todo "toString" "()Ljava/lang/String;" () ()))
+(java-class "Ljava/util/ArrayList;"
+  (:foreign 1)
+  (:todo "<init>" "()V" () ())
+  (:todo "<init>" "(I)V" (a0) ())
+  (:todo "add" "(Ljava/lang/Object;)Z" (a0) ())
+  (:todo "iterator" "()Ljava/util/Iterator;" () ()))
+(java-class "Ljava/util/Collection;" (:foreign 1) (:todo "iterator" "()Ljava/util/Iterator;" () ()))
+(java-class "Ljava/util/Collections;"
+  (:foreign 1)
+  (:todo "sort" "(Ljava/util/List;Ljava/util/Comparator;)V" (a0 a1) ()))
+(java-class "Ljava/util/Iterator;"
+  (:foreign 1)
+  (:todo "hasNext" "()Z" () ())
+  (:todo "next" "()Ljava/lang/Object;" () ()))
+(java-class "Ljava/util/List;" (:foreign 1) (:todo "iterator" "()Ljava/util/Iterator;" () ()))
+;;;; p.lisp - Java classes of p, their methods' bodies in DEX constructs (tools/dexpar).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; From a test [DEXFMT] [DEX039].
+;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
+
+(in-package :os.android)
+
+(java-class "Lp/Extra;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "p/Extra.java")
+  (:field "TABLE" "[I" (:static :final))
+  (:field "seen" "Ljava/util/ArrayList;" (:final))
+  (:field "lock" "Ljava/lang/Object;")
+  (:method "<init>" "()V" () (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
+    (java-set-field "seen" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
+  (:method "pick" "(I)I" (k) ()
+    (java-return (block switch-1
+                   (let ((%switch-2 k))
+                     (tagbody
+                       (dex-sparse-switch %switch-2 ((1 2) case-3) ((3) case-4) (:default case-5))
+                       case-3
+                       (return-from switch-1 10)
+                       case-4
+                       (let ((v (dex-mul-int k 2))) (return-from switch-1 v))
+                       case-5
+                       (return-from switch-1 0))))))
+  (:method "set" "(I)V" (k) ()
+    (block break-1
+      (let ((%switch-2 k))
+        (tagbody
+          (dex-sparse-switch %switch-2 ((1) case-3) (:default case-4))
+          case-3
+          (java-set-field "lock" "Ljava/lang/Object;" 0)
+          (return-from break-1)
+          case-4
+          (return-from break-1)))))
+  (:method "folded" "(I)Ljava/lang/String;" (n) () (java-return (java-string "ab" ("I" n) "cd")))
+  (:method "maybe" "(Z)Ljava/lang/Integer;" (b) ()
+    (java-return (if (dex-if-nez b)
+                   (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" 1)
+                   0)))
+  (:method "copy" "()[I" () ()
+    (java-return (dex-check-cast "[I" (dex-invoke-virtual (dex-sget-object :self "TABLE" "[I") "[I" "clone"
+                                        "()Ljava/lang/Object;"))))
+  (:method "count" "([Ljava/lang/Object;)I" (a) (:static :varargs) (java-return (dex-array-length a)))
+  (:method "counts" "()I" () ()
+    (java-return (dex-add-int
+                   (dex-invoke-static :self "count" "([Ljava/lang/Object;)I"
+                     (java-array "[Ljava/lang/Object;"))
+                   (dex-invoke-static :self "count" "([Ljava/lang/Object;)I"
+                     (java-array "[Ljava/lang/Object;"
+                       (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" 1)
+                       (dex-const-string "two"))))))
+  (:method "close" "(Ljava/io/InputStream;)V" (in) ()
+    (dex-try-with ((s in))
+      (dex-invoke-virtual s "Ljava/io/InputStream;" "read" "()I")
+      (:finally (java-set-field "lock" "Ljava/lang/Object;" 0))))
+  (:method "guard" "()V" () ()
+    (let ((%monitor-1 (java-field "lock" "Ljava/lang/Object;")))
+      (dex-monitor-enter %monitor-1)
+      (unwind-protect
+        (dex-invoke-virtual (java-field "seen" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
+          "(Ljava/lang/Object;)Z"
+          (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" 1))
+        (dex-monitor-exit %monitor-1))))
+  (:method "sort" "(Ljava/util/ArrayList;)V" (l) ()
+    (dex-invoke-static "Ljava/util/Collections;" "sort" "(Ljava/util/List;Ljava/util/Comparator;)V" l
+      (dex-invoke-custom "Ljava/util/Comparator;" "compare" "(Ljava/lang/Object;Ljava/lang/Object;)I"
+        (:invoke-static :self "lambda$sort$0" "(Ljava/lang/String;Ljava/lang/String;)I"))))
+  (:method "list" "()Ljava/lang/Object;" () () (java-return (java-new "Lp/Extra$1;" "(Lp/Extra;I)V" this 4)))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "TABLE" "[I" (java-array "[I" 1 2 3)))
+  (:method "lambda$sort$0" "(Ljava/lang/String;Ljava/lang/String;)I" (a b) (:private :static :synthetic)
+    (java-return (dex-sub-int (dex-invoke-virtual a "Ljava/lang/String;" "length" "()I")
+                   (dex-invoke-virtual b "Ljava/lang/String;" "length" "()I")))))
+(java-class "Lp/Extra$Shape;"
+  (:super "Ljava/lang/Object;" :access (:static :abstract :interface) :source "p/Extra.java"
+    :outer "Lp/Extra;")
+  (:method "sides" "()I" () (:public :abstract))
+  (:method "kind" "()Ljava/lang/String;" () (:public) (java-return (dex-const-string "shape"))))
+(java-class "Lp/Extra$Point;"
+  (:super "Ljava/lang/Record;" :interfaces ("Lp/Extra$Shape;") :access (:static :final) :source "p/Extra.java"
+    :outer "Lp/Extra;")
+  (:field "x" "I" (:private :final))
+  (:field "y" "I" (:private :final))
+  (:method "<init>" "(II)V" (x y) (:constructor) (dex-invoke-direct this "Ljava/lang/Record;" "<init>" "()V"))
+  (:method "sides" "()I" () (:public) (java-return (dex-add-int (java-field "x" "I") (java-field "y" "I")))))
+(java-class "Lp/Extra$Op;"
+  (:super "Ljava/lang/Enum;" :access (:static :enum) :source "p/Extra.java" :outer "Lp/Extra;")
+  (:field "ADD" "Lp/Extra$Op;" (:public :static :final :enum))
+  (:field "sign" "Ljava/lang/String;" (:final))
+  (:field "$VALUES" "[Lp/Extra$Op;" (:private :static :final :synthetic))
+  (:method "<init>" "(Ljava/lang/String;ILjava/lang/String;)V" (%name %ordinal s) (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V")
+    (java-set-field "sign" "Ljava/lang/String;" s))
+  (:method "apply" "(II)I" (a b) (:abstract))
+  (:method "values" "()[Lp/Extra$Op;" () (:public :static)
+    :form
+    (dex-check-cast "[Lp/Extra$Op;"
+      (dex-invoke-virtual (dex-sget-object :self "$VALUES" "[Lp/Extra$Op;") "[Lp/Extra$Op;" "clone"
+        "()Ljava/lang/Object;")))
+  (:method "valueOf" "(Ljava/lang/String;)Lp/Extra$Op;" (name) (:public :static)
+    :form
+    (dex-check-cast
+      :self (dex-invoke-static "Ljava/lang/Enum;" "valueOf"
+              "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" (dex-const-class :self) name)))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "ADD"
+      :self (java-new "Lp/Extra$Op$1;" "(Ljava/lang/String;ILjava/lang/String;)V" (dex-const-string "ADD") 0
+              (dex-const-string "+")))
+    (let ((%values (dex-new-array "[Lp/Extra$Op;" 1)))
+      (dex-aput-object %values 0 (dex-sget-object :self "ADD" :self))
+      (dex-sput-object :self "$VALUES" "[Lp/Extra$Op;" %values))))
+(java-class "Lp/Extra$Op$1;"
+  (:super "Lp/Extra$Op;" :source "p/Extra.java")
+  (:method "<init>" "(Ljava/lang/String;)V" (s) (:constructor)
+    (dex-invoke-direct this "Lp/Extra$Op;" "<init>" "(Ljava/lang/String;ILjava/lang/String;)V" %name %ordinal
+      s))
+  (:method "apply" "(II)I" (a b) () (java-return (dex-add-int a b))))
+(java-class "Lp/Extra$1;"
+  (:super "Ljava/util/ArrayList;" :source "p/Extra.java")
+  (:field "this$0" "Lp/Extra;" (:final :synthetic))
+  (:field "extra" "I")
+  (:method "<init>" "(Lp/Extra;I)V" (%outer arg0) (:constructor)
+    (java-set-field "this$0" "Lp/Extra;" %outer)
+    (dex-invoke-direct this "Ljava/util/ArrayList;" "<init>" "(I)V" arg0)))
+(java-class "Lp/Shapes;"
+  (:super "Ljava/lang/Object;" :access (:public) :source "p/Shapes.java")
+  (:field "K" "I" (:static :final) 3)
+  (:field "count" "I")
+  (:field "next" "Lp/Shapes;")
+  (:method "<init>" "(I)V" (c) (:public :constructor)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
+    (java-set-field "count" "I" c))
+  (:method "sum" "([I)I" (xs) (:public)
+    (let ((s 0))
+      (java-for-each (x "[I" xs) (when (dex-if-ltz x) (return-from continue)) (setq s (dex-add-int s x)))
+      (java-return s)))
+  (:method "label" "(I)Ljava/lang/String;" (k) (:public)
+    (block break-1
+      (let ((%switch-2 k))
+        (tagbody
+          (dex-sparse-switch %switch-2 ((1) case-3) ((2) case-4) (:default case-5))
+          case-3
+          (java-return (dex-const-string "one"))
+          case-4
+          (java-return (dex-const-string "two"))
+          case-5
+          (java-return (dex-const-string "many"))))))
+  (:method "task" "(I)Ljava/lang/Runnable;" (n) (:public)
+    (java-return (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
+                   (:invoke-direct :self "lambda$task$0" "(I)V") this n)))
+  (:todo "open" "(Ljava/lang/String;)J" (path) (:public :native))
+  (:method "widen" "(I)J" (a) () (java-return (dex-add-long (dex-int-to-long a) 1)))
+  (:method "last" "()Lp/Shapes;" () ()
+    (java-return (if (dex-if-eqz (java-field "next" :self))
+                   this
+                   (dex-invoke-virtual (java-field "next" :self) :self "last" "()Lp/Shapes;"))))
+  (:method "pairs" "(I)I" (n) ()
+    (let ((k 0))
+      (let* ((i 0))
+        (java-loop ((dex-if-lt i n) (setq i (dex-add-int i 1)))
+          (when (dex-if-eq i 7) (return-from break))
+          (setq k (dex-add-int k 1))))
+      (let* ((i-2 0))
+        (block break-5
+          (loop
+            (unless (dex-if-lt i-2 n) (return-from break-5))
+            (block continue-6
+              (java-loop ((dex-if-gt k i-2))
+                (when (dex-if-eq k 9) (return-from continue-6))
+                (setq k (dex-sub-int k 1))))
+            (setq i-2 (dex-add-int i-2 1)))))
+      (java-return k)))
+  (:method "text" "(Ljava/util/ArrayList;Ljava/lang/Object;)Ljava/lang/String;" (names o) ()
+    :form
+    (let ((t% 0))
+      (block method
+        (let ((s (java-string "n=" ("I" (java-field "count" "I")) ("C" 46))))
+          (java-for-each (x "Ljava/util/ArrayList;" names :as "Ljava/lang/String;" :by dex-invoke-virtual)
+            (setq s (java-string ("Ljava/lang/String;" s) ("Ljava/lang/String;" x))))
+          (when (java-instance t% "Ljava/lang/String;" o)
+            (java-return (dex-invoke-static "Ljava/lang/String;" "format"
+                           "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;" (dex-const-string "%s")
+                           (java-array "[Ljava/lang/Object;" t% (java-array "[B" 1 2)))))
+          (java-return s)))))
+  (:method "total" "(Ljava/util/Collection;Ljava/util/List;)J" (c l) ()
+    (let ((t% (dex-int-to-long 0)))
+      (let ((%iterator-3 (dex-invoke-interface c "Ljava/util/Collection;" "iterator" "()Ljava/util/Iterator;"))
+            (x 0))
+        (block break-1
+          (loop
+            (unless (dex-if-nez (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "hasNext" "()Z"))
+              (return-from break-1))
+            (setq x (dex-int-to-long (dex-invoke-virtual
+                                       (dex-check-cast "Ljava/lang/Integer;"
+                                         (dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next"
+                                           "()Ljava/lang/Object;")) "Ljava/lang/Integer;" "intValue" "()I")))
+            (block continue-2 (setq t% (dex-add-long t% x))))))
+      (java-for-each (o "Ljava/util/List;" l) (setq t% (dex-add-long t% 1)))
+      (java-return t%)))
+  (:method "lambda$task$0" "(I)V" (n) (:private :synthetic)
+    (let ((%value-1 n)) (java-set-field "count" "I" %value-1) %value-1)))
+(java-class "Lp/Shapes$Inner;"
+  (:super "Ljava/lang/Object;" :source "p/Shapes.java" :outer "Lp/Shapes;")
+  (:field "this$0" "Lp/Shapes;" (:final :synthetic))
+  (:method "<init>" "(Lp/Shapes;)V" (%outer) (:constructor)
+    (java-set-field "this$0" "Lp/Shapes;" %outer)
+    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "get" "()I" () ()
+    (java-return (dex-iget (java-field "this$0" "Lp/Shapes;") "Lp/Shapes;" "count" "I"))))
+(java-class "Lp/Shapes$Mode;"
+  (:super "Ljava/lang/Enum;" :access (:static :final :enum) :source "p/Shapes.java" :outer "Lp/Shapes;")
+  (:field "A" "Lp/Shapes$Mode;" (:public :static :final :enum))
+  (:field "B" "Lp/Shapes$Mode;" (:public :static :final :enum))
+  (:field "$VALUES" "[Lp/Shapes$Mode;" (:private :static :final :synthetic))
+  (:method "<init>" "(Ljava/lang/String;I)V" (%name %ordinal) (:private :constructor)
+    (dex-invoke-direct this "Ljava/lang/Enum;" "<init>" "(Ljava/lang/String;I)V"))
+  (:method "values" "()[Lp/Shapes$Mode;" () (:public :static)
+    :form
+    (dex-check-cast "[Lp/Shapes$Mode;"
+      (dex-invoke-virtual (dex-sget-object :self "$VALUES" "[Lp/Shapes$Mode;") "[Lp/Shapes$Mode;" "clone"
+        "()Ljava/lang/Object;")))
+  (:method "valueOf" "(Ljava/lang/String;)Lp/Shapes$Mode;" (name) (:public :static)
+    :form
+    (dex-check-cast
+      :self (dex-invoke-static "Ljava/lang/Enum;" "valueOf"
+              "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;" (dex-const-class :self) name)))
+  (:method "<clinit>" "()V" () (:static :constructor)
+    (dex-sput-object :self "A" :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "A") 0))
+    (dex-sput-object :self "B" :self (java-new :self "(Ljava/lang/String;I)V" (dex-const-string "B") 1))
+    (let ((%values (dex-new-array "[Lp/Shapes$Mode;" 2)))
+      (dex-aput-object %values 0 (dex-sget-object :self "A" :self))
+      (dex-aput-object %values 1 (dex-sget-object :self "B" :self))
+      (dex-sput-object :self "$VALUES" "[Lp/Shapes$Mode;" %values))))
+(java-class "Lp/Shapes$Named;"
+  (:super "Ljava/lang/Object;" :access (:static :abstract) :source "p/Shapes.java" :outer "Lp/Shapes;")
+  (:method "<init>" "()V" () (:constructor) (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:method "name" "()Ljava/lang/String;" () (:abstract))
+  (:method "clear" "()V" () ()))
+
+(in-package :os.android)
+
+(java-imports ("java/lang/" "Enum" "Object" "String") ("p/q/" "Base" "Box"))
+(java-class "~Box;"
+  (:super "~Base;" :access (:public) :source t)
+  (:consts ("A" 1) ("B" 2))
+  (:sconsts ("NAME" "~Box;") ("OTHER" "o"))
+  (:fields "I" (:private) "x" "y")
+  (:field "count" "I" (:private :static))
+  (:field "that" "~Box;" (:private))
+  (:super-init "(~Box;)V" (that))
+  (:get "getX" "x")
+  (:method "getThat" "()~Box;" () (:protected) (java-return (java-field "that" :self)))
+  (:set "setX" "x" v)
+  (:delegate "size" "(I)I" (n) "that")
+  (:delegate-i "run" "()V" () "that")
+  (:method "use" "(~Object;)V" (o) (:public :static)
+    (let ((c (java-sget "count")))
+      (java-sput "count" (dex-add-int c 1))
+      (java-static "hide" c)
+      (java-self "getX" o)
+      (dex-invoke-virtual o "~Base;" "getX" "()I")))
+  (:method "hide" "(I)V" (v) (:private :static))
+  (:method "again" "()V" () (:private))
+  (:method "both" "()V" () (:public) (java-self "again" this))
+  (:stub "open" "(~String;J)V" (:public :native))
+  (:stub "shut" "()V"))
+(java-class "Lp/q/Color;"
+  (:super "~Enum;" :access (:public :final :enum) :source t)
+  (:enums "RED" "GREEN")
+  (:enum-methods))
+dexpar: block/B.java:1: not parsed: text blocks
+dexpar: ident/B.java:1: not parsed: non-ASCII identifiers
+dexpar: under/B.java:1: not parsed: the name `_`
+dexpar: record/B.java:1: not parsed: record patterns
+dexpar: isect/B.java:1: not parsed: intersection casts
+dexpar: paren/B.java:1: a `(` is not closed
+dexpar: name/B.java:1: the name undefined is not known
+dexpar: field/B.java:1: no class nowhere
+dexpar: method/B.java:1: no method nothing
+dexpar: type/B.java:1: the type Missing is not known
+dexpar: 0 failures
+[exit 0]

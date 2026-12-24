@@ -9,7 +9,7 @@
 ;;;;      header, string_ids, type_ids, proto_ids, method_ids, class_defs, class_data_item,
 ;;;;      and code_item; executed by DEX-EXEC-METHOD (Dalvik 039 arithmetic/const/move/branch/ret).
 ;;;;   2. Declarative (defjava-class / defjava-field / defjava / defjava-todo) forms generated
-;;;;      by tools/dexpar/jsrc.java under src/os/android/java/*.lisp.
+;;;;      by tools/dexpar under src/os/android/java/*.lisp.
 
 (in-package :os.android)
 

@@ -1,7 +1,7 @@
 ;;;; defjava.lisp - the short forms of src/os/android/java: a class as one form, and the Java shapes of its bodies
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; tools/dexpar/jsrc.java writes each class as one JAVA-CLASS. It says once what its members share, and its
+;;;; tools/dexpar writes each class as one JAVA-CLASS. It says once what its members share, and its
 ;;;; expansion is the DEFJAVA-CLASS, DEFJAVA-FIELD, DEFJAVA and DEFJAVA-TODO forms of dex.lisp:
 ;;;;
 ;;;;   (java-class "Lp/C;" (:super "Lp/S;" :access (:public) :source "p/C.java")
@@ -11,8 +11,7 @@
 ;;;;
 ;;;; A member is also said by one of the shapes of JAVA-MEMBERS (a getter, a setter, a run of constants, ...), each
 ;;;; the long member it names. A file says its imported classes once, (java-imports ("p/" "C" ...) ...), and writes
-;;;; "Lp/C;" as "~C;" in every descriptor and signature. tools/dexpar/short.py writes these short forms from
-;;;; jsrc.java's output.
+;;;; "Lp/C;" as "~C;" in every descriptor and signature. tools/dexpar/emit.lisp writes these short forms.
 ;;;;
 ;;;; In a body dex-* is one Dalvik instruction [DEX039] and java-* is a shape javac or d8 makes several of; :self is
 ;;;; the class's own descriptor. java-field, java-set-field, java-sget and java-sput take a field's type, and

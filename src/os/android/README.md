@@ -37,7 +37,7 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   words or 65536 instructions, a long, float or double in the descriptor, a method with no
   bytecode. A malformed file, or one past the tables (65536 classes and methods), is not loaded.
 - **Java classes (`java/`):** ScarletNX's Android framework ([SCARLETNX-ANDROID]: its `android.*`,
-  `org.*` and `snx.*`, 1044 Java files) translated by `tools/dexpar/jsrc.java`, one file a
+  `org.*` and `snx.*`, 1044 Java files) translated by `tools/dexpar`, one file a
   top-level library (`snx.lisp`, `org-apache.lisp`, ...), `android.*` one file a second package
   (`android-app.lisp`, `android-view.lisp`, ...). Each class is one `java-class` form
   (`defjava.lisp`): its fields and methods by name and DEX descriptor, a method's body in the Dalvik
@@ -55,9 +55,25 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   the native methods, and those the framework only calls (the JDK's). No kit loads these files yet:
   the test `android_java_read` reads them, `android_java_load` registers their classes,
   `android_java_short` compares short forms with their long ones, `android_java_run` runs a few of
-  their methods, and `android_jshort` tests `short.py`. Written again by these two commands, never by hand:
-  `java tools/dexpar/jsrc.java --out src/os/android/java --source TEXT SCARLETNX/src/android/framework`
-  and then `python3 tools/dexpar/short.py src/os/android/java`.
+  their methods, and `android_dexpar` runs `tools/dexpar` on sources the test writes.
+- **The generator (`tools/dexpar`)** is Lisp that ctil runs: it parses Java (`lex.lisp`, `parse.lisp`),
+  attributes each name and type as a compiler does (`enter.lisp`, `attr.lisp`, [JLS21]), lowers each body
+  (`lower.lisp`) and writes the short forms (`emit.lisp`). It needs no JDK: the declarations of the Java SE
+  API that the sources use are in `jdk.lisp` (*(unverified)*, see its head), and a class or member that is not
+  there, or a construct that it does not parse, is refused by name. A call that it cannot translate becomes a
+  `dex-todo` and is counted. The files of `java/` are written again by it, never by hand, from
+  `SRC` = ScarletNX's `src/android/framework` and `LIST`, a file with one `.java` path under `SRC` a line:
+
+  ```sh
+  D=$PWD/tools/dexpar
+  build/tools/ctil/ctil --set src=SRC --set files=LIST --set out=$PWD/src/os/android/java \
+    --set "source=ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID]" \
+    --eval $D/{package,lex,parse,types,enter,jdk,attr,emit,lower,main,run}.lisp
+  ```
+
+  `--set form=long` writes each method without the shapes and `--set keep=1` says every refusal of a run.
+  `same.lisp` compares two outputs form for form and `shapes.lisp` counts the shapes that an output says
+  again; the head of each gives its command.
 
 ## Supported guest ISAs and composition interface
 
