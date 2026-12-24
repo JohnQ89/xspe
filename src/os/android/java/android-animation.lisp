@@ -2,17 +2,38 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
+;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(java-class "Landroid/animation/Animator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public :abstract)
-    :source "android/animation/Animator.java")
+(java-imports
+  ("android/animation/" "Animator" "Animator$AnimatorListener" "Animator$AnimatorPauseListener"
+    "AnimatorListenerAdapter" "AnimatorSet" "AnimatorSet$1" "AnimatorSet$2" "AnimatorSet$Builder"
+    "ArgbEvaluator" "FloatEvaluator" "IntEvaluator" "Keyframe" "Keyframe$Simple" "ObjectAnimator"
+    "PropertyValuesHolder" "RectEvaluator" "StateListAnimator" "TimeInterpolator" "TypeConverter"
+    "TypeEvaluator" "ValueAnimator" "ValueAnimator$AnimatorUpdateListener"
+    "ValueAnimator$DurationScaleChangeListener")
+  ("android/content/" "Context")
+  ("android/content/res/" "Resources" "Resources$NotFoundException" "XmlResourceParser")
+  ("android/graphics/" "Path" "PathMeasure" "PointF" "Rect")
+  ("android/os/" "Handler" "Looper")
+  ("android/util/" "DisplayMetrics" "Property")
+  ("android/view/" "Choreographer" "Choreographer$FrameCallback")
+  ("android/view/animation/" "AnimationUtils" "Interpolator")
+  ("java/lang/" "AssertionError" "Class" "Cloneable" "Double" "Exception" "Float" "Integer" "Long" "Math"
+    "Number" "Object" "Runnable" "RuntimeException" "String" "StringBuilder" "Throwable")
+  ("java/lang/reflect/" "Method")
+  ("java/util/" "ArrayList" "Collection" "List" "Map" "Set")
+  ("java/util/function/" "IntFunction" "ToIntFunction")
+  ("java/util/stream/" "IntStream" "Stream")
+  ("org/xmlpull/v1/" "XmlPullParser")
+  ("snx/android/" "Device"))
+(java-class "~Animator;"
+  (:super "~Object;" :interfaces ("~Cloneable;") :access (:public :abstract) :source t)
   (:field "DURATION_INFINITE" "J" (:public :static :final) -1)
-  (:field "listeners" "Ljava/util/ArrayList;")
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:field "listeners" "~ArrayList;")
+  (:super-init "()V" ())
   (:method "start" "()V" () (:public))
   (:method "cancel" "()V" () (:public))
   (:method "end" "()V" () (:public))
@@ -21,750 +42,575 @@
   (:method "isPaused" "()Z" () (:public) (java-return 0))
   (:method "getStartDelay" "()J" () (:public :abstract))
   (:method "setStartDelay" "(J)V" (start-delay) (:public :abstract))
-  (:method "setDuration" "(J)Landroid/animation/Animator;" (duration) (:public :abstract))
+  (:method "setDuration" "(J)~Animator;" (duration) (:public :abstract))
   (:method "getDuration" "()J" () (:public :abstract))
   (:method "getTotalDuration" "()J" () (:public)
-    (java-return (dex-add-long (dex-invoke-virtual this :self "getStartDelay" "()J")
-                   (dex-invoke-virtual this :self "getDuration" "()J"))))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)V" (value) (:public :abstract))
-  (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public) (java-return 0))
+    (java-return (dex-add-long (java-self "getStartDelay" this) (java-self "getDuration" this))))
+  (:method "setInterpolator" "(~TimeInterpolator;)V" (value) (:public :abstract))
+  (:method "getInterpolator" "()~TimeInterpolator;" () (:public) (java-return 0))
   (:method "isRunning" "()Z" () (:public :abstract))
-  (:method "isStarted" "()Z" () (:public) (java-return (dex-invoke-virtual this :self "isRunning" "()Z")))
-  (:method "addListener" "(Landroid/animation/Animator$AnimatorListener;)V" (listener) (:public)
-    (when (dex-if-eqz (java-field "listeners" "Ljava/util/ArrayList;"))
-      (java-set-field "listeners" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
-    (dex-invoke-virtual (java-field "listeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" listener))
-  (:method "removeListener" "(Landroid/animation/Animator$AnimatorListener;)V" (listener) (:public)
-    (when (dex-if-nez (java-field "listeners" "Ljava/util/ArrayList;"))
-      (dex-invoke-virtual (java-field "listeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-        "(Ljava/lang/Object;)Z" listener)))
-  (:method "getListeners" "()Ljava/util/ArrayList;" () (:public)
-    (java-return (java-field "listeners" "Ljava/util/ArrayList;")))
-  (:method "addPauseListener" "(Landroid/animation/Animator$AnimatorPauseListener;)V" (listener) (:public))
-  (:method "removePauseListener" "(Landroid/animation/Animator$AnimatorPauseListener;)V" (listener) (:public))
-  (:method "removeAllListeners" "()V" () (:public) (java-set-field "listeners" "Ljava/util/ArrayList;" 0))
-  (:method "setTarget" "(Ljava/lang/Object;)V" (target) (:public))
+  (:method "isStarted" "()Z" () (:public) (java-return (java-self "isRunning" this)))
+  (:method "addListener" "(~Animator$AnimatorListener;)V" (listener) (:public)
+    (when (dex-if-eqz (java-field "listeners")) (java-set-field "listeners" (java-new "~ArrayList;" "()V")))
+    (dex-invoke-virtual (java-field "listeners") "~ArrayList;" "add" "(~Object;)Z" listener))
+  (:method "removeListener" "(~Animator$AnimatorListener;)V" (listener) (:public)
+    (when (dex-if-nez (java-field "listeners"))
+      (dex-invoke-virtual (java-field "listeners") "~ArrayList;" "remove" "(~Object;)Z" listener)))
+  (:get "getListeners" "listeners")
+  (:method "addPauseListener" "(~Animator$AnimatorPauseListener;)V" (listener) (:public))
+  (:method "removePauseListener" "(~Animator$AnimatorPauseListener;)V" (listener) (:public))
+  (:method "removeAllListeners" "()V" () (:public) (java-set-field "listeners" 0))
+  (:method "setTarget" "(~Object;)V" (target) (:public))
   (:method "setupStartValues" "()V" () (:public))
   (:method "setupEndValues" "()V" () (:public))
-  (:method "clone" "()Landroid/animation/Animator;" () (:public)
+  (:method "clone" "()~Animator;" () (:public)
     (dex-try
-      (java-return (dex-check-cast
-                     :self (dex-invoke-super this "Ljava/lang/Object;" "clone" "()Ljava/lang/Object;")))
+      (java-return (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;")))
       (:catch ("Ljava/lang/CloneNotSupportedException;") e
-        (dex-throw (java-new "Ljava/lang/AssertionError;" "(Ljava/lang/Object;)V" e))))))
-(java-class "Landroid/animation/Animator$AnimatorListener;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
-    :source "android/animation/Animator.java" :outer "Landroid/animation/Animator;")
-  (:method "onAnimationStart" "(Landroid/animation/Animator;Z)V" (animation is-reverse) (:public)
-    (dex-invoke-interface this :self "onAnimationStart" "(Landroid/animation/Animator;)V" animation))
-  (:method "onAnimationEnd" "(Landroid/animation/Animator;Z)V" (animation is-reverse) (:public)
-    (dex-invoke-interface this :self "onAnimationEnd" "(Landroid/animation/Animator;)V" animation))
-  (:method "onAnimationStart" "(Landroid/animation/Animator;)V" (animation) (:public :abstract))
-  (:method "onAnimationEnd" "(Landroid/animation/Animator;)V" (animation) (:public :abstract))
-  (:method "onAnimationCancel" "(Landroid/animation/Animator;)V" (animation) (:public :abstract))
-  (:method "onAnimationRepeat" "(Landroid/animation/Animator;)V" (animation) (:public :abstract)))
-(java-class "Landroid/animation/Animator$AnimatorPauseListener;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
-    :source "android/animation/Animator.java" :outer "Landroid/animation/Animator;")
-  (:method "onAnimationPause" "(Landroid/animation/Animator;)V" (animation) (:public :abstract))
-  (:method "onAnimationResume" "(Landroid/animation/Animator;)V" (animation) (:public :abstract)))
+        (dex-throw (java-new "~AssertionError;" "(~Object;)V" e))))))
+(java-class "~Animator$AnimatorListener;"
+  (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Animator;")
+  (:method "onAnimationStart" "(~Animator;Z)V" (animation is-reverse) (:public)
+    (dex-invoke-interface this :self "onAnimationStart" "(~Animator;)V" animation))
+  (:method "onAnimationEnd" "(~Animator;Z)V" (animation is-reverse) (:public)
+    (dex-invoke-interface this :self "onAnimationEnd" "(~Animator;)V" animation))
+  (:method "onAnimationStart" "(~Animator;)V" (animation) (:public :abstract))
+  (:method "onAnimationEnd" "(~Animator;)V" (animation) (:public :abstract))
+  (:method "onAnimationCancel" "(~Animator;)V" (animation) (:public :abstract))
+  (:method "onAnimationRepeat" "(~Animator;)V" (animation) (:public :abstract)))
+(java-class "~Animator$AnimatorPauseListener;"
+  (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Animator;")
+  (:method "onAnimationPause" "(~Animator;)V" (animation) (:public :abstract))
+  (:method "onAnimationResume" "(~Animator;)V" (animation) (:public :abstract)))
 (java-class "Landroid/animation/AnimatorInflater;"
-  (:super "Ljava/lang/Object;" :access (:public) :source "android/animation/AnimatorInflater.java")
-  (:field "ANDROID" "Ljava/lang/String;" (:private :static :final)
+  (:super "~Object;" :access (:public) :source t)
+  (:field "ANDROID" "~String;" (:private :static :final)
     (dex-const-string "http://schemas.android.com/apk/res/android"))
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "loadAnimator" "(Landroid/content/Context;I)Landroid/animation/Animator;" (context id)
-      (:public :static)
+  (:super-init "()V" ())
+  (:method "loadAnimator" "(~Context;I)~Animator;" (context id) (:public :static)
     :form
     (let ((n 0))
       (block method
         (dex-try-with ((p (dex-invoke-virtual
-                            (dex-invoke-virtual context "Landroid/content/Context;" "getResources"
-                              "()Landroid/content/res/Resources;") "Landroid/content/res/Resources;"
-                            "getAnimation" "(I)Landroid/content/res/XmlResourceParser;" id)))
+                            (dex-invoke-virtual context "~Context;" "getResources" "()~Resources;")
+                            "~Resources;" "getAnimation" "(I)~XmlResourceParser;" id)))
           (let ((e 0))
             (java-loop ((and
-                          (dex-if-ne
-                            (setq e (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "next"
-                                      "()I")) (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I"))
-                          (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_DOCUMENT" "I")))))
-            (when (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I"))
-              (dex-throw (java-new "Landroid/content/res/Resources$NotFoundException;" "(Ljava/lang/String;)V"
+                          (dex-if-ne (setq e (dex-invoke-interface p "~XmlResourceParser;" "next" "()I"))
+                            (dex-sget "~XmlPullParser;" "START_TAG" "I"))
+                          (dex-if-ne e (dex-sget "~XmlPullParser;" "END_DOCUMENT" "I")))))
+            (when (dex-if-ne e (dex-sget "~XmlPullParser;" "START_TAG" "I"))
+              (dex-throw (java-new "~Resources$NotFoundException;" "(~String;)V"
                            (java-string "Animator resource ID #0x"
-                             ("Ljava/lang/String;" (dex-invoke-static "Ljava/lang/Integer;" "toHexString"
-                                                     "(I)Ljava/lang/String;" id))))))
-            (java-return (dex-invoke-static :self "read"
-                           "(Landroid/content/Context;Landroid/content/res/XmlResourceParser;)Landroid/animation/Animator;"
-                           context p)))
-          (:catch ("Ljava/lang/Exception;") ex
-            (when (java-instance n "Landroid/content/res/Resources$NotFoundException;" ex) (dex-throw n))
-            (let ((n-2 (java-new "Landroid/content/res/Resources$NotFoundException;" "(Ljava/lang/String;)V"
+                             ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;" id))))))
+            (java-return (java-static "read" context p)))
+          (:catch ("~Exception;") ex
+            (when (java-instance n "~Resources$NotFoundException;" ex) (dex-throw n))
+            (let ((n-2 (java-new "~Resources$NotFoundException;" "(~String;)V"
                          (java-string "Can't load animation resource ID #0x"
-                           ("Ljava/lang/String;" (dex-invoke-static "Ljava/lang/Integer;" "toHexString"
-                                                   "(I)Ljava/lang/String;" id))))))
-              (dex-invoke-virtual n-2 "Landroid/content/res/Resources$NotFoundException;" "initCause"
-                "(Ljava/lang/Throwable;)Ljava/lang/Throwable;" ex)
+                           ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;" id))))))
+              (dex-invoke-virtual n-2 "~Resources$NotFoundException;" "initCause" "(~Throwable;)~Throwable;"
+                ex)
               (dex-throw n-2)))))))
-  (:method "loadStateListAnimator" "(Landroid/content/Context;I)Landroid/animation/StateListAnimator;"
-      (context id) (:public :static)
+  (:method "loadStateListAnimator" "(~Context;I)~StateListAnimator;" (context id) (:public :static)
     :form
     (let ((n 0))
       (block method
         (dex-try-with ((p (dex-invoke-virtual
-                            (dex-invoke-virtual context "Landroid/content/Context;" "getResources"
-                              "()Landroid/content/res/Resources;") "Landroid/content/res/Resources;"
-                            "getAnimation" "(I)Landroid/content/res/XmlResourceParser;" id)))
-          (let ((list (java-new "Landroid/animation/StateListAnimator;" "()V")))
+                            (dex-invoke-virtual context "~Context;" "getResources" "()~Resources;")
+                            "~Resources;" "getAnimation" "(I)~XmlResourceParser;" id)))
+          (let ((list (java-new "~StateListAnimator;" "()V")))
             (let ((e 0))
-              (java-loop ((dex-if-ne
-                            (setq e (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "next"
-                                      "()I")) (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_DOCUMENT" "I")))
+              (java-loop ((dex-if-ne (setq e (dex-invoke-interface p "~XmlResourceParser;" "next" "()I"))
+                            (dex-sget "~XmlPullParser;" "END_DOCUMENT" "I")))
                 (when (or
-                        (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I"))
+                        (dex-if-ne e (dex-sget "~XmlPullParser;" "START_TAG" "I"))
                         (not (dex-if-nez (dex-invoke-virtual
-                                           (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                             "getName" "()Ljava/lang/String;") "Ljava/lang/String;" "equals"
-                                           "(Ljava/lang/Object;)Z" (dex-const-string "item")))))
+                                           (dex-invoke-interface p "~XmlResourceParser;" "getName"
+                                             "()~String;") "~String;" "equals" "(~Object;)Z"
+                                           (dex-const-string "item")))))
                   (return-from continue))
-                (let ((states (java-new "Ljava/util/ArrayList;" "()V")))
+                (let ((states (java-new "~ArrayList;" "()V")))
                   (let* ((i 0))
-                    (java-loop ((dex-if-lt i (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                               "getAttributeCount" "()I"))
+                    (java-loop ((dex-if-lt i (dex-invoke-interface p "~XmlResourceParser;" "getAttributeCount"
+                                               "()I"))
                                 (setq i (dex-add-int i 1)))
-                      (let ((name (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                    "getAttributeNameResource" "(I)I" i)))
+                      (let ((name (dex-invoke-interface p "~XmlResourceParser;" "getAttributeNameResource"
+                                    "(I)I" i)))
                         (when (or
                                 (dex-if-eqz name)
                                 (not (dex-if-nez (dex-invoke-virtual
-                                                   (dex-invoke-static "Ljava/lang/String;" "valueOf"
-                                                     "(Ljava/lang/Object;)Ljava/lang/String;"
-                                                     (dex-invoke-interface p
-                                                       "Landroid/content/res/XmlResourceParser;"
-                                                       "getAttributeName" "(I)Ljava/lang/String;" i))
-                                                   "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
+                                                   (dex-invoke-static "~String;" "valueOf"
+                                                     "(~Object;)~String;" (dex-invoke-interface p
+                                                                            "~XmlResourceParser;"
+                                                                            "getAttributeName" "(I)~String;" i))
+                                                   "~String;" "startsWith" "(~String;)Z"
                                                    (dex-const-string "state_")))))
                           (return-from continue))
-                        (dex-invoke-virtual states "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                          (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;"
-                            (if (dex-if-nez (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
+                        (dex-invoke-virtual states "~ArrayList;" "add" "(~Object;)Z"
+                          (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;"
+                            (if (dex-if-nez (dex-invoke-interface p "~XmlResourceParser;"
                                               "getAttributeBooleanValue" "(IZ)Z" i 0))
                               name
                               (dex-neg-int name)))))))
-                  (let ((depth (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getDepth"
-                                 "()I")))
+                  (let ((depth (dex-invoke-interface p "~XmlResourceParser;" "getDepth" "()I")))
                     (let ((animator 0))
                       (java-loop ((and
                                     (dex-if-ne
-                                      (setq e (dex-invoke-interface p
-                                                "Landroid/content/res/XmlResourceParser;" "next" "()I"))
-                                      (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_DOCUMENT" "I"))
+                                      (setq e (dex-invoke-interface p "~XmlResourceParser;" "next" "()I"))
+                                      (dex-sget "~XmlPullParser;" "END_DOCUMENT" "I"))
                                     (or
-                                      (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_TAG" "I"))
+                                      (dex-if-ne e (dex-sget "~XmlPullParser;" "END_TAG" "I"))
                                       (dex-if-gt
-                                        (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                          "getDepth" "()I") depth))))
+                                        (dex-invoke-interface p "~XmlResourceParser;" "getDepth" "()I") depth))))
                         (when (and
-                                (dex-if-eq e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I"))
+                                (dex-if-eq e (dex-sget "~XmlPullParser;" "START_TAG" "I"))
                                 (dex-if-eqz animator))
-                          (setq animator (dex-invoke-static :self "read"
-                                           "(Landroid/content/Context;Landroid/content/res/XmlResourceParser;)Landroid/animation/Animator;"
-                                           context p))))
+                          (setq animator (java-static "read" context p))))
                       (when (dex-if-nez animator)
-                        (dex-invoke-virtual list "Landroid/animation/StateListAnimator;" "addState"
-                          "([ILandroid/animation/Animator;)V"
+                        (dex-invoke-virtual list "~StateListAnimator;" "addState" "([I~Animator;)V"
                           (dex-invoke-interface
                             (dex-invoke-interface
-                              (dex-invoke-virtual states "Ljava/util/ArrayList;" "stream"
-                                "()Ljava/util/stream/Stream;") "Ljava/util/stream/Stream;" "mapToInt"
-                              "(Ljava/util/function/ToIntFunction;)Ljava/util/stream/IntStream;"
-                              (dex-invoke-custom "Ljava/util/function/ToIntFunction;" "applyAsInt"
-                                "(Ljava/lang/Object;)I"
-                                (:invoke-virtual "Ljava/lang/Integer;" "intValue" "()I")))
-                            "Ljava/util/stream/IntStream;" "toArray" "()[I") animator))))))
+                              (dex-invoke-virtual states "~ArrayList;" "stream" "()~Stream;") "~Stream;"
+                              "mapToInt" "(~ToIntFunction;)~IntStream;"
+                              (dex-invoke-custom "~ToIntFunction;" "applyAsInt" "(~Object;)I"
+                                (:invoke-virtual "~Integer;" "intValue" "()I"))) "~IntStream;" "toArray"
+                            "()[I") animator))))))
               (java-return list)))
-          (:catch ("Ljava/lang/Exception;") ex
-            (when (java-instance n "Landroid/content/res/Resources$NotFoundException;" ex) (dex-throw n))
-            (let ((n-2 (java-new "Landroid/content/res/Resources$NotFoundException;" "(Ljava/lang/String;)V"
+          (:catch ("~Exception;") ex
+            (when (java-instance n "~Resources$NotFoundException;" ex) (dex-throw n))
+            (let ((n-2 (java-new "~Resources$NotFoundException;" "(~String;)V"
                          (java-string "Can't load state list animator resource ID #0x"
-                           ("Ljava/lang/String;" (dex-invoke-static "Ljava/lang/Integer;" "toHexString"
-                                                   "(I)Ljava/lang/String;" id))))))
-              (dex-invoke-virtual n-2 "Landroid/content/res/Resources$NotFoundException;" "initCause"
-                "(Ljava/lang/Throwable;)Ljava/lang/Throwable;" ex)
+                           ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;" id))))))
+              (dex-invoke-virtual n-2 "~Resources$NotFoundException;" "initCause" "(~Throwable;)~Throwable;"
+                ex)
               (dex-throw n-2)))))))
-  (:method "read"
-      "(Landroid/content/Context;Landroid/content/res/XmlResourceParser;)Landroid/animation/Animator;"
-      (context p) (:private :static)
+  (:method "read" "(~Context;~XmlResourceParser;)~Animator;" (context p) (:private :static)
     :form
     (let ((s-2 0) (o 0))
       (block method
-        (let ((tag (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getName"
-                     "()Ljava/lang/String;")))
-          (let ((depth (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getDepth" "()I")))
-            (let ((children (java-new "Ljava/util/ArrayList;" "()V")))
-              (let ((holders (java-new "Ljava/util/ArrayList;" "()V")))
+        (let ((tag (dex-invoke-interface p "~XmlResourceParser;" "getName" "()~String;")))
+          (let ((depth (dex-invoke-interface p "~XmlResourceParser;" "getDepth" "()I")))
+            (let ((children (java-new "~ArrayList;" "()V")))
+              (let ((holders (java-new "~ArrayList;" "()V")))
                 (let ((result 0))
-                  (if (dex-if-nez (dex-invoke-virtual tag "Ljava/lang/String;" "equals"
-                                    "(Ljava/lang/Object;)Z" (dex-const-string "set")))
-                    (let ((s (java-new "Landroid/animation/AnimatorSet;" "()V"))) (setq result s))
-                    (let ((v (if (dex-if-nez (dex-invoke-virtual tag "Ljava/lang/String;" "equals"
-                                               "(Ljava/lang/Object;)Z" (dex-const-string "objectAnimator")))
-                               (java-new "Landroid/animation/ObjectAnimator;" "()V")
-                               (java-new "Landroid/animation/ValueAnimator;" "()V"))))
-                      (dex-invoke-virtual v "Landroid/animation/ValueAnimator;" "setDuration"
-                        "(J)Landroid/animation/ValueAnimator;"
-                        (dex-int-to-long (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                           "getAttributeIntValue" "(Ljava/lang/String;Ljava/lang/String;I)I"
-                                           (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
+                  (if (dex-if-nez (dex-invoke-virtual tag "~String;" "equals" "(~Object;)Z"
+                                    (dex-const-string "set")))
+                    (let ((s (java-new "~AnimatorSet;" "()V"))) (setq result s))
+                    (let ((v (if (dex-if-nez (dex-invoke-virtual tag "~String;" "equals" "(~Object;)Z"
+                                               (dex-const-string "objectAnimator")))
+                               (java-new "~ObjectAnimator;" "()V")
+                               (java-new "~ValueAnimator;" "()V"))))
+                      (dex-invoke-virtual v "~ValueAnimator;" "setDuration" "(J)~ValueAnimator;"
+                        (dex-int-to-long (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue"
+                                           "(~String;~String;I)I" (java-sget "ANDROID")
                                            (dex-const-string "duration") 300)))
-                      (dex-invoke-virtual v "Landroid/animation/ValueAnimator;" "setStartDelay" "(J)V"
-                        (dex-int-to-long (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                           "getAttributeIntValue" "(Ljava/lang/String;Ljava/lang/String;I)I"
-                                           (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
+                      (dex-invoke-virtual v "~ValueAnimator;" "setStartDelay" "(J)V"
+                        (dex-int-to-long (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue"
+                                           "(~String;~String;I)I" (java-sget "ANDROID")
                                            (dex-const-string "startOffset") 0)))
-                      (dex-invoke-virtual v "Landroid/animation/ValueAnimator;" "setRepeatCount" "(I)V"
-                        (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                          "getAttributeIntValue" "(Ljava/lang/String;Ljava/lang/String;I)I"
-                          (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                          (dex-const-string "repeatCount") 0))
-                      (dex-invoke-virtual v "Landroid/animation/ValueAnimator;" "setRepeatMode" "(I)V"
-                        (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                          "getAttributeIntValue" "(Ljava/lang/String;Ljava/lang/String;I)I"
-                          (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                          (dex-const-string "repeatMode")
-                          (dex-sget "Landroid/animation/ValueAnimator;" "RESTART" "I")))
-                      (let ((interpolator (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                            "getAttributeResourceValue"
-                                            "(Ljava/lang/String;Ljava/lang/String;I)I"
-                                            (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                                            (dex-const-string "interpolator") 0)))
+                      (dex-invoke-virtual v "~ValueAnimator;" "setRepeatCount" "(I)V"
+                        (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue"
+                          "(~String;~String;I)I" (java-sget "ANDROID") (dex-const-string "repeatCount") 0))
+                      (dex-invoke-virtual v "~ValueAnimator;" "setRepeatMode" "(I)V"
+                        (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue"
+                          "(~String;~String;I)I" (java-sget "ANDROID") (dex-const-string "repeatMode")
+                          (dex-sget "~ValueAnimator;" "RESTART" "I")))
+                      (let ((interpolator (dex-invoke-interface p "~XmlResourceParser;"
+                                            "getAttributeResourceValue" "(~String;~String;I)I"
+                                            (java-sget "ANDROID") (dex-const-string "interpolator") 0)))
                         (when (dex-if-nez interpolator)
-                          (dex-invoke-virtual v "Landroid/animation/ValueAnimator;" "setInterpolator"
-                            "(Landroid/animation/TimeInterpolator;)V"
-                            (dex-invoke-static "Landroid/view/animation/AnimationUtils;" "loadInterpolator"
-                              "(Landroid/content/Context;I)Landroid/view/animation/Interpolator;" context
-                              interpolator)))
-                        (let ((h (dex-invoke-static :self "holder"
-                                   "(Landroid/content/res/XmlResourceParser;Ljava/lang/String;)Landroid/animation/PropertyValuesHolder;"
-                                   p (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                       "getAttributeValue"
-                                       "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-                                       (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                                       (dex-const-string "propertyName")))))
+                          (dex-invoke-virtual v "~ValueAnimator;" "setInterpolator" "(~TimeInterpolator;)V"
+                            (dex-invoke-static "~AnimationUtils;" "loadInterpolator"
+                              "(~Context;I)~Interpolator;" context interpolator)))
+                        (let ((h (java-static "holder" p (dex-invoke-interface p "~XmlResourceParser;"
+                                                           "getAttributeValue" "(~String;~String;)~String;"
+                                                           (java-sget "ANDROID") (dex-const-string
+                                                                                   "propertyName")))))
                           (when (dex-if-nez h)
-                            (dex-invoke-virtual holders "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                              h))
+                            (dex-invoke-virtual holders "~ArrayList;" "add" "(~Object;)Z" h))
                           (setq result v)))))
                   (let ((e 0))
                     (java-loop ((and
                                   (dex-if-ne
-                                    (setq e (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                              "next" "()I"))
-                                    (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_DOCUMENT" "I"))
+                                    (setq e (dex-invoke-interface p "~XmlResourceParser;" "next" "()I"))
+                                    (dex-sget "~XmlPullParser;" "END_DOCUMENT" "I"))
                                   (or
-                                    (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "END_TAG" "I"))
-                                    (dex-if-gt
-                                      (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                        "getDepth" "()I") depth))))
-                      (when (dex-if-ne e (dex-sget "Lorg/xmlpull/v1/XmlPullParser;" "START_TAG" "I"))
-                        (return-from continue))
+                                    (dex-if-ne e (dex-sget "~XmlPullParser;" "END_TAG" "I"))
+                                    (dex-if-gt (dex-invoke-interface p "~XmlResourceParser;" "getDepth" "()I")
+                                      depth))))
+                      (when (dex-if-ne e (dex-sget "~XmlPullParser;" "START_TAG" "I")) (return-from continue))
                       (if (dex-if-nez (dex-invoke-virtual
-                                        (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                          "getName" "()Ljava/lang/String;") "Ljava/lang/String;" "equals"
-                                        "(Ljava/lang/Object;)Z" (dex-const-string "propertyValuesHolder")))
-                        (let ((h-2 (dex-invoke-static :self "holder"
-                                     "(Landroid/content/res/XmlResourceParser;Ljava/lang/String;)Landroid/animation/PropertyValuesHolder;"
-                                     p (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                         "getAttributeValue"
-                                         "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-                                         (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                                         (dex-const-string "propertyName")))))
+                                        (dex-invoke-interface p "~XmlResourceParser;" "getName" "()~String;")
+                                        "~String;" "equals" "(~Object;)Z"
+                                        (dex-const-string "propertyValuesHolder")))
+                        (let ((h-2 (java-static "holder" p (dex-invoke-interface p "~XmlResourceParser;"
+                                                             "getAttributeValue" "(~String;~String;)~String;"
+                                                             (java-sget "ANDROID") (dex-const-string
+                                                                                     "propertyName")))))
                           (when (dex-if-nez h-2)
-                            (dex-invoke-virtual holders "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                              h-2)))
-                        (when (dex-if-nez (dex-instance-of result "Landroid/animation/AnimatorSet;"))
-                          (dex-invoke-virtual children "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-                            (dex-invoke-static :self "read"
-                              "(Landroid/content/Context;Landroid/content/res/XmlResourceParser;)Landroid/animation/Animator;"
-                              context p)))))
-                    (if (java-instance s-2 "Landroid/animation/AnimatorSet;" result)
-                      (let ((items (dex-check-cast "[Landroid/animation/Animator;"
-                                     (dex-invoke-virtual children "Ljava/util/ArrayList;" "toArray"
-                                       "([Ljava/lang/Object;)[Ljava/lang/Object;"
-                                       (dex-new-array "[Landroid/animation/Animator;" 0)))))
+                            (dex-invoke-virtual holders "~ArrayList;" "add" "(~Object;)Z" h-2)))
+                        (when (dex-if-nez (dex-instance-of result "~AnimatorSet;"))
+                          (dex-invoke-virtual children "~ArrayList;" "add" "(~Object;)Z"
+                            (java-static "read" context p)))))
+                    (if (java-instance s-2 "~AnimatorSet;" result)
+                      (let ((items (dex-check-cast "[~Animator;"
+                                     (dex-invoke-virtual children "~ArrayList;" "toArray"
+                                       "([~Object;)[~Object;" (dex-new-array "[~Animator;" 0)))))
                         (if (dex-if-eq
-                              (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;"
-                                "getAttributeIntValue" "(Ljava/lang/String;Ljava/lang/String;I)I"
-                                (dex-sget-object :self "ANDROID" "Ljava/lang/String;")
-                                (dex-const-string "ordering") 0) 1)
-                          (dex-invoke-virtual s-2 "Landroid/animation/AnimatorSet;" "playSequentially"
-                            "([Landroid/animation/Animator;)V" items)
-                          (dex-invoke-virtual s-2 "Landroid/animation/AnimatorSet;" "playTogether"
-                            "([Landroid/animation/Animator;)V" items)))
-                      (when (not (dex-if-nez (dex-invoke-virtual holders "Ljava/util/ArrayList;" "isEmpty"
-                                               "()Z")))
+                              (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue"
+                                "(~String;~String;I)I" (java-sget "ANDROID") (dex-const-string "ordering") 0)
+                              1)
+                          (dex-invoke-virtual s-2 "~AnimatorSet;" "playSequentially" "([~Animator;)V" items)
+                          (dex-invoke-virtual s-2 "~AnimatorSet;" "playTogether" "([~Animator;)V" items)))
+                      (when (not (dex-if-nez (dex-invoke-virtual holders "~ArrayList;" "isEmpty" "()Z")))
                         (progn
-                          (dex-invoke-virtual (dex-check-cast "Landroid/animation/ValueAnimator;" result)
-                            "Landroid/animation/ValueAnimator;" "setValues"
-                            "([Landroid/animation/PropertyValuesHolder;)V"
-                            (dex-check-cast "[Landroid/animation/PropertyValuesHolder;"
-                              (dex-invoke-virtual holders "Ljava/util/ArrayList;" "toArray"
-                                "([Ljava/lang/Object;)[Ljava/lang/Object;"
-                                (dex-new-array "[Landroid/animation/PropertyValuesHolder;" 0))))
+                          (dex-invoke-virtual (dex-check-cast "~ValueAnimator;" result) "~ValueAnimator;"
+                            "setValues" "([~PropertyValuesHolder;)V"
+                            (dex-check-cast "[~PropertyValuesHolder;"
+                              (dex-invoke-virtual holders "~ArrayList;" "toArray" "([~Object;)[~Object;"
+                                (dex-new-array "[~PropertyValuesHolder;" 0))))
                           (when (and
-                                  (java-instance o "Landroid/animation/ObjectAnimator;" result)
-                                  (dex-if-eqz (dex-invoke-virtual o "Landroid/animation/ObjectAnimator;"
-                                                "getPropertyName" "()Ljava/lang/String;")))
-                            (dex-invoke-virtual o "Landroid/animation/ObjectAnimator;" "setPropertyName"
-                              "(Ljava/lang/String;)V"
+                                  (java-instance o "~ObjectAnimator;" result)
+                                  (dex-if-eqz (dex-invoke-virtual o "~ObjectAnimator;" "getPropertyName"
+                                                "()~String;")))
+                            (dex-invoke-virtual o "~ObjectAnimator;" "setPropertyName" "(~String;)V"
                               (dex-invoke-virtual
-                                (dex-check-cast "Landroid/animation/PropertyValuesHolder;"
-                                  (dex-invoke-virtual holders "Ljava/util/ArrayList;" "get"
-                                    "(I)Ljava/lang/Object;" 0)) "Landroid/animation/PropertyValuesHolder;"
-                                "getPropertyName" "()Ljava/lang/String;"))))))
+                                (dex-check-cast "~PropertyValuesHolder;"
+                                  (dex-invoke-virtual holders "~ArrayList;" "get" "(I)~Object;" 0))
+                                "~PropertyValuesHolder;" "getPropertyName" "()~String;"))))))
                     (java-return result))))))))))
-  (:method "holder"
-      "(Landroid/content/res/XmlResourceParser;Ljava/lang/String;)Landroid/animation/PropertyValuesHolder;"
-      (p name) (:private :static)
-    (let ((type (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getAttributeIntValue"
-                  "(Ljava/lang/String;Ljava/lang/String;I)I"
-                  (dex-sget-object :self "ANDROID" "Ljava/lang/String;") (dex-const-string "valueType") 0)))
-      (let ((from (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getAttributeValue"
-                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-                    (dex-sget-object :self "ANDROID" "Ljava/lang/String;") (dex-const-string "valueFrom"))))
-        (let ((to (dex-invoke-interface p "Landroid/content/res/XmlResourceParser;" "getAttributeValue"
-                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
-                    (dex-sget-object :self "ANDROID" "Ljava/lang/String;") (dex-const-string "valueTo"))))
+  (:method "holder" "(~XmlResourceParser;~String;)~PropertyValuesHolder;" (p name) (:private :static)
+    (let ((type (dex-invoke-interface p "~XmlResourceParser;" "getAttributeIntValue" "(~String;~String;I)I"
+                  (java-sget "ANDROID") (dex-const-string "valueType") 0)))
+      (let ((from (dex-invoke-interface p "~XmlResourceParser;" "getAttributeValue"
+                    "(~String;~String;)~String;" (java-sget "ANDROID") (dex-const-string "valueFrom"))))
+        (let ((to (dex-invoke-interface p "~XmlResourceParser;" "getAttributeValue"
+                    "(~String;~String;)~String;" (java-sget "ANDROID") (dex-const-string "valueTo"))))
           (when (and (dex-if-eqz to) (dex-if-eqz from)) (java-return 0))
           (let ((color (b2i (or
                               (or
                                 (dex-if-eq type 3)
                                 (and
                                   (dex-if-nez to)
-                                  (dex-if-nez (dex-invoke-virtual to "Ljava/lang/String;" "startsWith"
-                                                "(Ljava/lang/String;)Z" (dex-const-string "#")))))
+                                  (dex-if-nez (dex-invoke-virtual to "~String;" "startsWith" "(~String;)Z"
+                                                (dex-const-string "#")))))
                               (and
                                 (dex-if-nez from)
-                                (dex-if-nez (dex-invoke-virtual from "Ljava/lang/String;" "startsWith"
-                                              "(Ljava/lang/String;)Z" (dex-const-string "#"))))))))
+                                (dex-if-nez (dex-invoke-virtual from "~String;" "startsWith" "(~String;)Z"
+                                              (dex-const-string "#"))))))))
             (setq name (if (dex-if-nez name) name (dex-const-string "")))
             (when (or (dex-if-nez color) (dex-if-eq type 1))
               (let ((v (if (and (dex-if-nez from) (dex-if-nez to))
-                         (java-array "[I"
-                           (dex-double-to-int (dex-invoke-static :self "number" "(Ljava/lang/String;Z)D" from
-                                                color))
-                           (dex-double-to-int (dex-invoke-static :self "number" "(Ljava/lang/String;Z)D" to
-                                                color)))
-                         (java-array "[I" (dex-double-to-int (dex-invoke-static :self "number"
-                                                               "(Ljava/lang/String;Z)D"
+                         (java-array "[I" (dex-double-to-int (java-static "number" from color))
+                           (dex-double-to-int (java-static "number" to color)))
+                         (java-array "[I" (dex-double-to-int (java-static "number"
                                                                (if (dex-if-nez to) to from) color))))))
-                (let ((h (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofInt"
-                           "(Ljava/lang/String;[I)Landroid/animation/PropertyValuesHolder;" name v)))
+                (let ((h (dex-invoke-static "~PropertyValuesHolder;" "ofInt"
+                           "(~String;[I)~PropertyValuesHolder;" name v)))
                   (when (dex-if-nez color)
-                    (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "setEvaluator"
-                      "(Landroid/animation/TypeEvaluator;)V"
-                      (dex-invoke-static "Landroid/animation/ArgbEvaluator;" "getInstance"
-                        "()Landroid/animation/ArgbEvaluator;")))
+                    (dex-invoke-virtual h "~PropertyValuesHolder;" "setEvaluator" "(~TypeEvaluator;)V"
+                      (dex-invoke-static "~ArgbEvaluator;" "getInstance" "()~ArgbEvaluator;")))
                   (java-return h))))
             (let ((v-2 (if (and (dex-if-nez from) (dex-if-nez to))
-                         (java-array "[F"
-                           (dex-double-to-float (dex-invoke-static :self "number" "(Ljava/lang/String;Z)D"
-                                                  from 0))
-                           (dex-double-to-float (dex-invoke-static :self "number" "(Ljava/lang/String;Z)D" to
-                                                  0)))
-                         (java-array "[F" (dex-double-to-float (dex-invoke-static :self "number"
-                                                                 "(Ljava/lang/String;Z)D"
+                         (java-array "[F" (dex-double-to-float (java-static "number" from 0))
+                           (dex-double-to-float (java-static "number" to 0)))
+                         (java-array "[F" (dex-double-to-float (java-static "number"
                                                                  (if (dex-if-nez to) to from) 0))))))
-              (java-return (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofFloat"
-                             "(Ljava/lang/String;[F)Landroid/animation/PropertyValuesHolder;" name v-2))))))))
-  (:method "number" "(Ljava/lang/String;Z)D" (s color) (:private :static)
+              (java-return (dex-invoke-static "~PropertyValuesHolder;" "ofFloat"
+                             "(~String;[F)~PropertyValuesHolder;" name v-2))))))))
+  (:method "number" "(~String;Z)D" (s color) (:private :static)
     (dex-try
       (progn
-        (when (dex-if-nez (dex-invoke-virtual s "Ljava/lang/String;" "startsWith" "(Ljava/lang/String;)Z"
-                            (dex-const-string "#")))
-          (let ((v (dex-invoke-static "Ljava/lang/Long;" "parseLong" "(Ljava/lang/String;I)J"
-                     (dex-invoke-virtual s "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;" 1) 16)))
+        (when (dex-if-nez (dex-invoke-virtual s "~String;" "startsWith" "(~String;)Z" (dex-const-string "#")))
+          (let ((v (dex-invoke-static "~Long;" "parseLong" "(~String;I)J"
+                     (dex-invoke-virtual s "~String;" "substring" "(I)~String;" 1) 16)))
             (java-return (dex-int-to-double (dex-long-to-int (if (dex-if-le
-                                                                   (dex-invoke-virtual s "Ljava/lang/String;"
-                                                                     "length" "()I") 7)
+                                                                   (dex-invoke-virtual s "~String;" "length"
+                                                                     "()I") 7)
                                                                (dex-or-long v 4278190080)
                                                                v))))))
         (let ((end 0))
           (java-loop ((and
-                        (dex-if-lt end (dex-invoke-virtual s "Ljava/lang/String;" "length" "()I"))
-                        (dex-if-gez (dex-invoke-virtual (dex-const-string "+-.0123456789eE")
-                                      "Ljava/lang/String;" "indexOf" "(I)I"
-                                      (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" end)))))
+                        (dex-if-lt end (dex-invoke-virtual s "~String;" "length" "()I"))
+                        (dex-if-gez (dex-invoke-virtual (dex-const-string "+-.0123456789eE") "~String;"
+                                      "indexOf" "(I)I" (dex-invoke-virtual s "~String;" "charAt" "(I)C" end)))))
             (setq end (dex-add-int end 1)))
-          (let ((v-2 (dex-invoke-static "Ljava/lang/Double;" "parseDouble" "(Ljava/lang/String;)D"
-                       (dex-invoke-virtual s "Ljava/lang/String;" "substring" "(II)Ljava/lang/String;" 0 end))))
-            (let ((unit (dex-invoke-virtual s "Ljava/lang/String;" "substring" "(I)Ljava/lang/String;" end)))
+          (let ((v-2 (dex-invoke-static "~Double;" "parseDouble" "(~String;)D"
+                       (dex-invoke-virtual s "~String;" "substring" "(II)~String;" 0 end))))
+            (let ((unit (dex-invoke-virtual s "~String;" "substring" "(I)~String;" end)))
               (when (or
                       (or
-                        (dex-if-nez (dex-invoke-virtual unit "Ljava/lang/String;" "equals"
-                                      "(Ljava/lang/Object;)Z" (dex-const-string "dip")))
-                        (dex-if-nez (dex-invoke-virtual unit "Ljava/lang/String;" "equals"
-                                      "(Ljava/lang/Object;)Z" (dex-const-string "dp"))))
-                      (dex-if-nez (dex-invoke-virtual unit "Ljava/lang/String;" "equals"
-                                    "(Ljava/lang/Object;)Z" (dex-const-string "sp"))))
+                        (dex-if-nez (dex-invoke-virtual unit "~String;" "equals" "(~Object;)Z"
+                                      (dex-const-string "dip")))
+                        (dex-if-nez (dex-invoke-virtual unit "~String;" "equals" "(~Object;)Z"
+                                      (dex-const-string "dp"))))
+                      (dex-if-nez (dex-invoke-virtual unit "~String;" "equals" "(~Object;)Z"
+                                    (dex-const-string "sp"))))
                 (setq v-2 (dex-mul-double v-2 (dex-float-to-double (dex-iget
-                                                                     (dex-invoke-static "Lsnx/android/Device;"
-                                                                       "metrics"
-                                                                       "()Landroid/util/DisplayMetrics;")
-                                                                     "Landroid/util/DisplayMetrics;" "density"
-                                                                     "F")))))
+                                                                     (dex-invoke-static "~Device;" "metrics"
+                                                                       "()~DisplayMetrics;")
+                                                                     "~DisplayMetrics;" "density" "F")))))
               (java-return v-2)))))
-      (:catch ("Ljava/lang/RuntimeException;") e (java-return (dex-int-to-double 0))))))
-(java-class "Landroid/animation/AnimatorListenerAdapter;"
-  (:super "Ljava/lang/Object;"
-    :interfaces
-    ("Landroid/animation/Animator$AnimatorListener;" "Landroid/animation/Animator$AnimatorPauseListener;")
-    :access (:public :abstract) :source "android/animation/AnimatorListenerAdapter.java")
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "onAnimationCancel" "(Landroid/animation/Animator;)V" (animation) (:public))
-  (:method "onAnimationEnd" "(Landroid/animation/Animator;)V" (animation) (:public))
-  (:method "onAnimationRepeat" "(Landroid/animation/Animator;)V" (animation) (:public))
-  (:method "onAnimationStart" "(Landroid/animation/Animator;)V" (animation) (:public))
-  (:method "onAnimationPause" "(Landroid/animation/Animator;)V" (animation) (:public))
-  (:method "onAnimationResume" "(Landroid/animation/Animator;)V" (animation) (:public)))
-(java-class "Landroid/animation/AnimatorSet;"
-  (:super "Landroid/animation/Animator;" :access (:public :final) :source "android/animation/AnimatorSet.java")
-  (:field "nodes" "Ljava/util/ArrayList;" (:private))
-  (:field "after" "Ljava/util/ArrayList;" (:private))
-  (:field "done" "Ljava/util/ArrayList;" (:private))
-  (:field "duration" "J" (:private))
-  (:field "startDelay" "J" (:private))
-  (:field "interpolator" "Landroid/animation/TimeInterpolator;" (:private))
+      (:catch ("~RuntimeException;") e (java-return (dex-int-to-double 0))))))
+(java-class "~AnimatorListenerAdapter;"
+  (:super "~Object;" :interfaces ("~Animator$AnimatorListener;" "~Animator$AnimatorPauseListener;")
+    :access (:public :abstract) :source t)
+  (:super-init "()V" ())
+  (:method "onAnimationCancel" "(~Animator;)V" (animation) (:public))
+  (:method "onAnimationEnd" "(~Animator;)V" (animation) (:public))
+  (:method "onAnimationRepeat" "(~Animator;)V" (animation) (:public))
+  (:method "onAnimationStart" "(~Animator;)V" (animation) (:public))
+  (:method "onAnimationPause" "(~Animator;)V" (animation) (:public))
+  (:method "onAnimationResume" "(~Animator;)V" (animation) (:public)))
+(java-class "~AnimatorSet;"
+  (:super "~Animator;" :access (:public :final) :source t)
+  (:fields "~ArrayList;" (:private) "nodes" "after" "done")
+  (:fields "J" (:private) "duration" "startDelay")
+  (:field "interpolator" "~TimeInterpolator;" (:private))
   (:field "started" "Z" (:private))
-  (:field "childListener" "Landroid/animation/AnimatorListenerAdapter;" (:private))
+  (:field "childListener" "~AnimatorListenerAdapter;" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/animation/Animator;" "<init>" "()V")
-    (java-set-field "nodes" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "after" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "done" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "duration" "J" (dex-int-to-long -1))
-    (java-set-field "childListener" "Landroid/animation/AnimatorListenerAdapter;"
-      (java-new "Landroid/animation/AnimatorSet$1;" "(Landroid/animation/AnimatorSet;)V" this)))
-  (:method "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V" (a dependency) (:private)
-    (let ((i (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-               "indexOf" "(Ljava/lang/Object;)I" a)))
+    (dex-invoke-direct this "~Animator;" "<init>" "()V")
+    (java-set-field "nodes" (java-new "~ArrayList;" "()V"))
+    (java-set-field "after" (java-new "~ArrayList;" "()V"))
+    (java-set-field "done" (java-new "~ArrayList;" "()V"))
+    (java-set-field "duration" (dex-int-to-long -1))
+    (java-set-field "childListener" (java-new "~AnimatorSet$1;" "(~AnimatorSet;)V" this)))
+  (:method "add" "(~Animator;~Animator;)V" (a dependency) (:private)
+    (let ((i (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "indexOf" "(~Object;)I" a)))
       (if (dex-if-ltz i)
         (progn
-          (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-            "(Ljava/lang/Object;)Z" a)
-          (dex-invoke-virtual (java-field "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-            "(Ljava/lang/Object;)Z" dependency))
+          (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "add" "(~Object;)Z" a)
+          (dex-invoke-virtual (java-field "after") "~ArrayList;" "add" "(~Object;)Z" dependency))
         (when (dex-if-nez dependency)
-          (dex-check-cast "Landroid/animation/Animator;"
-            (dex-invoke-virtual (java-field "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "set"
-              "(ILjava/lang/Object;)Ljava/lang/Object;" i dependency))))))
-  (:method "play" "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;" (anim) (:public)
+          (dex-check-cast "~Animator;"
+            (dex-invoke-virtual (java-field "after") "~ArrayList;" "set" "(I~Object;)~Object;" i dependency))))))
+  (:method "play" "(~Animator;)~AnimatorSet$Builder;" (anim) (:public)
     (java-return (if (dex-if-nez anim)
-                   (java-new "Landroid/animation/AnimatorSet$Builder;"
-                     "(Landroid/animation/AnimatorSet;Landroid/animation/Animator;)V" this anim)
+                   (java-new "~AnimatorSet$Builder;" "(~AnimatorSet;~Animator;)V" this anim)
                    0)))
-  (:method "playTogether" "([Landroid/animation/Animator;)V" (items) (:public :varargs)
-    (java-for-each (a "[Landroid/animation/Animator;" items)
-      (dex-invoke-direct this :self "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V" a 0)))
-  (:method "playTogether" "(Ljava/util/Collection;)V" (items) (:public)
-    (java-for-each (a "Ljava/util/Collection;" items :as "Landroid/animation/Animator;")
-      (dex-invoke-direct this :self "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V" a 0)))
-  (:method "playSequentially" "([Landroid/animation/Animator;)V" (items) (:public :varargs)
+  (:method "playTogether" "([~Animator;)V" (items) (:public :varargs)
+    (java-for-each (a "[~Animator;" items) (java-self "add" this a 0)))
+  (:method "playTogether" "(~Collection;)V" (items) (:public)
+    (java-for-each (a "~Collection;" items :as "~Animator;") (java-self "add" this a 0)))
+  (:method "playSequentially" "([~Animator;)V" (items) (:public :varargs)
     (let* ((i 0))
       (java-loop ((dex-if-lt i (dex-array-length items)) (setq i (dex-add-int i 1)))
-        (dex-invoke-direct this :self "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V"
-          (dex-aget-object items i) (if (dex-if-gtz i) (dex-aget-object items (dex-sub-int i 1)) 0)))))
-  (:method "playSequentially" "(Ljava/util/List;)V" (items) (:public)
-    (dex-invoke-virtual this :self "playSequentially" "([Landroid/animation/Animator;)V"
-      (dex-check-cast "[Landroid/animation/Animator;"
-        (dex-invoke-interface items "Ljava/util/List;" "toArray" "([Ljava/lang/Object;)[Ljava/lang/Object;"
-          (dex-new-array "[Landroid/animation/Animator;" 0)))))
-  (:method "getChildAnimations" "()Ljava/util/ArrayList;" () (:public)
-    (java-return (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                   (java-field "nodes" "Ljava/util/ArrayList;"))))
-  (:method "setDuration" "(J)Landroid/animation/AnimatorSet;" (duration) (:public)
+        (java-self "add" this (dex-aget-object items i)
+          (if (dex-if-gtz i) (dex-aget-object items (dex-sub-int i 1)) 0)))))
+  (:method "playSequentially" "(~List;)V" (items) (:public)
+    (dex-invoke-virtual this :self "playSequentially" "([~Animator;)V"
+      (dex-check-cast "[~Animator;"
+        (dex-invoke-interface items "~List;" "toArray" "([~Object;)[~Object;" (dex-new-array "[~Animator;" 0)))))
+  (:method "getChildAnimations" "()~ArrayList;" () (:public)
+    (java-return (java-new "~ArrayList;" "(~Collection;)V" (java-field "nodes"))))
+  (:method "setDuration" "(J)~AnimatorSet;" (duration) (:public)
     (when (dex-if-ltz (dex-cmp-long duration (dex-int-to-long 0)))
-      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(~String;)V"
                    (dex-const-string "duration must be a value of zero or greater"))))
-    (java-set-field "duration" "J" duration)
+    (java-set-field "duration" duration)
     (java-return this))
-  (:method "getDuration" "()J" () (:public) (java-return (java-field "duration" "J")))
-  (:method "getStartDelay" "()J" () (:public) (java-return (java-field "startDelay" "J")))
-  (:method "setStartDelay" "(J)V" (start-delay) (:public) (java-set-field "startDelay" "J" start-delay))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)V" (interpolator) (:public)
-    (java-set-field "interpolator" "Landroid/animation/TimeInterpolator;" interpolator))
-  (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public)
-    (java-return (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
-  (:method "setTarget" "(Ljava/lang/Object;)V" (target) (:public)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (dex-invoke-virtual a "Landroid/animation/Animator;" "setTarget" "(Ljava/lang/Object;)V" target)))
-  (:method "isStarted" "()Z" () (:public) (java-return (java-field "started" "Z")))
+  (:get "getDuration" "duration")
+  (:get "getStartDelay" "startDelay")
+  (:set "setStartDelay" "startDelay" start-delay)
+  (:set "setInterpolator" "interpolator" interpolator)
+  (:get "getInterpolator" "interpolator")
+  (:method "setTarget" "(~Object;)V" (target) (:public)
+    (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (dex-invoke-virtual a "~Animator;" "setTarget" "(~Object;)V" target)))
+  (:get "isStarted" "started")
   (:method "isRunning" "()Z" () (:public)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
-        (java-return 1)))
+    (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (when (dex-if-nez (dex-invoke-virtual a "~Animator;" "isRunning" "()Z")) (java-return 1)))
     (java-return 0))
   (:method "start" "()V" () (:public)
-    (when (dex-if-nez (java-field "started" "Z")) (java-return))
-    (java-set-field "started" "Z" 1)
-    (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear" "()V")
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (when (dex-if-gez (dex-cmp-long (java-field "duration" "J") (dex-int-to-long 0)))
-        (dex-invoke-virtual a "Landroid/animation/Animator;" "setDuration" "(J)Landroid/animation/Animator;"
-          (java-field "duration" "J")))
-      (when (dex-if-nez (java-field "interpolator" "Landroid/animation/TimeInterpolator;"))
-        (dex-invoke-virtual a "Landroid/animation/Animator;" "setInterpolator"
-          "(Landroid/animation/TimeInterpolator;)V"
-          (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
-      (dex-invoke-virtual a "Landroid/animation/Animator;" "removeListener"
-        "(Landroid/animation/Animator$AnimatorListener;)V"
-        (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;"))
-      (dex-invoke-virtual a "Landroid/animation/Animator;" "addListener"
-        "(Landroid/animation/Animator$AnimatorListener;)V"
-        (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;")))
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationStart"
-          "(Landroid/animation/Animator;)V" this)))
-    (if (dex-if-gtz (dex-cmp-long (java-field "startDelay" "J") (dex-int-to-long 0)))
+    (when (dex-if-nez (java-field "started")) (java-return))
+    (java-set-field "started" 1)
+    (dex-invoke-virtual (java-field "done") "~ArrayList;" "clear" "()V")
+    (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (when (dex-if-gez (dex-cmp-long (java-field "duration") (dex-int-to-long 0)))
+        (dex-invoke-virtual a "~Animator;" "setDuration" "(J)~Animator;" (java-field "duration")))
+      (when (dex-if-nez (java-field "interpolator"))
+        (dex-invoke-virtual a "~Animator;" "setInterpolator" "(~TimeInterpolator;)V"
+          (java-field "interpolator")))
+      (dex-invoke-virtual a "~Animator;" "removeListener" "(~Animator$AnimatorListener;)V"
+        (java-field "childListener"))
+      (dex-invoke-virtual a "~Animator;" "addListener" "(~Animator$AnimatorListener;)V"
+        (java-field "childListener")))
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationStart" "(~Animator;)V" this)))
+    (if (dex-if-gtz (dex-cmp-long (java-field "startDelay") (dex-int-to-long 0)))
       (dex-invoke-virtual
-        (java-new "Landroid/os/Handler;" "(Landroid/os/Looper;)V"
-          (dex-invoke-static "Landroid/os/Looper;" "getMainLooper" "()Landroid/os/Looper;"))
-        "Landroid/os/Handler;" "postDelayed" "(Ljava/lang/Runnable;J)Z"
-        (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V" (:invoke-virtual :self "startRoots" "()V") this)
-        (java-field "startDelay" "J"))
-      (dex-invoke-direct this :self "startRoots" "()V")))
+        (java-new "~Handler;" "(~Looper;)V" (dex-invoke-static "~Looper;" "getMainLooper" "()~Looper;"))
+        "~Handler;" "postDelayed" "(~Runnable;J)Z"
+        (dex-invoke-custom "~Runnable;" "run" "()V" (:invoke-virtual :self "startRoots" "()V") this)
+        (java-field "startDelay"))
+      (java-self "startRoots" this)))
   (:method "startRoots" "()V" () (:private)
-    (when (not (dex-if-nez (java-field "started" "Z"))) (java-return))
+    (when (not (dex-if-nez (java-field "started"))) (java-return))
     (let* ((i 0))
-      (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;")
-                                 "Ljava/util/ArrayList;" "size" "()I"))
+      (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "size" "()I"))
                   (setq i (dex-add-int i 1)))
-        (when (dex-if-eqz (dex-check-cast "Landroid/animation/Animator;"
-                            (dex-invoke-virtual (java-field "after" "Ljava/util/ArrayList;")
-                              "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;" i)))
+        (when (dex-if-eqz (dex-check-cast "~Animator;"
+                            (dex-invoke-virtual (java-field "after") "~ArrayList;" "get" "(I)~Object;" i)))
           (dex-invoke-virtual
-            (dex-check-cast "Landroid/animation/Animator;"
-              (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "get"
-                "(I)Ljava/lang/Object;" i)) "Landroid/animation/Animator;" "start" "()V"))))
-    (when (dex-if-nez (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                        "isEmpty" "()Z"))
-      (dex-invoke-direct this :self "finish" "()V")))
-  (:method "childEnded" "(Landroid/animation/Animator;)V" (a) (:private)
-    (when (not (dex-if-nez (java-field "started" "Z"))) (java-return))
-    (when (not (dex-if-nez (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;")
-                             "Ljava/util/ArrayList;" "contains" "(Ljava/lang/Object;)Z" a)))
-      (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-        "(Ljava/lang/Object;)Z" a))
+            (dex-check-cast "~Animator;"
+              (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "get" "(I)~Object;" i)) "~Animator;"
+            "start" "()V"))))
+    (when (dex-if-nez (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "isEmpty" "()Z"))
+      (java-self "finish" this)))
+  (:method "childEnded" "(~Animator;)V" (a) (:private)
+    (when (not (dex-if-nez (java-field "started"))) (java-return))
+    (when (not (dex-if-nez (dex-invoke-virtual (java-field "done") "~ArrayList;" "contains" "(~Object;)Z" a)))
+      (dex-invoke-virtual (java-field "done") "~ArrayList;" "add" "(~Object;)Z" a))
     (let* ((i 0))
-      (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;")
-                                 "Ljava/util/ArrayList;" "size" "()I"))
+      (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "size" "()I"))
                   (setq i (dex-add-int i 1)))
         (when (and
                 (dex-if-eq
-                  (dex-check-cast "Landroid/animation/Animator;"
-                    (dex-invoke-virtual (java-field "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                      "get" "(I)Ljava/lang/Object;" i)) a)
-                (not (dex-if-nez (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;")
-                                   "Ljava/util/ArrayList;" "contains" "(Ljava/lang/Object;)Z"
-                                   (dex-check-cast "Landroid/animation/Animator;"
-                                     (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;")
-                                       "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;" i))))))
+                  (dex-check-cast "~Animator;"
+                    (dex-invoke-virtual (java-field "after") "~ArrayList;" "get" "(I)~Object;" i)) a)
+                (not (dex-if-nez (dex-invoke-virtual (java-field "done") "~ArrayList;" "contains"
+                                   "(~Object;)Z" (dex-check-cast "~Animator;"
+                                                   (dex-invoke-virtual (java-field "nodes") "~ArrayList;"
+                                                     "get" "(I)~Object;" i))))))
           (dex-invoke-virtual
-            (dex-check-cast "Landroid/animation/Animator;"
-              (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "get"
-                "(I)Ljava/lang/Object;" i)) "Landroid/animation/Animator;" "start" "()V"))))
-    (when (dex-if-eq
-            (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "size"
-              "()I") (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                       "size" "()I"))
-      (dex-invoke-direct this :self "finish" "()V")))
+            (dex-check-cast "~Animator;"
+              (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "get" "(I)~Object;" i)) "~Animator;"
+            "start" "()V"))))
+    (when (dex-if-eq (dex-invoke-virtual (java-field "done") "~ArrayList;" "size" "()I")
+            (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "size" "()I"))
+      (java-self "finish" this)))
   (:method "finish" "()V" () (:private)
-    (java-set-field "started" "Z" 0)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (dex-invoke-virtual a "Landroid/animation/Animator;" "removeListener"
-        "(Landroid/animation/Animator$AnimatorListener;)V"
-        (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;")))
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
-          "(Landroid/animation/Animator;)V" this))))
+    (java-set-field "started" 0)
+    (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (dex-invoke-virtual a "~Animator;" "removeListener" "(~Animator$AnimatorListener;)V"
+        (java-field "childListener")))
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationEnd" "(~Animator;)V" this))))
   (:method "cancel" "()V" () (:public)
-    (when (not (dex-if-nez (java-field "started" "Z"))) (java-return))
-    (java-set-field "started" "Z" 0)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
-        (dex-invoke-virtual a "Landroid/animation/Animator;" "cancel" "()V")))
-    (java-for-each (a-2 "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (dex-invoke-virtual a-2 "Landroid/animation/Animator;" "removeListener"
-        "(Landroid/animation/Animator$AnimatorListener;)V"
-        (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;")))
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationCancel"
-          "(Landroid/animation/Animator;)V" this)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
-          "(Landroid/animation/Animator;)V" this))))
+    (when (not (dex-if-nez (java-field "started"))) (java-return))
+    (java-set-field "started" 0)
+    (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (when (dex-if-nez (dex-invoke-virtual a "~Animator;" "isRunning" "()Z"))
+        (dex-invoke-virtual a "~Animator;" "cancel" "()V")))
+    (java-for-each (a-2 "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+      (dex-invoke-virtual a-2 "~Animator;" "removeListener" "(~Animator$AnimatorListener;)V"
+        (java-field "childListener")))
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationCancel" "(~Animator;)V" this)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationEnd" "(~Animator;)V" this))))
   (:method "end" "()V" () (:public)
-    (when (not (dex-if-nez (java-field "started" "Z"))) (dex-invoke-virtual this :self "start" "()V"))
-    (java-for-each (a "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "nodes" "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator;"
-                     :by dex-invoke-virtual)
-      (when (not (dex-if-nez (java-field "started" "Z"))) (return-from break))
-      (when (dex-if-nez (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;")
-                          "Ljava/util/ArrayList;" "contains" "(Ljava/lang/Object;)Z" a))
+    (when (not (dex-if-nez (java-field "started"))) (java-self "start" this))
+    (java-for-each (a "~ArrayList;" (java-new "~ArrayList;" "(~Collection;)V" (java-field "nodes"))
+                     :as "~Animator;" :by dex-invoke-virtual)
+      (when (not (dex-if-nez (java-field "started"))) (return-from break))
+      (when (dex-if-nez (dex-invoke-virtual (java-field "done") "~ArrayList;" "contains" "(~Object;)Z" a))
         (return-from continue))
-      (when (not (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z")))
-        (dex-invoke-virtual a "Landroid/animation/Animator;" "start" "()V"))
-      (dex-invoke-virtual a "Landroid/animation/Animator;" "end" "()V")
-      (when (not (dex-if-nez (dex-invoke-virtual (java-field "done" "Ljava/util/ArrayList;")
-                               "Ljava/util/ArrayList;" "contains" "(Ljava/lang/Object;)Z" a)))
-        (dex-invoke-direct this :self "childEnded" "(Landroid/animation/Animator;)V" a))))
-  (:method "clone" "()Landroid/animation/AnimatorSet;" () (:public)
-    (let ((s (dex-check-cast
-               :self (dex-invoke-super this "Landroid/animation/Animator;" "clone"
-                       "()Landroid/animation/Animator;"))))
-      (dex-iput-object s :self "nodes" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-      (dex-iput-object s :self "after" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-      (dex-iput-object s :self "done" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
+      (when (not (dex-if-nez (dex-invoke-virtual a "~Animator;" "isRunning" "()Z")))
+        (dex-invoke-virtual a "~Animator;" "start" "()V"))
+      (dex-invoke-virtual a "~Animator;" "end" "()V")
+      (when (not (dex-if-nez (dex-invoke-virtual (java-field "done") "~ArrayList;" "contains" "(~Object;)Z" a)))
+        (java-self "childEnded" this a))))
+  (:method "clone" "()~AnimatorSet;" () (:public)
+    (let ((s (dex-check-cast :self (dex-invoke-super this "~Animator;" "clone" "()~Animator;"))))
+      (dex-iput-object s :self "nodes" "~ArrayList;" (java-new "~ArrayList;" "()V"))
+      (dex-iput-object s :self "after" "~ArrayList;" (java-new "~ArrayList;" "()V"))
+      (dex-iput-object s :self "done" "~ArrayList;" (java-new "~ArrayList;" "()V"))
       (dex-iput-boolean s :self "started" "Z" 0)
-      (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                          "Ljava/util/ArrayList;"))
-        (dex-iput-object s "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))))
-      (dex-iput-object s :self "childListener" "Landroid/animation/AnimatorListenerAdapter;"
-        (java-new "Landroid/animation/AnimatorSet$2;"
-          "(Landroid/animation/AnimatorSet;Landroid/animation/AnimatorSet;)V" this s))
-      (java-for-each (a "Ljava/util/ArrayList;" (java-field "nodes" "Ljava/util/ArrayList;")
-                       :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-        (let ((c (dex-invoke-virtual a "Landroid/animation/Animator;" "clone" "()Landroid/animation/Animator;")))
-          (dex-invoke-virtual c "Landroid/animation/Animator;" "removeListener"
-            "(Landroid/animation/Animator$AnimatorListener;)V"
-            (java-field "childListener" "Landroid/animation/AnimatorListenerAdapter;"))
-          (dex-invoke-virtual (dex-iget-object s :self "nodes" "Ljava/util/ArrayList;")
-            "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z" c)))
-      (java-for-each (d "Ljava/util/ArrayList;" (java-field "after" "Ljava/util/ArrayList;")
-                       :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-        (dex-invoke-virtual (dex-iget-object s :self "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-          "add" "(Ljava/lang/Object;)Z"
+      (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+        (dex-iput-object s "~Animator;" "listeners" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V"
+            (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))))
+      (dex-iput-object s :self "childListener" "~AnimatorListenerAdapter;"
+        (java-new "~AnimatorSet$2;" "(~AnimatorSet;~AnimatorSet;)V" this s))
+      (java-for-each (a "~ArrayList;" (java-field "nodes") :as "~Animator;" :by dex-invoke-virtual)
+        (let ((c (dex-invoke-virtual a "~Animator;" "clone" "()~Animator;")))
+          (dex-invoke-virtual c "~Animator;" "removeListener" "(~Animator$AnimatorListener;)V"
+            (java-field "childListener"))
+          (dex-invoke-virtual (dex-iget-object s :self "nodes" "~ArrayList;") "~ArrayList;" "add"
+            "(~Object;)Z" c)))
+      (java-for-each (d "~ArrayList;" (java-field "after") :as "~Animator;" :by dex-invoke-virtual)
+        (dex-invoke-virtual (dex-iget-object s :self "after" "~ArrayList;") "~ArrayList;" "add" "(~Object;)Z"
           (if (dex-if-nez d)
-            (dex-check-cast "Landroid/animation/Animator;"
-              (dex-invoke-virtual (dex-iget-object s :self "nodes" "Ljava/util/ArrayList;")
-                "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;"
-                (dex-invoke-virtual (java-field "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                  "indexOf" "(Ljava/lang/Object;)I" d)))
+            (dex-check-cast "~Animator;"
+              (dex-invoke-virtual (dex-iget-object s :self "nodes" "~ArrayList;") "~ArrayList;" "get"
+                "(I)~Object;" (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "indexOf" "(~Object;)I" d)))
             0)))
       (java-return s))))
-(java-class "Landroid/animation/AnimatorSet$1;"
-  (:super "Landroid/animation/AnimatorListenerAdapter;" :source "android/animation/AnimatorSet.java")
-  (:field "this$0" "Landroid/animation/AnimatorSet;" (:final :synthetic))
-  (:method "<init>" "(Landroid/animation/AnimatorSet;)V" (%outer) (:constructor)
-    (java-set-field "this$0" "Landroid/animation/AnimatorSet;" %outer)
-    (dex-invoke-direct this "Landroid/animation/AnimatorListenerAdapter;" "<init>" "()V"))
-  (:method "onAnimationEnd" "(Landroid/animation/Animator;)V" (animation) (:public)
-    (dex-invoke-direct (java-field "this$0" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "childEnded" "(Landroid/animation/Animator;)V" animation)))
-(java-class "Landroid/animation/AnimatorSet$Builder;"
-  (:super "Ljava/lang/Object;" :access (:public) :source "android/animation/AnimatorSet.java"
-    :outer "Landroid/animation/AnimatorSet;")
-  (:field "this$0" "Landroid/animation/AnimatorSet;" (:final :synthetic))
-  (:field "anchor" "Landroid/animation/Animator;" (:private :final))
-  (:method "<init>" "(Landroid/animation/AnimatorSet;Landroid/animation/Animator;)V" (%outer anchor)
-      (:constructor)
-    (java-set-field "this$0" "Landroid/animation/AnimatorSet;" %outer)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "anchor" "Landroid/animation/Animator;" anchor)
-    (dex-invoke-direct (java-field "this$0" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V"
-      anchor 0))
-  (:method "with" "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;" (anim) (:public)
-    (dex-invoke-direct (java-field "this$0" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V"
-      anim (dex-check-cast "Landroid/animation/Animator;"
-             (dex-invoke-virtual
-               (dex-iget-object (java-field "this$0" "Landroid/animation/AnimatorSet;")
-                 "Landroid/animation/AnimatorSet;" "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-               "get" "(I)Ljava/lang/Object;"
-               (dex-invoke-virtual
-                 (dex-iget-object (java-field "this$0" "Landroid/animation/AnimatorSet;")
-                   "Landroid/animation/AnimatorSet;" "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                 "indexOf" "(Ljava/lang/Object;)I" (java-field "anchor" "Landroid/animation/Animator;")))))
+(java-class "~AnimatorSet$1;"
+  (:super "~AnimatorListenerAdapter;" :source t)
+  (:field "this$0" "~AnimatorSet;" (:final :synthetic))
+  (:method "<init>" "(~AnimatorSet;)V" (%outer) (:constructor)
+    (java-set-field "this$0" %outer)
+    (dex-invoke-direct this "~AnimatorListenerAdapter;" "<init>" "()V"))
+  (:method "onAnimationEnd" "(~Animator;)V" (animation) (:public)
+    (dex-invoke-direct (java-field "this$0") "~AnimatorSet;" "childEnded" "(~Animator;)V" animation)))
+(java-class "~AnimatorSet$Builder;"
+  (:super "~Object;" :access (:public) :source t :outer "~AnimatorSet;")
+  (:field "this$0" "~AnimatorSet;" (:final :synthetic))
+  (:field "anchor" "~Animator;" (:private :final))
+  (:method "<init>" "(~AnimatorSet;~Animator;)V" (%outer anchor) (:constructor)
+    (java-set-field "this$0" %outer)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "anchor" anchor)
+    (dex-invoke-direct (java-field "this$0") "~AnimatorSet;" "add" "(~Animator;~Animator;)V" anchor 0))
+  (:method "with" "(~Animator;)~AnimatorSet$Builder;" (anim) (:public)
+    (dex-invoke-direct (java-field "this$0") "~AnimatorSet;" "add" "(~Animator;~Animator;)V" anim
+      (dex-check-cast "~Animator;"
+        (dex-invoke-virtual (dex-iget-object (java-field "this$0") "~AnimatorSet;" "after" "~ArrayList;")
+          "~ArrayList;" "get" "(I)~Object;"
+          (dex-invoke-virtual (dex-iget-object (java-field "this$0") "~AnimatorSet;" "nodes" "~ArrayList;")
+            "~ArrayList;" "indexOf" "(~Object;)I" (java-field "anchor")))))
     (java-return this))
-  (:method "before" "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;" (anim) (:public)
-    (dex-invoke-direct (java-field "this$0" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V"
-      anim (java-field "anchor" "Landroid/animation/Animator;"))
+  (:method "before" "(~Animator;)~AnimatorSet$Builder;" (anim) (:public)
+    (dex-invoke-direct (java-field "this$0") "~AnimatorSet;" "add" "(~Animator;~Animator;)V" anim
+      (java-field "anchor"))
     (java-return this))
-  (:method "after" "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;" (anim) (:public)
-    (dex-invoke-direct (java-field "this$0" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "add" "(Landroid/animation/Animator;Landroid/animation/Animator;)V"
-      anim 0)
-    (dex-check-cast "Landroid/animation/Animator;"
-      (dex-invoke-virtual
-        (dex-iget-object (java-field "this$0" "Landroid/animation/AnimatorSet;")
-          "Landroid/animation/AnimatorSet;" "after" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "set"
-        "(ILjava/lang/Object;)Ljava/lang/Object;"
-        (dex-invoke-virtual
-          (dex-iget-object (java-field "this$0" "Landroid/animation/AnimatorSet;")
-            "Landroid/animation/AnimatorSet;" "nodes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-          "indexOf" "(Ljava/lang/Object;)I" (java-field "anchor" "Landroid/animation/Animator;")) anim))
+  (:method "after" "(~Animator;)~AnimatorSet$Builder;" (anim) (:public)
+    (dex-invoke-direct (java-field "this$0") "~AnimatorSet;" "add" "(~Animator;~Animator;)V" anim 0)
+    (dex-check-cast "~Animator;"
+      (dex-invoke-virtual (dex-iget-object (java-field "this$0") "~AnimatorSet;" "after" "~ArrayList;")
+        "~ArrayList;" "set" "(I~Object;)~Object;"
+        (dex-invoke-virtual (dex-iget-object (java-field "this$0") "~AnimatorSet;" "nodes" "~ArrayList;")
+          "~ArrayList;" "indexOf" "(~Object;)I" (java-field "anchor")) anim))
     (java-return this))
-  (:method "after" "(J)Landroid/animation/AnimatorSet$Builder;" (delay) (:public)
-    (let ((wait (dex-invoke-static "Landroid/animation/ValueAnimator;" "ofFloat"
-                  "([F)Landroid/animation/ValueAnimator;"
+  (:method "after" "(J)~AnimatorSet$Builder;" (delay) (:public)
+    (let ((wait (dex-invoke-static "~ValueAnimator;" "ofFloat" "([F)~ValueAnimator;"
                   (java-array "[F" (dex-int-to-float 0) (dex-int-to-float 1)))))
-      (dex-invoke-virtual wait "Landroid/animation/ValueAnimator;" "setDuration"
-        "(J)Landroid/animation/ValueAnimator;" delay)
-      (java-return (dex-invoke-virtual this :self "after"
-                     "(Landroid/animation/Animator;)Landroid/animation/AnimatorSet$Builder;" wait)))))
-(java-class "Landroid/animation/AnimatorSet$2;"
-  (:super "Landroid/animation/AnimatorListenerAdapter;" :source "android/animation/AnimatorSet.java")
-  (:field "this$0" "Landroid/animation/AnimatorSet;" (:final :synthetic))
-  (:field "val$s" "Landroid/animation/AnimatorSet;" (:final :synthetic))
-  (:method "<init>" "(Landroid/animation/AnimatorSet;Landroid/animation/AnimatorSet;)V" (%outer s)
-      (:constructor)
-    (java-set-field "this$0" "Landroid/animation/AnimatorSet;" %outer)
-    (java-set-field "val$s" "Landroid/animation/AnimatorSet;" s)
-    (dex-invoke-direct this "Landroid/animation/AnimatorListenerAdapter;" "<init>" "()V"))
-  (:method "onAnimationEnd" "(Landroid/animation/Animator;)V" (animation) (:public)
-    (dex-invoke-direct (java-field "val$s" "Landroid/animation/AnimatorSet;")
-      "Landroid/animation/AnimatorSet;" "childEnded" "(Landroid/animation/Animator;)V" animation)))
-(java-class "Landroid/animation/ArgbEvaluator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Landroid/animation/TypeEvaluator;") :access (:public)
-    :source "android/animation/ArgbEvaluator.java")
-  (:field "INSTANCE" "Landroid/animation/ArgbEvaluator;" (:private :static :final))
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "getInstance" "()Landroid/animation/ArgbEvaluator;" () (:public :static)
+      (dex-invoke-virtual wait "~ValueAnimator;" "setDuration" "(J)~ValueAnimator;" delay)
+      (java-return (dex-invoke-virtual this :self "after" "(~Animator;)~AnimatorSet$Builder;" wait)))))
+(java-class "~AnimatorSet$2;"
+  (:super "~AnimatorListenerAdapter;" :source t)
+  (:fields "~AnimatorSet;" (:final :synthetic) "this$0" "val$s")
+  (:method "<init>" "(~AnimatorSet;~AnimatorSet;)V" (%outer s) (:constructor)
+    (java-set-field "this$0" %outer)
+    (java-set-field "val$s" s)
+    (dex-invoke-direct this "~AnimatorListenerAdapter;" "<init>" "()V"))
+  (:method "onAnimationEnd" "(~Animator;)V" (animation) (:public)
+    (dex-invoke-direct (java-field "val$s") "~AnimatorSet;" "childEnded" "(~Animator;)V" animation)))
+(java-class "~ArgbEvaluator;"
+  (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
+  (:field "INSTANCE" "~ArgbEvaluator;" (:private :static :final))
+  (:super-init "()V" ())
+  (:method "getInstance" "()~ArgbEvaluator;" () (:public :static)
     (java-return (dex-sget-object :self "INSTANCE" :self)))
-  (:method "evaluate" "(FLjava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
-      (fraction start-value end-value) (:public)
-    (let ((a (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" start-value) "Ljava/lang/Integer;"
-               "intValue" "()I")))
-      (let ((b (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" end-value) "Ljava/lang/Integer;"
-                 "intValue" "()I")))
+  (:method "evaluate" "(F~Object;~Object;)~Object;" (fraction start-value end-value) (:public)
+    (let ((a (dex-invoke-virtual (dex-check-cast "~Integer;" start-value) "~Integer;" "intValue" "()I")))
+      (let ((b (dex-invoke-virtual (dex-check-cast "~Integer;" end-value) "~Integer;" "intValue" "()I")))
         (let ((r 0))
           (let* ((shift 0))
             (java-loop ((dex-if-lt shift 32) (setq shift (dex-add-int shift 8)))
@@ -775,638 +621,506 @@
                   (let ((v 0))
                     (if (dex-if-eq shift 24)
                       (setq v (dex-add-float x (dex-mul-float fraction (dex-sub-float y x))))
-                      (setq v (dex-double-to-float (dex-invoke-static "Ljava/lang/Math;" "pow" "(DD)D"
+                      (setq v (dex-double-to-float (dex-invoke-static "~Math;" "pow" "(DD)D"
                                                      (dex-add-double
-                                                       (dex-invoke-static "Ljava/lang/Math;" "pow" "(DD)D"
+                                                       (dex-invoke-static "~Math;" "pow" "(DD)D"
                                                          (dex-float-to-double x)
                                                          (dex-const-double #x400199999999999A))
                                                        (dex-mul-double (dex-float-to-double fraction)
                                                          (dex-sub-double
-                                                           (dex-invoke-static "Ljava/lang/Math;" "pow" "(DD)D"
+                                                           (dex-invoke-static "~Math;" "pow" "(DD)D"
                                                              (dex-float-to-double y)
                                                              (dex-const-double #x400199999999999A))
-                                                           (dex-invoke-static "Ljava/lang/Math;" "pow" "(DD)D"
+                                                           (dex-invoke-static "~Math;" "pow" "(DD)D"
                                                              (dex-float-to-double x)
                                                              (dex-const-double #x400199999999999A)))))
                                                      (dex-div-double (dex-int-to-double 1)
                                                        (dex-const-double #x400199999999999A))))))
                     (setq r (dex-or-int r (dex-shl-int
-                                            (dex-invoke-static "Ljava/lang/Math;" "round" "(F)I"
+                                            (dex-invoke-static "~Math;" "round" "(F)I"
                                               (dex-mul-float
-                                                (dex-invoke-static "Ljava/lang/Math;" "max" "(FF)F"
-                                                  (dex-int-to-float 0) (dex-invoke-static "Ljava/lang/Math;"
-                                                                         "min" "(FF)F" (dex-int-to-float 1) v))
-                                                (dex-int-to-float 255))) shift))))))))
-          (java-return (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" r))))))
+                                                (dex-invoke-static "~Math;" "max" "(FF)F" (dex-int-to-float 0)
+                                                  (dex-invoke-static "~Math;" "min" "(FF)F"
+                                                    (dex-int-to-float 1) v)) (dex-int-to-float 255))) shift))))))))
+          (java-return (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" r))))))
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "INSTANCE" :self (java-new :self "()V"))))
-(java-class "Landroid/animation/FloatEvaluator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Landroid/animation/TypeEvaluator;") :access (:public)
-    :source "android/animation/FloatEvaluator.java")
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "evaluate" "(FLjava/lang/Number;Ljava/lang/Number;)Ljava/lang/Float;"
-      (fraction start-value end-value) (:public)
-    (let ((start (dex-invoke-virtual start-value "Ljava/lang/Number;" "floatValue" "()F")))
-      (java-return (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
+(java-class "~FloatEvaluator;"
+  (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
+  (:super-init "()V" ())
+  (:method "evaluate" "(F~Number;~Number;)~Float;" (fraction start-value end-value) (:public)
+    (let ((start (dex-invoke-virtual start-value "~Number;" "floatValue" "()F")))
+      (java-return (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
                      (dex-add-float start (dex-mul-float fraction (dex-sub-float
-                                                                    (dex-invoke-virtual end-value
-                                                                      "Ljava/lang/Number;" "floatValue" "()F")
-                                                                    start))))))))
-(java-class "Landroid/animation/IntEvaluator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Landroid/animation/TypeEvaluator;") :access (:public)
-    :source "android/animation/IntEvaluator.java")
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "evaluate" "(FLjava/lang/Integer;Ljava/lang/Integer;)Ljava/lang/Integer;"
-      (fraction start-value end-value) (:public)
-    (let ((start (dex-invoke-virtual start-value "Ljava/lang/Integer;" "intValue" "()I")))
-      (java-return (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;"
+                                                                    (dex-invoke-virtual end-value "~Number;"
+                                                                      "floatValue" "()F") start))))))))
+(java-class "~IntEvaluator;"
+  (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
+  (:super-init "()V" ())
+  (:method "evaluate" "(F~Integer;~Integer;)~Integer;" (fraction start-value end-value) (:public)
+    (let ((start (dex-invoke-virtual start-value "~Integer;" "intValue" "()I")))
+      (java-return (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;"
                      (dex-float-to-int (dex-add-float (dex-int-to-float start)
                                          (dex-mul-float fraction (dex-int-to-float (dex-sub-int
                                                                                      (dex-invoke-virtual
-                                                                                       end-value
-                                                                                       "Ljava/lang/Integer;"
+                                                                                       end-value "~Integer;"
                                                                                        "intValue" "()I") start))))))))))
-(java-class "Landroid/animation/Keyframe;"
-  (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public :abstract)
-    :source "android/animation/Keyframe.java")
+(java-class "~Keyframe;"
+  (:super "~Object;" :interfaces ("~Cloneable;") :access (:public :abstract) :source t)
   (:field "fraction" "F")
-  (:field "type" "Ljava/lang/Class;")
+  (:field "type" "~Class;")
   (:field "hasValue" "Z")
-  (:field "interpolator" "Landroid/animation/TimeInterpolator;" (:private))
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "ofFloat" "(FF)Landroid/animation/Keyframe;" (fraction value) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "F")
-                   (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;" value))))
-  (:method "ofFloat" "(F)Landroid/animation/Keyframe;" (fraction) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "F") 0)))
-  (:method "ofInt" "(FI)Landroid/animation/Keyframe;" (fraction value) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "I")
-                   (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" value))))
-  (:method "ofInt" "(F)Landroid/animation/Keyframe;" (fraction) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "I") 0)))
-  (:method "ofObject" "(FLjava/lang/Object;)Landroid/animation/Keyframe;" (fraction value) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "Ljava/lang/Object;") value)))
-  (:method "ofObject" "(F)Landroid/animation/Keyframe;" (fraction) (:public :static)
-    (java-return (java-new "Landroid/animation/Keyframe$Simple;" "(FLjava/lang/Class;Ljava/lang/Object;)V"
-                   fraction (dex-const-class "Ljava/lang/Object;") 0)))
-  (:method "hasValue" "()Z" () (:public) (java-return (java-field "hasValue" "Z")))
-  (:method "getValue" "()Ljava/lang/Object;" () (:public :abstract))
-  (:method "setValue" "(Ljava/lang/Object;)V" (value) (:public :abstract))
-  (:method "getFraction" "()F" () (:public) (java-return (java-field "fraction" "F")))
-  (:method "setFraction" "(F)V" (fraction) (:public) (java-set-field "fraction" "F" fraction))
-  (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public)
-    (java-return (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)V" (interpolator) (:public)
-    (java-set-field "interpolator" "Landroid/animation/TimeInterpolator;" interpolator))
-  (:method "getType" "()Ljava/lang/Class;" () (:public) (java-return (java-field "type" "Ljava/lang/Class;")))
-  (:method "clone" "()Landroid/animation/Keyframe;" () (:public :abstract)))
-(java-class "Landroid/animation/Keyframe$Simple;"
-  (:super "Landroid/animation/Keyframe;" :access (:private :static :final)
-    :source "android/animation/Keyframe.java" :outer "Landroid/animation/Keyframe;")
-  (:field "value" "Ljava/lang/Object;" (:private))
-  (:method "<init>" "(FLjava/lang/Class;Ljava/lang/Object;)V" (fraction type value) (:constructor)
-    (dex-invoke-direct this "Landroid/animation/Keyframe;" "<init>" "()V")
-    (dex-iput this "Landroid/animation/Keyframe;" "fraction" "F" fraction)
-    (dex-iput-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;" type)
-    (dex-invoke-virtual this :self "setValue" "(Ljava/lang/Object;)V" value)
-    (dex-iput-boolean this "Landroid/animation/Keyframe;" "hasValue" "Z" (b2i (dex-if-nez value))))
-  (:method "getValue" "()Ljava/lang/Object;" () (:public)
-    (when (dex-if-nez (java-field "value" "Ljava/lang/Object;"))
-      (java-return (java-field "value" "Ljava/lang/Object;")))
-    (java-return (if (dex-if-eq
-                       (dex-iget-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;")
-                       (dex-const-class "F"))
-                   (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                     (dex-const-float #x0))
-                   (if (dex-if-eq
-                         (dex-iget-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;")
-                         (dex-const-class "I"))
-                     (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" 0)
+  (:field "interpolator" "~TimeInterpolator;" (:private))
+  (:super-init "()V" ())
+  (:method "ofFloat" "(FF)~Keyframe;" (fraction value) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "F")
+                   (dex-invoke-static "~Float;" "valueOf" "(F)~Float;" value))))
+  (:method "ofFloat" "(F)~Keyframe;" (fraction) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "F") 0)))
+  (:method "ofInt" "(FI)~Keyframe;" (fraction value) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "I")
+                   (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" value))))
+  (:method "ofInt" "(F)~Keyframe;" (fraction) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "I") 0)))
+  (:method "ofObject" "(F~Object;)~Keyframe;" (fraction value) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "~Object;")
+                   value)))
+  (:method "ofObject" "(F)~Keyframe;" (fraction) (:public :static)
+    (java-return (java-new "~Keyframe$Simple;" "(F~Class;~Object;)V" fraction (dex-const-class "~Object;") 0)))
+  (:get "hasValue" "hasValue")
+  (:method "getValue" "()~Object;" () (:public :abstract))
+  (:method "setValue" "(~Object;)V" (value) (:public :abstract))
+  (:get "getFraction" "fraction")
+  (:set "setFraction" "fraction" fraction)
+  (:get "getInterpolator" "interpolator")
+  (:set "setInterpolator" "interpolator" interpolator)
+  (:get "getType" "type")
+  (:method "clone" "()~Keyframe;" () (:public :abstract)))
+(java-class "~Keyframe$Simple;"
+  (:super "~Keyframe;" :access (:private :static :final) :source t :outer "~Keyframe;")
+  (:field "value" "~Object;" (:private))
+  (:method "<init>" "(F~Class;~Object;)V" (fraction type value) (:constructor)
+    (dex-invoke-direct this "~Keyframe;" "<init>" "()V")
+    (dex-iput this "~Keyframe;" "fraction" "F" fraction)
+    (dex-iput-object this "~Keyframe;" "type" "~Class;" type)
+    (java-self "setValue" this value)
+    (dex-iput-boolean this "~Keyframe;" "hasValue" "Z" (b2i (dex-if-nez value))))
+  (:method "getValue" "()~Object;" () (:public)
+    (when (dex-if-nez (java-field "value")) (java-return (java-field "value")))
+    (java-return (if (dex-if-eq (dex-iget-object this "~Keyframe;" "type" "~Class;") (dex-const-class "F"))
+                   (dex-invoke-static "~Float;" "valueOf" "(F)~Float;" (dex-const-float #x0))
+                   (if (dex-if-eq (dex-iget-object this "~Keyframe;" "type" "~Class;") (dex-const-class "I"))
+                     (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" 0)
                      0))))
-  (:method "setValue" "(Ljava/lang/Object;)V" (value) (:public)
+  (:method "setValue" "(~Object;)V" (value) (:public)
     :form
     (let ((n 0) (n-2 0))
       (block method
         (if (and
-              (java-instance n "Ljava/lang/Number;" value)
-              (dex-if-eq (dex-iget-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;")
-                (dex-const-class "F")))
-          (setq value (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                        (dex-invoke-virtual n "Ljava/lang/Number;" "floatValue" "()F")))
+              (java-instance n "~Number;" value)
+              (dex-if-eq (dex-iget-object this "~Keyframe;" "type" "~Class;") (dex-const-class "F")))
+          (setq value (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
+                        (dex-invoke-virtual n "~Number;" "floatValue" "()F")))
           (when (and
-                  (java-instance n-2 "Ljava/lang/Number;" value)
-                  (dex-if-eq (dex-iget-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;")
-                    (dex-const-class "I")))
-            (setq value (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;"
-                          (dex-invoke-virtual n-2 "Ljava/lang/Number;" "intValue" "()I")))))
-        (java-set-field "value" "Ljava/lang/Object;" value)
-        (dex-iput-boolean this "Landroid/animation/Keyframe;" "hasValue" "Z" (b2i (dex-if-nez value))))))
-  (:method "clone" "()Landroid/animation/Keyframe;" () (:public)
-    (let ((k (java-new :self "(FLjava/lang/Class;Ljava/lang/Object;)V"
-               (dex-iget this "Landroid/animation/Keyframe;" "fraction" "F")
-               (dex-iget-object this "Landroid/animation/Keyframe;" "type" "Ljava/lang/Class;")
-               (java-field "value" "Ljava/lang/Object;"))))
-      (dex-invoke-virtual k :self "setInterpolator" "(Landroid/animation/TimeInterpolator;)V"
-        (dex-invoke-virtual this :self "getInterpolator" "()Landroid/animation/TimeInterpolator;"))
+                  (java-instance n-2 "~Number;" value)
+                  (dex-if-eq (dex-iget-object this "~Keyframe;" "type" "~Class;") (dex-const-class "I")))
+            (setq value (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;"
+                          (dex-invoke-virtual n-2 "~Number;" "intValue" "()I")))))
+        (java-set-field "value" value)
+        (dex-iput-boolean this "~Keyframe;" "hasValue" "Z" (b2i (dex-if-nez value))))))
+  (:method "clone" "()~Keyframe;" () (:public)
+    (let ((k (java-new :self "(F~Class;~Object;)V" (dex-iget this "~Keyframe;" "fraction" "F")
+               (dex-iget-object this "~Keyframe;" "type" "~Class;") (java-field "value"))))
+      (dex-invoke-virtual k :self "setInterpolator" "(~TimeInterpolator;)V"
+        (dex-invoke-virtual this :self "getInterpolator" "()~TimeInterpolator;"))
       (java-return k))))
 (java-class "Landroid/animation/LayoutTransition;"
-  (:super "Ljava/lang/Object;" :access (:public) :source "android/animation/LayoutTransition.java")
-  (:field "CHANGE_APPEARING" "I" (:public :static :final) 0)
-  (:field "CHANGE_DISAPPEARING" "I" (:public :static :final) 1)
-  (:field "APPEARING" "I" (:public :static :final) 2)
-  (:field "DISAPPEARING" "I" (:public :static :final) 3)
-  (:field "CHANGING" "I" (:public :static :final) 4)
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
+  (:super "~Object;" :access (:public) :source t)
+  (:consts ("CHANGE_APPEARING" 0) ("CHANGE_DISAPPEARING" 1) ("APPEARING" 2) ("DISAPPEARING" 3) ("CHANGING" 4))
+  (:super-init "()V" ())
   (:method "enableTransitionType" "(I)V" (transition-type) (:public))
   (:method "disableTransitionType" "(I)V" (transition-type) (:public))
   (:method "setDuration" "(J)V" (duration) (:public))
   (:method "setAnimateParentHierarchy" "(Z)V" (animate-parent-hierarchy) (:public))
   (:method "isChangingLayout" "()Z" () (:public) (java-return 0)))
-(java-class "Landroid/animation/ObjectAnimator;"
-  (:super "Landroid/animation/ValueAnimator;" :access (:public :final)
-    :source "android/animation/ObjectAnimator.java")
-  (:field "autoCancelled" "Ljava/util/Set;" (:private :static :final))
-  (:field "target" "Ljava/lang/Object;" (:private))
-  (:field "propertyName" "Ljava/lang/String;" (:private))
+(java-class "~ObjectAnimator;"
+  (:super "~ValueAnimator;" :access (:public :final) :source t)
+  (:field "autoCancelled" "~Set;" (:private :static :final))
+  (:field "target" "~Object;" (:private))
+  (:field "propertyName" "~String;" (:private))
   (:field "autoCancel" "Z" (:private))
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/animation/ValueAnimator;" "<init>" "()V"))
-  (:method "<init>" "(Ljava/lang/Object;Ljava/lang/String;)V" (target property-name) (:private :constructor)
-    (dex-invoke-direct this "Landroid/animation/ValueAnimator;" "<init>" "()V")
-    (java-set-field "target" "Ljava/lang/Object;" target)
-    (java-set-field "propertyName" "Ljava/lang/String;" property-name))
-  (:method "ofFloat" "(Ljava/lang/Object;Ljava/lang/String;[F)Landroid/animation/ObjectAnimator;"
-      (target property-name values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target property-name)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofFloat"
-            "(Ljava/lang/String;[F)Landroid/animation/PropertyValuesHolder;" property-name values)))
+  (:super-init "()V" ())
+  (:method "<init>" "(~Object;~String;)V" (target property-name) (:private :constructor)
+    (dex-invoke-direct this "~ValueAnimator;" "<init>" "()V")
+    (java-set-field "target" target)
+    (java-set-field "propertyName" property-name))
+  (:method "ofFloat" "(~Object;~String;[F)~ObjectAnimator;" (target property-name values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "(~Object;~String;)V" target property-name)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofFloat" "(~String;[F)~PropertyValuesHolder;"
+            property-name values)))
       (java-return a)))
-  (:method "ofFloat" "(Ljava/lang/Object;Landroid/util/Property;[F)Landroid/animation/ObjectAnimator;"
-      (target property values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target
-               (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofFloat"
-            "(Landroid/util/Property;[F)Landroid/animation/PropertyValuesHolder;" property values)))
+  (:method "ofFloat" "(~Object;~Property;[F)~ObjectAnimator;" (target property values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "(~Object;~String;)V" target
+               (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofFloat" "(~Property;[F)~PropertyValuesHolder;"
+            property values)))
       (java-return a)))
-  (:method "ofInt" "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;"
-      (target property-name values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target property-name)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofInt"
-            "(Ljava/lang/String;[I)Landroid/animation/PropertyValuesHolder;" property-name values)))
+  (:method "ofInt" "(~Object;~String;[I)~ObjectAnimator;" (target property-name values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "(~Object;~String;)V" target property-name)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofInt" "(~String;[I)~PropertyValuesHolder;"
+            property-name values)))
       (java-return a)))
-  (:method "ofInt" "(Ljava/lang/Object;Landroid/util/Property;[I)Landroid/animation/ObjectAnimator;"
-      (target property values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target
-               (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofInt"
-            "(Landroid/util/Property;[I)Landroid/animation/PropertyValuesHolder;" property values)))
+  (:method "ofInt" "(~Object;~Property;[I)~ObjectAnimator;" (target property values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "(~Object;~String;)V" target
+               (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofInt" "(~Property;[I)~PropertyValuesHolder;" property
+            values)))
       (java-return a)))
-  (:method "ofArgb" "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;"
-      (target property-name values) (:public :static :varargs)
-    (let ((a (dex-invoke-static :self "ofInt"
-               "(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;" target
-               property-name values)))
-      (dex-invoke-virtual a :self "setEvaluator" "(Landroid/animation/TypeEvaluator;)V"
-        (dex-invoke-static "Landroid/animation/ArgbEvaluator;" "getInstance"
-          "()Landroid/animation/ArgbEvaluator;"))
+  (:method "ofArgb" "(~Object;~String;[I)~ObjectAnimator;" (target property-name values)
+      (:public :static :varargs)
+    (let ((a (dex-invoke-static :self "ofInt" "(~Object;~String;[I)~ObjectAnimator;" target property-name
+               values)))
+      (dex-invoke-virtual a :self "setEvaluator" "(~TypeEvaluator;)V"
+        (dex-invoke-static "~ArgbEvaluator;" "getInstance" "()~ArgbEvaluator;"))
       (java-return a)))
-  (:method "ofObject"
-      "(Ljava/lang/Object;Ljava/lang/String;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/ObjectAnimator;"
+  (:method "ofObject" "(~Object;~String;~TypeEvaluator;[~Object;)~ObjectAnimator;"
       (target property-name evaluator values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target property-name)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Ljava/lang/String;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
-            property-name evaluator values)))
+    (let ((a (java-new :self "(~Object;~String;)V" target property-name)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~String;~TypeEvaluator;[~Object;)~PropertyValuesHolder;" property-name evaluator values)))
       (java-return a)))
-  (:method "ofObject"
-      "(Ljava/lang/Object;Landroid/util/Property;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/ObjectAnimator;"
+  (:method "ofObject" "(~Object;~Property;~TypeEvaluator;[~Object;)~ObjectAnimator;"
       (target property evaluator values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target
-               (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Landroid/util/Property;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
-            property evaluator values)))
+    (let ((a (java-new :self "(~Object;~String;)V" target
+               (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~Property;~TypeEvaluator;[~Object;)~PropertyValuesHolder;" property evaluator values)))
       (java-return a)))
-  (:method "ofObject"
-      "(Ljava/lang/Object;Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/ObjectAnimator;"
+  (:method "ofObject" "(~Object;~Property;~TypeConverter;~TypeEvaluator;[~Object;)~ObjectAnimator;"
       (target property converter evaluator values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target
-               (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
-            property converter evaluator values)))
+    (let ((a (java-new :self "(~Object;~String;)V" target
+               (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~Property;~TypeConverter;~TypeEvaluator;[~Object;)~PropertyValuesHolder;" property converter
+            evaluator values)))
       (java-return a)))
-  (:method "ofObject"
-      "(Ljava/lang/Object;Ljava/lang/String;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/ObjectAnimator;"
+  (:method "ofObject" "(~Object;~String;~TypeConverter;~Path;)~ObjectAnimator;"
       (target property-name converter path) (:public :static)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target property-name)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Ljava/lang/String;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/PropertyValuesHolder;"
-            property-name converter path)))
+    (let ((a (java-new :self "(~Object;~String;)V" target property-name)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~String;~TypeConverter;~Path;)~PropertyValuesHolder;" property-name converter path)))
       (java-return a)))
-  (:method "ofObject"
-      "(Ljava/lang/Object;Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/ObjectAnimator;"
+  (:method "ofObject" "(~Object;~Property;~TypeConverter;~Path;)~ObjectAnimator;"
       (target property converter path) (:public :static)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target
-               (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/PropertyValuesHolder;"
-            property converter path)))
+    (let ((a (java-new :self "(~Object;~String;)V" target
+               (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~Property;~TypeConverter;~Path;)~PropertyValuesHolder;" property converter path)))
       (java-return a)))
-  (:method "ofFloat"
-      "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Landroid/graphics/Path;)Landroid/animation/ObjectAnimator;"
+  (:method "ofFloat" "(~Object;~String;~String;~Path;)~ObjectAnimator;"
       (target x-property-name y-property-name path) (:public :static)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target 0)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofPathAxis"
-            "(Ljava/lang/String;Landroid/util/Property;Landroid/graphics/Path;I)Landroid/animation/PropertyValuesHolder;"
-            x-property-name 0 path 0)
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofPathAxis"
-            "(Ljava/lang/String;Landroid/util/Property;Landroid/graphics/Path;I)Landroid/animation/PropertyValuesHolder;"
-            y-property-name 0 path 1)))
+    (let ((a (java-new :self "(~Object;~String;)V" target 0)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofPathAxis"
+            "(~String;~Property;~Path;I)~PropertyValuesHolder;" x-property-name 0 path 0)
+          (dex-invoke-static "~PropertyValuesHolder;" "ofPathAxis"
+            "(~String;~Property;~Path;I)~PropertyValuesHolder;" y-property-name 0 path 1)))
       (java-return a)))
-  (:method "ofFloat"
-      "(Ljava/lang/Object;Landroid/util/Property;Landroid/util/Property;Landroid/graphics/Path;)Landroid/animation/ObjectAnimator;"
+  (:method "ofFloat" "(~Object;~Property;~Property;~Path;)~ObjectAnimator;"
       (target x-property y-property path) (:public :static)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target 0)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofPathAxis"
-            "(Ljava/lang/String;Landroid/util/Property;Landroid/graphics/Path;I)Landroid/animation/PropertyValuesHolder;"
-            0 x-property path 0) (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofPathAxis"
-                                   "(Ljava/lang/String;Landroid/util/Property;Landroid/graphics/Path;I)Landroid/animation/PropertyValuesHolder;"
-                                   0 y-property path 1)))
+    (let ((a (java-new :self "(~Object;~String;)V" target 0)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V"
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofPathAxis"
+            "(~String;~Property;~Path;I)~PropertyValuesHolder;" 0 x-property path 0)
+          (dex-invoke-static "~PropertyValuesHolder;" "ofPathAxis"
+            "(~String;~Property;~Path;I)~PropertyValuesHolder;" 0 y-property path 1)))
       (java-return a)))
-  (:method "ofPropertyValuesHolder"
-      "(Ljava/lang/Object;[Landroid/animation/PropertyValuesHolder;)Landroid/animation/ObjectAnimator;"
-      (target values) (:public :static :varargs)
-    (let ((a (java-new :self "(Ljava/lang/Object;Ljava/lang/String;)V" target 0)))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V" values)
+  (:method "ofPropertyValuesHolder" "(~Object;[~PropertyValuesHolder;)~ObjectAnimator;" (target values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "(~Object;~String;)V" target 0)))
+      (dex-invoke-virtual a :self "setValues" "([~PropertyValuesHolder;)V" values)
       (java-return a)))
-  (:method "setPropertyName" "(Ljava/lang/String;)V" (property-name) (:public)
+  (:method "setPropertyName" "(~String;)V" (property-name) (:public)
     (when (and
-            (dex-if-nez (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                          "[Landroid/animation/PropertyValuesHolder;"))
-            (dex-if-gtz (dex-array-length (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                                            "[Landroid/animation/PropertyValuesHolder;"))))
+            (dex-if-nez (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
+            (dex-if-gtz (dex-array-length (dex-iget-object this "~ValueAnimator;" "values"
+                                            "[~PropertyValuesHolder;"))))
       (dex-invoke-virtual
-        (dex-aget-object
-          (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-            "[Landroid/animation/PropertyValuesHolder;") 0) "Landroid/animation/PropertyValuesHolder;"
-        "setPropertyName" "(Ljava/lang/String;)V" property-name))
-    (java-set-field "propertyName" "Ljava/lang/String;" property-name))
-  (:method "setProperty" "(Landroid/util/Property;)V" (property) (:public)
+        (dex-aget-object (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;") 0)
+        "~PropertyValuesHolder;" "setPropertyName" "(~String;)V" property-name))
+    (java-set-field "propertyName" property-name))
+  (:method "setProperty" "(~Property;)V" (property) (:public)
     (when (and
-            (dex-if-nez (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                          "[Landroid/animation/PropertyValuesHolder;"))
-            (dex-if-gtz (dex-array-length (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                                            "[Landroid/animation/PropertyValuesHolder;"))))
+            (dex-if-nez (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
+            (dex-if-gtz (dex-array-length (dex-iget-object this "~ValueAnimator;" "values"
+                                            "[~PropertyValuesHolder;"))))
       (dex-invoke-virtual
-        (dex-aget-object
-          (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-            "[Landroid/animation/PropertyValuesHolder;") 0) "Landroid/animation/PropertyValuesHolder;"
-        "setProperty" "(Landroid/util/Property;)V" property))
-    (java-set-field "propertyName" "Ljava/lang/String;"
-      (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;")))
-  (:method "getPropertyName" "()Ljava/lang/String;" () (:public)
+        (dex-aget-object (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;") 0)
+        "~PropertyValuesHolder;" "setProperty" "(~Property;)V" property))
+    (java-set-field "propertyName" (dex-invoke-virtual property "~Property;" "getName" "()~String;")))
+  (:method "getPropertyName" "()~String;" () (:public)
     (when (or
             (or
-              (dex-if-nez (java-field "propertyName" "Ljava/lang/String;"))
-              (dex-if-eqz (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                            "[Landroid/animation/PropertyValuesHolder;")))
-            (dex-if-eqz (dex-array-length (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                                            "[Landroid/animation/PropertyValuesHolder;"))))
-      (java-return (java-field "propertyName" "Ljava/lang/String;")))
-    (let ((b (java-new "Ljava/lang/StringBuilder;" "()V")))
-      (java-for-each (h "[Landroid/animation/PropertyValuesHolder;"
-                       (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                         "[Landroid/animation/PropertyValuesHolder;"))
+              (dex-if-nez (java-field "propertyName"))
+              (dex-if-eqz (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;")))
+            (dex-if-eqz (dex-array-length (dex-iget-object this "~ValueAnimator;" "values"
+                                            "[~PropertyValuesHolder;"))))
+      (java-return (java-field "propertyName")))
+    (let ((b (java-new "~StringBuilder;" "()V")))
+      (java-for-each (h "[~PropertyValuesHolder;"
+                       (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
         (dex-invoke-virtual
-          (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "append"
-            "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-            (if (dex-if-eqz (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "length" "()I"))
+          (dex-invoke-virtual b "~StringBuilder;" "append" "(~String;)~StringBuilder;"
+            (if (dex-if-eqz (dex-invoke-virtual b "~StringBuilder;" "length" "()I"))
               (dex-const-string "")
-              (dex-const-string ","))) "Ljava/lang/StringBuilder;" "append"
-          "(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-          (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "getPropertyName"
-            "()Ljava/lang/String;")))
-      (java-return (dex-invoke-virtual b "Ljava/lang/StringBuilder;" "toString" "()Ljava/lang/String;"))))
+              (dex-const-string ","))) "~StringBuilder;" "append" "(~String;)~StringBuilder;"
+          (dex-invoke-virtual h "~PropertyValuesHolder;" "getPropertyName" "()~String;")))
+      (java-return (dex-invoke-virtual b "~StringBuilder;" "toString" "()~String;"))))
   (:method "setFloatValues" "([F)V" (v) (:public :varargs)
-    (dex-invoke-super this "Landroid/animation/ValueAnimator;" "setFloatValues" "([F)V" v)
-    (when (dex-if-nez (java-field "propertyName" "Ljava/lang/String;"))
+    (dex-invoke-super this "~ValueAnimator;" "setFloatValues" "([F)V" v)
+    (when (dex-if-nez (java-field "propertyName"))
       (dex-invoke-virtual
-        (dex-aget-object
-          (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-            "[Landroid/animation/PropertyValuesHolder;") 0) "Landroid/animation/PropertyValuesHolder;"
-        "setPropertyName" "(Ljava/lang/String;)V" (java-field "propertyName" "Ljava/lang/String;"))))
+        (dex-aget-object (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;") 0)
+        "~PropertyValuesHolder;" "setPropertyName" "(~String;)V" (java-field "propertyName"))))
   (:method "setIntValues" "([I)V" (v) (:public :varargs)
-    (dex-invoke-super this "Landroid/animation/ValueAnimator;" "setIntValues" "([I)V" v)
-    (when (dex-if-nez (java-field "propertyName" "Ljava/lang/String;"))
+    (dex-invoke-super this "~ValueAnimator;" "setIntValues" "([I)V" v)
+    (when (dex-if-nez (java-field "propertyName"))
       (dex-invoke-virtual
-        (dex-aget-object
-          (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-            "[Landroid/animation/PropertyValuesHolder;") 0) "Landroid/animation/PropertyValuesHolder;"
-        "setPropertyName" "(Ljava/lang/String;)V" (java-field "propertyName" "Ljava/lang/String;"))))
-  (:method "setObjectValues" "([Ljava/lang/Object;)V" (v) (:public :varargs)
-    (dex-invoke-super this "Landroid/animation/ValueAnimator;" "setObjectValues" "([Ljava/lang/Object;)V" v)
-    (when (dex-if-nez (java-field "propertyName" "Ljava/lang/String;"))
+        (dex-aget-object (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;") 0)
+        "~PropertyValuesHolder;" "setPropertyName" "(~String;)V" (java-field "propertyName"))))
+  (:method "setObjectValues" "([~Object;)V" (v) (:public :varargs)
+    (dex-invoke-super this "~ValueAnimator;" "setObjectValues" "([~Object;)V" v)
+    (when (dex-if-nez (java-field "propertyName"))
       (dex-invoke-virtual
-        (dex-aget-object
-          (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-            "[Landroid/animation/PropertyValuesHolder;") 0) "Landroid/animation/PropertyValuesHolder;"
-        "setPropertyName" "(Ljava/lang/String;)V" (java-field "propertyName" "Ljava/lang/String;"))))
-  (:method "getTarget" "()Ljava/lang/Object;" () (:public)
-    (java-return (java-field "target" "Ljava/lang/Object;")))
-  (:method "setTarget" "(Ljava/lang/Object;)V" (target) (:public)
-    (when (dex-if-ne (java-field "target" "Ljava/lang/Object;") target)
+        (dex-aget-object (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;") 0)
+        "~PropertyValuesHolder;" "setPropertyName" "(~String;)V" (java-field "propertyName"))))
+  (:get "getTarget" "target")
+  (:method "setTarget" "(~Object;)V" (target) (:public)
+    (when (dex-if-ne (java-field "target") target)
       (progn
         (when (dex-if-nez (dex-invoke-virtual this :self "isStarted" "()Z"))
           (dex-invoke-virtual this :self "cancel" "()V"))
-        (java-set-field "target" "Ljava/lang/Object;" target))))
-  (:method "setAutoCancel" "(Z)V" (cancel) (:public) (java-set-field "autoCancel" "Z" cancel))
-  (:method "setDuration" "(J)Landroid/animation/ObjectAnimator;" (duration) (:public)
-    (dex-invoke-super this "Landroid/animation/ValueAnimator;" "setDuration"
-      "(J)Landroid/animation/ValueAnimator;" duration)
+        (java-set-field "target" target))))
+  (:set "setAutoCancel" "autoCancel" cancel)
+  (:method "setDuration" "(J)~ObjectAnimator;" (duration) (:public)
+    (dex-invoke-super this "~ValueAnimator;" "setDuration" "(J)~ValueAnimator;" duration)
     (java-return this))
   (:method "setupStartValues" "()V" () (:public)
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                        "[Landroid/animation/PropertyValuesHolder;"))
-      (java-for-each (h "[Landroid/animation/PropertyValuesHolder;"
-                       (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                         "[Landroid/animation/PropertyValuesHolder;"))
-        (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "setupStart" "(Ljava/lang/Object;)V"
-          (java-field "target" "Ljava/lang/Object;")))))
+    (when (dex-if-nez (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
+      (java-for-each (h "[~PropertyValuesHolder;"
+                       (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
+        (dex-invoke-virtual h "~PropertyValuesHolder;" "setupStart" "(~Object;)V" (java-field "target")))))
   (:method "start" "()V" () (:public)
-    (when (dex-if-nez (java-field "autoCancel" "Z"))
+    (when (dex-if-nez (java-field "autoCancel"))
       (progn
-        (java-for-each (a "[Landroid/animation/ObjectAnimator;"
-                         (dex-check-cast "[Landroid/animation/ObjectAnimator;"
-                           (dex-invoke-interface (dex-sget-object :self "autoCancelled" "Ljava/util/Set;")
-                             "Ljava/util/Set;" "toArray" "([Ljava/lang/Object;)[Ljava/lang/Object;"
-                             (dex-new-array "[Landroid/animation/ObjectAnimator;" 0))))
+        (java-for-each (a "[~ObjectAnimator;" (dex-check-cast "[~ObjectAnimator;"
+                                                (dex-invoke-interface (java-sget "autoCancelled") "~Set;"
+                                                  "toArray" "([~Object;)[~Object;"
+                                                  (dex-new-array "[~ObjectAnimator;" 0))))
           (when (and
                   (and
                     (and (dex-if-ne a this) (dex-if-nez (dex-invoke-virtual a :self "isRunning" "()Z")))
-                    (dex-if-eq (dex-iget-object a :self "target" "Ljava/lang/Object;")
-                      (java-field "target" "Ljava/lang/Object;")))
-                  (dex-if-nez (dex-invoke-static "Ljava/util/Objects;" "equals"
-                                "(Ljava/lang/Object;Ljava/lang/Object;)Z"
-                                (dex-invoke-virtual a :self "getPropertyName" "()Ljava/lang/String;")
-                                (dex-invoke-virtual this :self "getPropertyName" "()Ljava/lang/String;"))))
+                    (dex-if-eq (dex-iget-object a :self "target" "~Object;") (java-field "target")))
+                  (dex-if-nez (dex-invoke-static "Ljava/util/Objects;" "equals" "(~Object;~Object;)Z"
+                                (java-self "getPropertyName" a) (java-self "getPropertyName" this))))
             (dex-invoke-virtual a :self "cancel" "()V")))
-        (dex-invoke-interface (dex-sget-object :self "autoCancelled" "Ljava/util/Set;") "Ljava/util/Set;"
-          "add" "(Ljava/lang/Object;)Z" this)))
-    (dex-invoke-virtual this :self "setupStartValues" "()V")
-    (dex-invoke-super this "Landroid/animation/ValueAnimator;" "start" "()V"))
+        (dex-invoke-interface (java-sget "autoCancelled") "~Set;" "add" "(~Object;)Z" this)))
+    (java-self "setupStartValues" this)
+    (dex-invoke-super this "~ValueAnimator;" "start" "()V"))
   (:method "animateValue" "(F)V" (fraction) ()
     (when (or
-            (dex-if-eqz (java-field "target" "Ljava/lang/Object;"))
-            (dex-if-eqz (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                          "[Landroid/animation/PropertyValuesHolder;")))
+            (dex-if-eqz (java-field "target"))
+            (dex-if-eqz (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;")))
       (java-return))
-    (let ((t% (dex-invoke-interface
-                (dex-invoke-virtual this :self "getInterpolator" "()Landroid/animation/TimeInterpolator;")
-                "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F" fraction)))
-      (java-for-each (h "[Landroid/animation/PropertyValuesHolder;"
-                       (dex-iget-object this "Landroid/animation/ValueAnimator;" "values"
-                         "[Landroid/animation/PropertyValuesHolder;"))
-        (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "apply"
-          "(Ljava/lang/Object;Ljava/lang/Object;)V" (java-field "target" "Ljava/lang/Object;")
-          (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "value" "(F)Ljava/lang/Object;" t%)))))
-  (:method "clone" "()Landroid/animation/ObjectAnimator;" () (:public)
-    (java-return (dex-check-cast
-                   :self (dex-invoke-super this "Landroid/animation/ValueAnimator;" "clone"
-                           "()Landroid/animation/ValueAnimator;"))))
-  (:method "toString" "()Ljava/lang/String;" () (:public)
-    (java-return (java-string "ObjectAnimator{"
-                   ("Ljava/lang/String;" (dex-invoke-virtual this :self "getPropertyName"
-                                           "()Ljava/lang/String;")) "}")))
+    (let ((t% (dex-invoke-interface (dex-invoke-virtual this :self "getInterpolator" "()~TimeInterpolator;")
+                "~TimeInterpolator;" "getInterpolation" "(F)F" fraction)))
+      (java-for-each (h "[~PropertyValuesHolder;"
+                       (dex-iget-object this "~ValueAnimator;" "values" "[~PropertyValuesHolder;"))
+        (dex-invoke-virtual h "~PropertyValuesHolder;" "apply" "(~Object;~Object;)V" (java-field "target")
+          (dex-invoke-virtual h "~PropertyValuesHolder;" "value" "(F)~Object;" t%)))))
+  (:method "clone" "()~ObjectAnimator;" () (:public)
+    (java-return (dex-check-cast :self (dex-invoke-super this "~ValueAnimator;" "clone" "()~ValueAnimator;"))))
+  (:method "toString" "()~String;" () (:public)
+    (java-return (java-string "ObjectAnimator{" ("~String;" (java-self "getPropertyName" this)) "}")))
   (:method "<clinit>" "()V" () (:static :constructor)
-    (dex-sput-object :self "autoCancelled" "Ljava/util/Set;"
-      (dex-invoke-static "Ljava/util/Collections;" "newSetFromMap" "(Ljava/util/Map;)Ljava/util/Set;"
+    (java-sput "autoCancelled"
+      (dex-invoke-static "Ljava/util/Collections;" "newSetFromMap" "(~Map;)~Set;"
         (java-new "Ljava/util/WeakHashMap;" "()V")))))
 (java-class "Landroid/animation/PointFEvaluator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Landroid/animation/TypeEvaluator;") :access (:public)
-    :source "android/animation/PointFEvaluator.java")
-  (:field "reuse" "Landroid/graphics/PointF;" (:private :final))
+  (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
+  (:field "reuse" "~PointF;" (:private :final))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "reuse" "Landroid/graphics/PointF;" 0))
-  (:method "<init>" "(Landroid/graphics/PointF;)V" (reuse) (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "reuse" "Landroid/graphics/PointF;" reuse))
-  (:method "evaluate" "(FLandroid/graphics/PointF;Landroid/graphics/PointF;)Landroid/graphics/PointF;"
-      (fraction start-value end-value) (:public)
-    (let ((x (dex-add-float (dex-iget start-value "Landroid/graphics/PointF;" "x" "F")
-               (dex-mul-float fraction (dex-sub-float (dex-iget end-value "Landroid/graphics/PointF;" "x" "F")
-                                         (dex-iget start-value "Landroid/graphics/PointF;" "x" "F"))))))
-      (let ((y (dex-add-float (dex-iget start-value "Landroid/graphics/PointF;" "y" "F")
-                 (dex-mul-float fraction (dex-sub-float
-                                           (dex-iget end-value "Landroid/graphics/PointF;" "y" "F")
-                                           (dex-iget start-value "Landroid/graphics/PointF;" "y" "F"))))))
-        (when (dex-if-eqz (java-field "reuse" "Landroid/graphics/PointF;"))
-          (java-return (java-new "Landroid/graphics/PointF;" "(FF)V" x y)))
-        (dex-invoke-virtual (java-field "reuse" "Landroid/graphics/PointF;") "Landroid/graphics/PointF;" "set"
-          "(FF)V" x y)
-        (java-return (java-field "reuse" "Landroid/graphics/PointF;"))))))
-(java-class "Landroid/animation/PropertyValuesHolder;"
-  (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public)
-    :source "android/animation/PropertyValuesHolder.java")
-  (:field "propertyName" "Ljava/lang/String;" (:private))
-  (:field "property" "Landroid/util/Property;" (:private))
-  (:field "keyframes" "[Landroid/animation/Keyframe;" (:private))
-  (:field "evaluator" "Landroid/animation/TypeEvaluator;" (:private))
-  (:field "setter" "Ljava/lang/reflect/Method;" (:private))
-  (:field "getter" "Ljava/lang/reflect/Method;" (:private))
-  (:field "setterClass" "Ljava/lang/Class;" (:private))
-  (:field "converter" "Landroid/animation/TypeConverter;" (:private))
-  (:field "pathX" "[F" (:private))
-  (:field "pathY" "[F" (:private))
-  (:field "pathDistance" "[F" (:private))
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "reuse" 0))
+  (:method "<init>" "(~PointF;)V" (reuse) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "reuse" reuse))
+  (:method "evaluate" "(F~PointF;~PointF;)~PointF;" (fraction start-value end-value) (:public)
+    (let ((x (dex-add-float (dex-iget start-value "~PointF;" "x" "F")
+               (dex-mul-float fraction (dex-sub-float (dex-iget end-value "~PointF;" "x" "F")
+                                         (dex-iget start-value "~PointF;" "x" "F"))))))
+      (let ((y (dex-add-float (dex-iget start-value "~PointF;" "y" "F")
+                 (dex-mul-float fraction (dex-sub-float (dex-iget end-value "~PointF;" "y" "F")
+                                           (dex-iget start-value "~PointF;" "y" "F"))))))
+        (when (dex-if-eqz (java-field "reuse")) (java-return (java-new "~PointF;" "(FF)V" x y)))
+        (dex-invoke-virtual (java-field "reuse") "~PointF;" "set" "(FF)V" x y)
+        (java-return (java-field "reuse"))))))
+(java-class "~PropertyValuesHolder;"
+  (:super "~Object;" :interfaces ("~Cloneable;") :access (:public) :source t)
+  (:field "propertyName" "~String;" (:private))
+  (:field "property" "~Property;" (:private))
+  (:field "keyframes" "[~Keyframe;" (:private))
+  (:field "evaluator" "~TypeEvaluator;" (:private))
+  (:fields "~Method;" (:private) "setter" "getter")
+  (:field "setterClass" "~Class;" (:private))
+  (:field "converter" "~TypeConverter;" (:private))
+  (:fields "[F" (:private) "pathX" "pathY" "pathDistance")
   (:field "axis" "I" (:private))
-  (:method "<init>" "(Ljava/lang/String;)V" (property-name) (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "keyframes" "[Landroid/animation/Keyframe;"
-      (dex-new-array "[Landroid/animation/Keyframe;" 0))
-    (java-set-field "axis" "I" -1)
-    (java-set-field "propertyName" "Ljava/lang/String;" property-name))
-  (:method "<init>" "(Landroid/util/Property;)V" (property) (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "keyframes" "[Landroid/animation/Keyframe;"
-      (dex-new-array "[Landroid/animation/Keyframe;" 0))
-    (java-set-field "axis" "I" -1)
-    (java-set-field "property" "Landroid/util/Property;" property)
+  (:method "<init>" "(~String;)V" (property-name) (:private :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "keyframes" (dex-new-array "[~Keyframe;" 0))
+    (java-set-field "axis" -1)
+    (java-set-field "propertyName" property-name))
+  (:method "<init>" "(~Property;)V" (property) (:private :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "keyframes" (dex-new-array "[~Keyframe;" 0))
+    (java-set-field "axis" -1)
+    (java-set-field "property" property)
     (when (dex-if-nez property)
-      (java-set-field "propertyName" "Ljava/lang/String;"
-        (dex-invoke-virtual property "Landroid/util/Property;" "getName" "()Ljava/lang/String;"))))
-  (:method "ofFloat" "(Ljava/lang/String;[F)Landroid/animation/PropertyValuesHolder;" (property-name values)
-      (:public :static :varargs)
-    (let ((h (java-new :self "(Ljava/lang/String;)V" property-name)))
-      (dex-invoke-virtual h :self "setFloatValues" "([F)V" values)
+      (java-set-field "propertyName" (dex-invoke-virtual property "~Property;" "getName" "()~String;"))))
+  (:method "ofFloat" "(~String;[F)~PropertyValuesHolder;" (property-name values) (:public :static :varargs)
+    (let ((h (java-new :self "(~String;)V" property-name)))
+      (java-self "setFloatValues" h values)
       (java-return h)))
-  (:method "ofFloat" "(Landroid/util/Property;[F)Landroid/animation/PropertyValuesHolder;" (property values)
-      (:public :static :varargs)
-    (let ((h (java-new :self "(Landroid/util/Property;)V" property)))
-      (dex-invoke-virtual h :self "setFloatValues" "([F)V" values)
+  (:method "ofFloat" "(~Property;[F)~PropertyValuesHolder;" (property values) (:public :static :varargs)
+    (let ((h (java-new :self "(~Property;)V" property)))
+      (java-self "setFloatValues" h values)
       (java-return h)))
-  (:method "ofInt" "(Ljava/lang/String;[I)Landroid/animation/PropertyValuesHolder;" (property-name values)
-      (:public :static :varargs)
-    (let ((h (java-new :self "(Ljava/lang/String;)V" property-name)))
-      (dex-invoke-virtual h :self "setIntValues" "([I)V" values)
+  (:method "ofInt" "(~String;[I)~PropertyValuesHolder;" (property-name values) (:public :static :varargs)
+    (let ((h (java-new :self "(~String;)V" property-name)))
+      (java-self "setIntValues" h values)
       (java-return h)))
-  (:method "ofInt" "(Landroid/util/Property;[I)Landroid/animation/PropertyValuesHolder;" (property values)
-      (:public :static :varargs)
-    (let ((h (java-new :self "(Landroid/util/Property;)V" property)))
-      (dex-invoke-virtual h :self "setIntValues" "([I)V" values)
-      (java-return h)))
-  (:method "ofObject"
-      "(Ljava/lang/String;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
+  (:method "ofInt" "(~Property;[I)~PropertyValuesHolder;" (property values) (:public :static :varargs)
+    (let ((h (java-new :self "(~Property;)V" property))) (java-self "setIntValues" h values) (java-return h)))
+  (:method "ofObject" "(~String;~TypeEvaluator;[~Object;)~PropertyValuesHolder;"
       (property-name evaluator values) (:public :static :varargs)
-    (let ((h (java-new :self "(Ljava/lang/String;)V" property-name)))
-      (dex-invoke-virtual h :self "setObjectValues" "([Ljava/lang/Object;)V" values)
-      (dex-invoke-virtual h :self "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" evaluator)
+    (let ((h (java-new :self "(~String;)V" property-name)))
+      (java-self "setObjectValues" h values)
+      (java-self "setEvaluator" h evaluator)
       (java-return h)))
-  (:method "ofObject"
-      "(Landroid/util/Property;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
-      (property evaluator values) (:public :static :varargs)
-    (let ((h (java-new :self "(Landroid/util/Property;)V" property)))
-      (dex-invoke-virtual h :self "setObjectValues" "([Ljava/lang/Object;)V" values)
-      (dex-invoke-virtual h :self "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" evaluator)
+  (:method "ofObject" "(~Property;~TypeEvaluator;[~Object;)~PropertyValuesHolder;" (property evaluator values)
+      (:public :static :varargs)
+    (let ((h (java-new :self "(~Property;)V" property)))
+      (java-self "setObjectValues" h values)
+      (java-self "setEvaluator" h evaluator)
       (java-return h)))
-  (:method "ofObject"
-      "(Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
+  (:method "ofObject" "(~Property;~TypeConverter;~TypeEvaluator;[~Object;)~PropertyValuesHolder;"
       (property converter evaluator values) (:public :static :varargs)
-    (let ((h (dex-invoke-static :self "ofObject"
-               "(Landroid/util/Property;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
+    (let ((h (dex-invoke-static :self "ofObject" "(~Property;~TypeEvaluator;[~Object;)~PropertyValuesHolder;"
                property evaluator values)))
-      (dex-invoke-virtual h :self "setConverter" "(Landroid/animation/TypeConverter;)V" converter)
+      (java-self "setConverter" h converter)
       (java-return h)))
-  (:method "ofObject"
-      "(Ljava/lang/String;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/PropertyValuesHolder;"
-      (property-name converter path) (:public :static)
-    (let ((h (java-new :self "(Ljava/lang/String;)V" property-name)))
-      (dex-invoke-direct h :self "setPath" "(Landroid/graphics/Path;I)V" path -1)
-      (dex-invoke-virtual h :self "setConverter" "(Landroid/animation/TypeConverter;)V" converter)
+  (:method "ofObject" "(~String;~TypeConverter;~Path;)~PropertyValuesHolder;" (property-name converter path)
+      (:public :static)
+    (let ((h (java-new :self "(~String;)V" property-name)))
+      (java-self "setPath" h path -1)
+      (java-self "setConverter" h converter)
       (java-return h)))
-  (:method "ofObject"
-      "(Landroid/util/Property;Landroid/animation/TypeConverter;Landroid/graphics/Path;)Landroid/animation/PropertyValuesHolder;"
-      (property converter path) (:public :static)
-    (let ((h (java-new :self "(Landroid/util/Property;)V" property)))
-      (dex-invoke-direct h :self "setPath" "(Landroid/graphics/Path;I)V" path -1)
-      (dex-invoke-virtual h :self "setConverter" "(Landroid/animation/TypeConverter;)V" converter)
+  (:method "ofObject" "(~Property;~TypeConverter;~Path;)~PropertyValuesHolder;" (property converter path)
+      (:public :static)
+    (let ((h (java-new :self "(~Property;)V" property)))
+      (java-self "setPath" h path -1)
+      (java-self "setConverter" h converter)
       (java-return h)))
-  (:method "ofPathAxis"
-      "(Ljava/lang/String;Landroid/util/Property;Landroid/graphics/Path;I)Landroid/animation/PropertyValuesHolder;"
-      (property-name property path axis) (:static)
+  (:method "ofPathAxis" "(~String;~Property;~Path;I)~PropertyValuesHolder;" (property-name property path axis)
+      (:static)
     (let ((h (if (dex-if-nez property)
-               (java-new :self "(Landroid/util/Property;)V" property)
-               (java-new :self "(Ljava/lang/String;)V" property-name))))
-      (dex-invoke-direct h :self "setPath" "(Landroid/graphics/Path;I)V" path axis)
+               (java-new :self "(~Property;)V" property)
+               (java-new :self "(~String;)V" property-name))))
+      (java-self "setPath" h path axis)
       (java-return h)))
-  (:method "ofKeyframe"
-      "(Ljava/lang/String;[Landroid/animation/Keyframe;)Landroid/animation/PropertyValuesHolder;"
-      (property-name values) (:public :static :varargs)
-    (let ((h (java-new :self "(Ljava/lang/String;)V" property-name)))
-      (dex-invoke-virtual h :self "setKeyframes" "([Landroid/animation/Keyframe;)V" values)
+  (:method "ofKeyframe" "(~String;[~Keyframe;)~PropertyValuesHolder;" (property-name values)
+      (:public :static :varargs)
+    (let ((h (java-new :self "(~String;)V" property-name)))
+      (java-self "setKeyframes" h values)
       (java-return h)))
   (:method "setFloatValues" "([F)V" (values) (:public :varargs)
-    (dex-invoke-direct this :self "frames" "(ILjava/util/function/IntFunction;Landroid/animation/Keyframe;)V"
-      (dex-array-length values)
-      (dex-invoke-custom "Ljava/util/function/IntFunction;" "apply" "(I)Ljava/lang/Object;"
-        (:invoke-static :self "lambda$setFloatValues$0" "([FI)Landroid/animation/Keyframe;") values)
-      (dex-invoke-static "Landroid/animation/Keyframe;" "ofFloat" "(F)Landroid/animation/Keyframe;"
-        (dex-int-to-float 0))))
+    (java-self "frames" this (dex-array-length values)
+      (dex-invoke-custom "~IntFunction;" "apply" "(I)~Object;"
+        (:invoke-static :self "lambda$setFloatValues$0" "([FI)~Keyframe;") values)
+      (dex-invoke-static "~Keyframe;" "ofFloat" "(F)~Keyframe;" (dex-int-to-float 0))))
   (:method "setIntValues" "([I)V" (values) (:public :varargs)
-    (dex-invoke-direct this :self "frames" "(ILjava/util/function/IntFunction;Landroid/animation/Keyframe;)V"
-      (dex-array-length values)
-      (dex-invoke-custom "Ljava/util/function/IntFunction;" "apply" "(I)Ljava/lang/Object;"
-        (:invoke-static :self "lambda$setIntValues$1" "([II)Landroid/animation/Keyframe;") values)
-      (dex-invoke-static "Landroid/animation/Keyframe;" "ofInt" "(F)Landroid/animation/Keyframe;"
-        (dex-int-to-float 0))))
-  (:method "setObjectValues" "([Ljava/lang/Object;)V" (values) (:public :varargs)
-    (dex-invoke-direct this :self "frames" "(ILjava/util/function/IntFunction;Landroid/animation/Keyframe;)V"
-      (dex-array-length values)
-      (dex-invoke-custom "Ljava/util/function/IntFunction;" "apply" "(I)Ljava/lang/Object;"
-        (:invoke-static :self "lambda$setObjectValues$2" "([Ljava/lang/Object;I)Landroid/animation/Keyframe;")
-        values) (dex-invoke-static "Landroid/animation/Keyframe;" "ofObject" "(F)Landroid/animation/Keyframe;"
-                  (dex-int-to-float 0))))
-  (:method "setKeyframes" "([Landroid/animation/Keyframe;)V" (values) (:public :varargs)
-    (java-set-field "keyframes" "[Landroid/animation/Keyframe;"
-      (dex-new-array "[Landroid/animation/Keyframe;" (dex-array-length values)))
+    (java-self "frames" this (dex-array-length values)
+      (dex-invoke-custom "~IntFunction;" "apply" "(I)~Object;"
+        (:invoke-static :self "lambda$setIntValues$1" "([II)~Keyframe;") values)
+      (dex-invoke-static "~Keyframe;" "ofInt" "(F)~Keyframe;" (dex-int-to-float 0))))
+  (:method "setObjectValues" "([~Object;)V" (values) (:public :varargs)
+    (java-self "frames" this (dex-array-length values)
+      (dex-invoke-custom "~IntFunction;" "apply" "(I)~Object;"
+        (:invoke-static :self "lambda$setObjectValues$2" "([~Object;I)~Keyframe;") values)
+      (dex-invoke-static "~Keyframe;" "ofObject" "(F)~Keyframe;" (dex-int-to-float 0))))
+  (:method "setKeyframes" "([~Keyframe;)V" (values) (:public :varargs)
+    (java-set-field "keyframes" (dex-new-array "[~Keyframe;" (dex-array-length values)))
     (let* ((i 0))
       (java-loop ((dex-if-lt i (dex-array-length values)) (setq i (dex-add-int i 1)))
-        (let* ((%array-3 (java-field "keyframes" "[Landroid/animation/Keyframe;")) (%index-4 i))
+        (let* ((%array-3 (java-field "keyframes")) (%index-4 i))
           (dex-aput-object %array-3 %index-4
-            (dex-invoke-virtual (dex-aget-object values i) "Landroid/animation/Keyframe;" "clone"
-              "()Landroid/animation/Keyframe;"))))))
-  (:method "frames" "(ILjava/util/function/IntFunction;Landroid/animation/Keyframe;)V" (n make start)
-      (:private)
-    (java-set-field "keyframes" "[Landroid/animation/Keyframe;"
-      (dex-new-array "[Landroid/animation/Keyframe;" (if (dex-if-eq n 1) 2 n)))
+            (dex-invoke-virtual (dex-aget-object values i) "~Keyframe;" "clone" "()~Keyframe;"))))))
+  (:method "frames" "(I~IntFunction;~Keyframe;)V" (n make start) (:private)
+    (java-set-field "keyframes" (dex-new-array "[~Keyframe;" (if (dex-if-eq n 1) 2 n)))
     (let* ((i 0))
       (java-loop ((dex-if-lt i n) (setq i (dex-add-int i 1)))
-        (let ((k (dex-check-cast "Landroid/animation/Keyframe;"
-                   (dex-invoke-interface make "Ljava/util/function/IntFunction;" "apply"
-                     "(I)Ljava/lang/Object;" i))))
-          (dex-invoke-virtual k "Landroid/animation/Keyframe;" "setFraction" "(F)V"
+        (let ((k (dex-check-cast "~Keyframe;"
+                   (dex-invoke-interface make "~IntFunction;" "apply" "(I)~Object;" i))))
+          (dex-invoke-virtual k "~Keyframe;" "setFraction" "(F)V"
             (if (dex-if-eq n 1)
               (dex-int-to-float 1)
               (dex-div-float (dex-int-to-float i) (dex-int-to-float (dex-sub-int n 1)))))
-          (let* ((%array-3 (java-field "keyframes" "[Landroid/animation/Keyframe;"))
-                 (%index-4 (dex-add-int
-                             (dex-sub-int
-                               (dex-array-length (java-field "keyframes" "[Landroid/animation/Keyframe;")) n)
-                             i)))
+          (let* ((%array-3 (java-field "keyframes"))
+                 (%index-4 (dex-add-int (dex-sub-int (dex-array-length (java-field "keyframes")) n) i)))
             (dex-aput-object %array-3 %index-4 k)))))
     (when (dex-if-eq n 1)
-      (let* ((%array-6 (java-field "keyframes" "[Landroid/animation/Keyframe;")) (%index-7 0))
-        (dex-aput-object %array-6 %index-7 start))))
-  (:method "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" (evaluator) (:public)
-    (java-set-field "evaluator" "Landroid/animation/TypeEvaluator;" evaluator))
-  (:method "setConverter" "(Landroid/animation/TypeConverter;)V" (converter) (:public)
-    (java-set-field "converter" "Landroid/animation/TypeConverter;" converter))
-  (:method "setPath" "(Landroid/graphics/Path;I)V" (path axis) (:private)
-    (java-set-field "axis" "I" axis)
-    (let ((points (java-new "Ljava/util/ArrayList;" "()V")))
-      (let ((measure (java-new "Landroid/graphics/PathMeasure;" "(Landroid/graphics/Path;Z)V" path 0)))
+      (let* ((%array-6 (java-field "keyframes")) (%index-7 0)) (dex-aput-object %array-6 %index-7 start))))
+  (:set "setEvaluator" "evaluator" evaluator)
+  (:set "setConverter" "converter" converter)
+  (:method "setPath" "(~Path;I)V" (path axis) (:private)
+    (java-set-field "axis" axis)
+    (let ((points (java-new "~ArrayList;" "()V")))
+      (let ((measure (java-new "~PathMeasure;" "(~Path;Z)V" path 0)))
         (let ((total (dex-int-to-float 0)))
           (let ((pos (dex-new-array "[F" 2)))
             (block break-1
               (loop
                 (block continue-2
-                  (let ((length (dex-invoke-virtual measure "Landroid/graphics/PathMeasure;" "getLength" "()F")))
+                  (let ((length (dex-invoke-virtual measure "~PathMeasure;" "getLength" "()F")))
                     (let ((steps (if (dex-if-gtz (dex-cmpl-float length (dex-int-to-float 0)))
-                                   (dex-invoke-static "Ljava/lang/Math;" "max" "(II)I" 1
-                                     (dex-invoke-static "Ljava/lang/Math;" "min" "(II)I" 256
-                                       (dex-double-to-int (dex-invoke-static "Ljava/lang/Math;" "ceil" "(D)D"
+                                   (dex-invoke-static "~Math;" "max" "(II)I" 1
+                                     (dex-invoke-static "~Math;" "min" "(II)I" 256
+                                       (dex-double-to-int (dex-invoke-static "~Math;" "ceil" "(D)D"
                                                             (dex-float-to-double (dex-div-float length (dex-int-to-float
                                                                                                          4)))))))
                                    0)))
@@ -1414,693 +1128,544 @@
                         (java-loop ((dex-if-le i steps) (setq i (dex-add-int i 1)))
                           (let ((d (dex-div-float (dex-mul-float length (dex-int-to-float i))
                                      (dex-int-to-float steps))))
-                            (when (not (dex-if-nez (dex-invoke-virtual measure
-                                                     "Landroid/graphics/PathMeasure;" "getPosTan" "(F[F[F)Z" d
-                                                     pos 0)))
+                            (when (not (dex-if-nez (dex-invoke-virtual measure "~PathMeasure;" "getPosTan"
+                                                     "(F[F[F)Z" d pos 0)))
                               (return-from break))
-                            (dex-invoke-virtual points "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
+                            (dex-invoke-virtual points "~ArrayList;" "add" "(~Object;)Z"
                               (java-array "[F" (dex-aget pos 0) (dex-aget pos 1) (dex-add-float total d))))))
                       (setq total (dex-add-float total length)))))
-                (unless (dex-if-nez (dex-invoke-virtual measure "Landroid/graphics/PathMeasure;" "nextContour"
-                                      "()Z"))
+                (unless (dex-if-nez (dex-invoke-virtual measure "~PathMeasure;" "nextContour" "()Z"))
                   (return-from break-1))))
-            (let ((n (dex-invoke-virtual points "Ljava/util/ArrayList;" "size" "()I")))
-              (java-set-field "pathX" "[F" (dex-new-array "[F" n))
-              (java-set-field "pathY" "[F" (dex-new-array "[F" n))
-              (java-set-field "pathDistance" "[F" (dex-new-array "[F" n))
+            (let ((n (dex-invoke-virtual points "~ArrayList;" "size" "()I")))
+              (java-set-field "pathX" (dex-new-array "[F" n))
+              (java-set-field "pathY" (dex-new-array "[F" n))
+              (java-set-field "pathDistance" (dex-new-array "[F" n))
               (let* ((i-2 0))
                 (java-loop ((dex-if-lt i-2 n) (setq i-2 (dex-add-int i-2 1)))
-                  (let* ((%array-8 (java-field "pathX" "[F")) (%index-9 i-2))
+                  (let* ((%array-8 (java-field "pathX")) (%index-9 i-2))
                     (dex-aput %array-8 %index-9
                       (dex-aget
-                        (dex-check-cast "[F" (dex-invoke-virtual points "Ljava/util/ArrayList;" "get"
-                                               "(I)Ljava/lang/Object;" i-2)) 0)))
-                  (let* ((%array-10 (java-field "pathY" "[F")) (%index-11 i-2))
+                        (dex-check-cast "[F" (dex-invoke-virtual points "~ArrayList;" "get" "(I)~Object;" i-2))
+                        0)))
+                  (let* ((%array-10 (java-field "pathY")) (%index-11 i-2))
                     (dex-aput %array-10 %index-11
                       (dex-aget
-                        (dex-check-cast "[F" (dex-invoke-virtual points "Ljava/util/ArrayList;" "get"
-                                               "(I)Ljava/lang/Object;" i-2)) 1)))
-                  (let* ((%array-12 (java-field "pathDistance" "[F")) (%index-13 i-2))
+                        (dex-check-cast "[F" (dex-invoke-virtual points "~ArrayList;" "get" "(I)~Object;" i-2))
+                        1)))
+                  (let* ((%array-12 (java-field "pathDistance")) (%index-13 i-2))
                     (dex-aput %array-12 %index-13
                       (dex-aget
-                        (dex-check-cast "[F" (dex-invoke-virtual points "Ljava/util/ArrayList;" "get"
-                                               "(I)Ljava/lang/Object;" i-2)) 2)))))
-              (java-set-field "keyframes" "[Landroid/animation/Keyframe;"
-                (dex-new-array "[Landroid/animation/Keyframe;" 0))))))))
-  (:method "pathPoint" "(F)Landroid/graphics/PointF;" (t%) (:private)
-    (let ((n (dex-array-length (java-field "pathDistance" "[F"))))
-      (when (dex-if-eqz n) (java-return (java-new "Landroid/graphics/PointF;" "()V")))
+                        (dex-check-cast "[F" (dex-invoke-virtual points "~ArrayList;" "get" "(I)~Object;" i-2))
+                        2)))))
+              (java-set-field "keyframes" (dex-new-array "[~Keyframe;" 0))))))))
+  (:method "pathPoint" "(F)~PointF;" (t%) (:private)
+    (let ((n (dex-array-length (java-field "pathDistance"))))
+      (when (dex-if-eqz n) (java-return (java-new "~PointF;" "()V")))
       (let ((d (dex-mul-float
-                 (dex-invoke-static "Ljava/lang/Math;" "max" "(FF)F" (dex-int-to-float 0)
-                   (dex-invoke-static "Ljava/lang/Math;" "min" "(FF)F" (dex-int-to-float 1) t%))
-                 (dex-aget (java-field "pathDistance" "[F") (dex-sub-int n 1)))))
+                 (dex-invoke-static "~Math;" "max" "(FF)F" (dex-int-to-float 0)
+                   (dex-invoke-static "~Math;" "min" "(FF)F" (dex-int-to-float 1) t%))
+                 (dex-aget (java-field "pathDistance") (dex-sub-int n 1)))))
         (let ((i 1))
           (java-loop ((and
                         (dex-if-lt i (dex-sub-int n 1))
-                        (dex-if-ltz (dex-cmpg-float (dex-aget (java-field "pathDistance" "[F") i) d))))
+                        (dex-if-ltz (dex-cmpg-float (dex-aget (java-field "pathDistance") i) d))))
             (setq i (dex-add-int i 1)))
           (when (dex-if-eq n 1)
-            (java-return (java-new "Landroid/graphics/PointF;" "(FF)V" (dex-aget (java-field "pathX" "[F") 0)
-                           (dex-aget (java-field "pathY" "[F") 0))))
-          (let ((span (dex-sub-float (dex-aget (java-field "pathDistance" "[F") i)
-                        (dex-aget (java-field "pathDistance" "[F") (dex-sub-int i 1)))))
+            (java-return (java-new "~PointF;" "(FF)V" (dex-aget (java-field "pathX") 0)
+                           (dex-aget (java-field "pathY") 0))))
+          (let ((span (dex-sub-float (dex-aget (java-field "pathDistance") i)
+                        (dex-aget (java-field "pathDistance") (dex-sub-int i 1)))))
             (let ((f (if (dex-if-gtz (dex-cmpl-float span (dex-int-to-float 0)))
                        (dex-div-float
-                         (dex-sub-float d (dex-aget (java-field "pathDistance" "[F") (dex-sub-int i 1))) span)
+                         (dex-sub-float d (dex-aget (java-field "pathDistance") (dex-sub-int i 1))) span)
                        (dex-int-to-float 1))))
-              (java-return (java-new "Landroid/graphics/PointF;" "(FF)V"
-                             (dex-add-float (dex-aget (java-field "pathX" "[F") (dex-sub-int i 1))
-                               (dex-mul-float f (dex-sub-float (dex-aget (java-field "pathX" "[F") i)
-                                                  (dex-aget (java-field "pathX" "[F") (dex-sub-int i 1)))))
-                             (dex-add-float (dex-aget (java-field "pathY" "[F") (dex-sub-int i 1))
-                               (dex-mul-float f (dex-sub-float (dex-aget (java-field "pathY" "[F") i)
-                                                  (dex-aget (java-field "pathY" "[F") (dex-sub-int i 1)))))))))))))
-  (:method "setPropertyName" "(Ljava/lang/String;)V" (property-name) (:public)
-    (java-set-field "propertyName" "Ljava/lang/String;" property-name)
-    (java-set-field "setter" "Ljava/lang/reflect/Method;"
-      (let ((%value-1 0)) (java-set-field "getter" "Ljava/lang/reflect/Method;" %value-1) %value-1)))
-  (:method "getPropertyName" "()Ljava/lang/String;" () (:public)
-    (java-return (java-field "propertyName" "Ljava/lang/String;")))
-  (:method "setProperty" "(Landroid/util/Property;)V" (property) (:public)
-    (java-set-field "property" "Landroid/util/Property;" property))
-  (:method "value" "(F)Ljava/lang/Object;" (t%) ()
+              (java-return (java-new "~PointF;" "(FF)V"
+                             (dex-add-float (dex-aget (java-field "pathX") (dex-sub-int i 1))
+                               (dex-mul-float f (dex-sub-float (dex-aget (java-field "pathX") i)
+                                                  (dex-aget (java-field "pathX") (dex-sub-int i 1)))))
+                             (dex-add-float (dex-aget (java-field "pathY") (dex-sub-int i 1))
+                               (dex-mul-float f (dex-sub-float (dex-aget (java-field "pathY") i)
+                                                  (dex-aget (java-field "pathY") (dex-sub-int i 1)))))))))))))
+  (:method "setPropertyName" "(~String;)V" (property-name) (:public)
+    (java-set-field "propertyName" property-name)
+    (java-set-field "setter" (let ((%value-1 0)) (java-set-field "getter" %value-1) %value-1)))
+  (:get "getPropertyName" "propertyName")
+  (:set "setProperty" "property" property)
+  (:method "value" "(F)~Object;" (t%) ()
     :form
     (let ((p-2 0) (q 0) (p-3 0) (q-2 0))
       (block method
-        (when (dex-if-nez (java-field "pathDistance" "[F"))
-          (let ((p (dex-invoke-direct this :self "pathPoint" "(F)Landroid/graphics/PointF;" t%)))
-            (java-return (if (dex-if-eqz (java-field "axis" "I"))
-                           (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                             (dex-iget p "Landroid/graphics/PointF;" "x" "F"))
-                           (if (dex-if-eq (java-field "axis" "I") 1)
-                             (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                               (dex-iget p "Landroid/graphics/PointF;" "y" "F"))
+        (when (dex-if-nez (java-field "pathDistance"))
+          (let ((p (java-self "pathPoint" this t%)))
+            (java-return (if (dex-if-eqz (java-field "axis"))
+                           (dex-invoke-static "~Float;" "valueOf" "(F)~Float;" (dex-iget p "~PointF;" "x" "F"))
+                           (if (dex-if-eq (java-field "axis") 1)
+                             (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
+                               (dex-iget p "~PointF;" "y" "F"))
                              p)))))
-        (let ((k (java-field "keyframes" "[Landroid/animation/Keyframe;")))
+        (let ((k (java-field "keyframes")))
           (when (dex-if-eqz (dex-array-length k)) (java-return 0))
           (when (dex-if-eq (dex-array-length k) 1)
-            (java-return (dex-invoke-virtual (dex-aget-object k 0) "Landroid/animation/Keyframe;" "getValue"
-                           "()Ljava/lang/Object;")))
+            (java-return (dex-invoke-virtual (dex-aget-object k 0) "~Keyframe;" "getValue" "()~Object;")))
           (let ((i 1))
             (java-loop ((and
                           (dex-if-lt i (dex-sub-int (dex-array-length k) 1))
                           (dex-if-gtz (dex-cmpl-float t% (dex-invoke-virtual (dex-aget-object k i)
-                                                           "Landroid/animation/Keyframe;" "getFraction" "()F")))))
+                                                           "~Keyframe;" "getFraction" "()F")))))
               (setq i (dex-add-int i 1)))
             (let ((a (dex-aget-object k (dex-sub-int i 1))))
               (let ((b (dex-aget-object k i)))
-                (let ((span (dex-sub-float
-                              (dex-invoke-virtual b "Landroid/animation/Keyframe;" "getFraction" "()F")
-                              (dex-invoke-virtual a "Landroid/animation/Keyframe;" "getFraction" "()F"))))
+                (let ((span (dex-sub-float (dex-invoke-virtual b "~Keyframe;" "getFraction" "()F")
+                              (dex-invoke-virtual a "~Keyframe;" "getFraction" "()F"))))
                   (let ((f (if (dex-if-eqz (dex-cmpl-float span (dex-int-to-float 0)))
                              (dex-int-to-float 1)
                              (dex-div-float
-                               (dex-sub-float t% (dex-invoke-virtual a "Landroid/animation/Keyframe;"
-                                                   "getFraction" "()F")) span))))
-                    (when (dex-if-nez (dex-invoke-virtual b "Landroid/animation/Keyframe;" "getInterpolator"
-                                        "()Landroid/animation/TimeInterpolator;"))
+                               (dex-sub-float t% (dex-invoke-virtual a "~Keyframe;" "getFraction" "()F")) span))))
+                    (when (dex-if-nez (dex-invoke-virtual b "~Keyframe;" "getInterpolator"
+                                        "()~TimeInterpolator;"))
                       (setq f (dex-invoke-interface
-                                (dex-invoke-virtual b "Landroid/animation/Keyframe;" "getInterpolator"
-                                  "()Landroid/animation/TimeInterpolator;")
-                                "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F" f)))
-                    (let ((x (dex-invoke-virtual a "Landroid/animation/Keyframe;" "getValue"
-                               "()Ljava/lang/Object;")))
-                      (let ((y (dex-invoke-virtual b "Landroid/animation/Keyframe;" "getValue"
-                                 "()Ljava/lang/Object;")))
-                        (when (dex-if-nez (java-field "evaluator" "Landroid/animation/TypeEvaluator;"))
-                          (java-return (dex-invoke-interface
-                                         (java-field "evaluator" "Landroid/animation/TypeEvaluator;")
-                                         "Landroid/animation/TypeEvaluator;" "evaluate"
-                                         "(FLjava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" f x y)))
-                        (when (and
-                                (java-instance p-2 "Ljava/lang/Integer;" x)
-                                (java-instance q "Ljava/lang/Integer;" y))
-                          (java-return (dex-invoke-static "Ljava/lang/Integer;" "valueOf"
-                                         "(I)Ljava/lang/Integer;"
+                                (dex-invoke-virtual b "~Keyframe;" "getInterpolator" "()~TimeInterpolator;")
+                                "~TimeInterpolator;" "getInterpolation" "(F)F" f)))
+                    (let ((x (dex-invoke-virtual a "~Keyframe;" "getValue" "()~Object;")))
+                      (let ((y (dex-invoke-virtual b "~Keyframe;" "getValue" "()~Object;")))
+                        (when (dex-if-nez (java-field "evaluator"))
+                          (java-return (dex-invoke-interface (java-field "evaluator") "~TypeEvaluator;"
+                                         "evaluate" "(F~Object;~Object;)~Object;" f x y)))
+                        (when (and (java-instance p-2 "~Integer;" x) (java-instance q "~Integer;" y))
+                          (java-return (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;"
                                          (dex-float-to-int (dex-add-float
                                                              (dex-int-to-float (dex-invoke-virtual p-2
-                                                                                 "Ljava/lang/Integer;"
-                                                                                 "intValue" "()I"))
+                                                                                 "~Integer;" "intValue" "()I"))
                                                              (dex-mul-float f (dex-int-to-float (dex-sub-int
                                                                                                   (dex-invoke-virtual
                                                                                                     q
-                                                                                                    "Ljava/lang/Integer;"
+                                                                                                    "~Integer;"
                                                                                                     "intValue"
                                                                                                     "()I") (dex-invoke-virtual
                                                                                                              p-2
-                                                                                                             "Ljava/lang/Integer;"
+                                                                                                             "~Integer;"
                                                                                                              "intValue"
                                                                                                              "()I")))))))))
-                        (when (and
-                                (java-instance p-3 "Ljava/lang/Number;" x)
-                                (java-instance q-2 "Ljava/lang/Number;" y))
-                          (java-return (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                                         (dex-add-float
-                                           (dex-invoke-virtual p-3 "Ljava/lang/Number;" "floatValue" "()F")
+                        (when (and (java-instance p-3 "~Number;" x) (java-instance q-2 "~Number;" y))
+                          (java-return (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
+                                         (dex-add-float (dex-invoke-virtual p-3 "~Number;" "floatValue" "()F")
                                            (dex-mul-float f (dex-sub-float
-                                                              (dex-invoke-virtual q-2 "Ljava/lang/Number;"
-                                                                "floatValue" "()F") (dex-invoke-virtual p-3
-                                                                                      "Ljava/lang/Number;"
-                                                                                      "floatValue" "()F")))))))
+                                                              (dex-invoke-virtual q-2 "~Number;" "floatValue"
+                                                                "()F") (dex-invoke-virtual p-3 "~Number;"
+                                                                         "floatValue" "()F")))))))
                         (java-return (if (dex-if-ltz (dex-cmpg-float f (dex-int-to-float 1))) x y)))))))))))))
-  (:method "setupStart" "(Ljava/lang/Object;)V" (target) ()
+  (:method "setupStart" "(~Object;)V" (target) ()
     (when (dex-if-eqz target) (java-return))
-    (java-for-each (k "[Landroid/animation/Keyframe;" (java-field "keyframes" "[Landroid/animation/Keyframe;"))
-      (when (dex-if-nez (dex-invoke-virtual k "Landroid/animation/Keyframe;" "hasValue" "()Z"))
-        (return-from continue))
+    (java-for-each (k "[~Keyframe;" (java-field "keyframes"))
+      (when (dex-if-nez (dex-invoke-virtual k "~Keyframe;" "hasValue" "()Z")) (return-from continue))
       (let ((v 0))
         (dex-try
-          (if (dex-if-nez (java-field "property" "Landroid/util/Property;"))
-            (setq v (dex-invoke-virtual (java-field "property" "Landroid/util/Property;")
-                      "Landroid/util/Property;" "get" "(Ljava/lang/Object;)Ljava/lang/Object;" target))
+          (if (dex-if-nez (java-field "property"))
+            (setq v (dex-invoke-virtual (java-field "property") "~Property;" "get" "(~Object;)~Object;" target))
             (progn
-              (when (dex-if-eqz (java-field "getter" "Ljava/lang/reflect/Method;"))
-                (java-set-field "getter" "Ljava/lang/reflect/Method;"
-                  (dex-invoke-virtual
-                    (dex-invoke-virtual target "Ljava/lang/Object;" "getClass" "()Ljava/lang/Class;")
-                    "Ljava/lang/Class;" "getMethod"
-                    "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;"
-                    (java-string "get" ("Ljava/lang/String;" (dex-invoke-static :self "capital"
-                                                               "(Ljava/lang/String;)Ljava/lang/String;"
-                                                               (java-field "propertyName" "Ljava/lang/String;"))))
-                    (java-array "[Ljava/lang/Class;"))))
-              (setq v (dex-invoke-virtual (java-field "getter" "Ljava/lang/reflect/Method;")
-                        "Ljava/lang/reflect/Method;" "invoke"
-                        "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" target
-                        (java-array "[Ljava/lang/Object;")))))
-          (:catch ("Ljava/lang/ReflectiveOperationException;" "Ljava/lang/RuntimeException;") e))
-        (when (dex-if-nez v)
-          (dex-invoke-virtual k "Landroid/animation/Keyframe;" "setValue" "(Ljava/lang/Object;)V" v)))))
-  (:method "apply" "(Ljava/lang/Object;Ljava/lang/Object;)V" (target value) ()
+              (when (dex-if-eqz (java-field "getter"))
+                (java-set-field "getter" (dex-invoke-virtual
+                                           (dex-invoke-virtual target "~Object;" "getClass" "()~Class;")
+                                           "~Class;" "getMethod" "(~String;[~Class;)~Method;"
+                                           (java-string "get" ("~String;" (java-static "capital" (java-field
+                                                                                                   "propertyName"))))
+                                           (java-array "[~Class;"))))
+              (setq v (dex-invoke-virtual (java-field "getter") "~Method;" "invoke"
+                        "(~Object;[~Object;)~Object;" target (java-array "[~Object;")))))
+          (:catch ("Ljava/lang/ReflectiveOperationException;" "~RuntimeException;") e))
+        (when (dex-if-nez v) (dex-invoke-virtual k "~Keyframe;" "setValue" "(~Object;)V" v)))))
+  (:method "apply" "(~Object;~Object;)V" (target value) ()
     :form
     (let ((n 0) (n-2 0))
       (block method
         (when (or (dex-if-eqz target) (dex-if-eqz value)) (java-return))
-        (when (dex-if-nez (java-field "converter" "Landroid/animation/TypeConverter;"))
-          (setq value (dex-invoke-virtual (java-field "converter" "Landroid/animation/TypeConverter;")
-                        "Landroid/animation/TypeConverter;" "convert" "(Ljava/lang/Object;)Ljava/lang/Object;"
-                        value)))
-        (when (dex-if-nez (java-field "property" "Landroid/util/Property;"))
+        (when (dex-if-nez (java-field "converter"))
+          (setq value (dex-invoke-virtual (java-field "converter") "~TypeConverter;" "convert"
+                        "(~Object;)~Object;" value)))
+        (when (dex-if-nez (java-field "property"))
           (progn
-            (dex-invoke-virtual (java-field "property" "Landroid/util/Property;") "Landroid/util/Property;"
-              "set" "(Ljava/lang/Object;Ljava/lang/Object;)V" target value)
+            (dex-invoke-virtual (java-field "property") "~Property;" "set" "(~Object;~Object;)V" target value)
             (java-return)))
         (dex-try
           (progn
             (when (or
-                    (dex-if-eqz (java-field "setter" "Ljava/lang/reflect/Method;"))
-                    (dex-if-ne (java-field "setterClass" "Ljava/lang/Class;")
-                      (dex-invoke-virtual target "Ljava/lang/Object;" "getClass" "()Ljava/lang/Class;")))
+                    (dex-if-eqz (java-field "setter"))
+                    (dex-if-ne (java-field "setterClass")
+                      (dex-invoke-virtual target "~Object;" "getClass" "()~Class;")))
               (progn
-                (java-set-field "setter" "Ljava/lang/reflect/Method;" 0)
-                (java-set-field "setterClass" "Ljava/lang/Class;"
-                  (dex-invoke-virtual target "Ljava/lang/Object;" "getClass" "()Ljava/lang/Class;"))
-                (let ((name (java-string "set" ("Ljava/lang/String;" (dex-invoke-static :self "capital"
-                                                                       "(Ljava/lang/String;)Ljava/lang/String;"
-                                                                       (java-field "propertyName"
-                                                                         "Ljava/lang/String;"))))))
-                  (java-for-each (m "[Ljava/lang/reflect/Method;"
-                                   (dex-invoke-virtual (java-field "setterClass" "Ljava/lang/Class;")
-                                     "Ljava/lang/Class;" "getMethods" "()[Ljava/lang/reflect/Method;"))
+                (java-set-field "setter" 0)
+                (java-set-field "setterClass" (dex-invoke-virtual target "~Object;" "getClass" "()~Class;"))
+                (let ((name (java-string "set" ("~String;" (java-static "capital" (java-field "propertyName"))))))
+                  (java-for-each (m "[~Method;" (dex-invoke-virtual (java-field "setterClass") "~Class;"
+                                                  "getMethods" "()[~Method;"))
                     (when (or
                             (not (dex-if-nez (dex-invoke-virtual
-                                               (dex-invoke-virtual m "Ljava/lang/reflect/Method;" "getName"
-                                                 "()Ljava/lang/String;") "Ljava/lang/String;" "equals"
-                                               "(Ljava/lang/Object;)Z" name)))
-                            (dex-if-ne
-                              (dex-invoke-virtual m "Ljava/lang/reflect/Method;" "getParameterCount" "()I") 1))
+                                               (dex-invoke-virtual m "~Method;" "getName" "()~String;")
+                                               "~String;" "equals" "(~Object;)Z" name)))
+                            (dex-if-ne (dex-invoke-virtual m "~Method;" "getParameterCount" "()I") 1))
                       (return-from continue))
                     (let ((p (dex-aget-object
-                               (dex-invoke-virtual m "Ljava/lang/reflect/Method;" "getParameterTypes"
-                                 "()[Ljava/lang/Class;") 0)))
+                               (dex-invoke-virtual m "~Method;" "getParameterTypes" "()[~Class;") 0)))
                       (when (or
                               (or
-                                (dex-if-eqz (java-field "setter" "Ljava/lang/reflect/Method;"))
+                                (dex-if-eqz (java-field "setter"))
                                 (and
-                                  (dex-if-nez (dex-instance-of value "Ljava/lang/Float;"))
+                                  (dex-if-nez (dex-instance-of value "~Float;"))
                                   (dex-if-eq p (dex-const-class "F"))))
                               (and
-                                (dex-if-nez (dex-instance-of value "Ljava/lang/Integer;"))
+                                (dex-if-nez (dex-instance-of value "~Integer;"))
                                 (dex-if-eq p (dex-const-class "I"))))
-                        (java-set-field "setter" "Ljava/lang/reflect/Method;" m))))
-                  (when (dex-if-eqz (java-field "setter" "Ljava/lang/reflect/Method;")) (java-return)))))
+                        (java-set-field "setter" m))))
+                  (when (dex-if-eqz (java-field "setter")) (java-return)))))
             (let ((p-2 (dex-aget-object
-                         (dex-invoke-virtual (java-field "setter" "Ljava/lang/reflect/Method;")
-                           "Ljava/lang/reflect/Method;" "getParameterTypes" "()[Ljava/lang/Class;") 0)))
-              (if (and (dex-if-eq p-2 (dex-const-class "F")) (java-instance n "Ljava/lang/Number;" value))
-                (setq value (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;"
-                              (dex-invoke-virtual n "Ljava/lang/Number;" "floatValue" "()F")))
-                (when (and
-                        (dex-if-eq p-2 (dex-const-class "I"))
-                        (java-instance n-2 "Ljava/lang/Number;" value))
-                  (setq value (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;"
-                                (dex-invoke-virtual n-2 "Ljava/lang/Number;" "intValue" "()I")))))
-              (dex-invoke-virtual (java-field "setter" "Ljava/lang/reflect/Method;")
-                "Ljava/lang/reflect/Method;" "invoke"
-                "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" target
-                (java-array "[Ljava/lang/Object;" value))))
-          (:catch ("Ljava/lang/ReflectiveOperationException;" "Ljava/lang/RuntimeException;") e)))))
-  (:method "capital" "(Ljava/lang/String;)Ljava/lang/String;" (s) (:private :static)
-    (java-return (if (or
-                       (dex-if-eqz s)
-                       (dex-if-nez (dex-invoke-virtual s "Ljava/lang/String;" "isEmpty" "()Z")))
+                         (dex-invoke-virtual (java-field "setter") "~Method;" "getParameterTypes" "()[~Class;")
+                         0)))
+              (if (and (dex-if-eq p-2 (dex-const-class "F")) (java-instance n "~Number;" value))
+                (setq value (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
+                              (dex-invoke-virtual n "~Number;" "floatValue" "()F")))
+                (when (and (dex-if-eq p-2 (dex-const-class "I")) (java-instance n-2 "~Number;" value))
+                  (setq value (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;"
+                                (dex-invoke-virtual n-2 "~Number;" "intValue" "()I")))))
+              (dex-invoke-virtual (java-field "setter") "~Method;" "invoke" "(~Object;[~Object;)~Object;"
+                target (java-array "[~Object;" value))))
+          (:catch ("Ljava/lang/ReflectiveOperationException;" "~RuntimeException;") e)))))
+  (:method "capital" "(~String;)~String;" (s) (:private :static)
+    (java-return (if (or (dex-if-eqz s) (dex-if-nez (dex-invoke-virtual s "~String;" "isEmpty" "()Z")))
                    (dex-const-string "")
                    (java-string
                      ("C" (dex-invoke-static "Ljava/lang/Character;" "toUpperCase" "(C)C"
-                            (dex-invoke-virtual s "Ljava/lang/String;" "charAt" "(I)C" 0)))
-                     ("Ljava/lang/String;" (dex-invoke-virtual s "Ljava/lang/String;" "substring"
-                                             "(I)Ljava/lang/String;" 1))))))
-  (:method "clone" "()Landroid/animation/PropertyValuesHolder;" () (:public)
+                            (dex-invoke-virtual s "~String;" "charAt" "(I)C" 0)))
+                     ("~String;" (dex-invoke-virtual s "~String;" "substring" "(I)~String;" 1))))))
+  (:method "clone" "()~PropertyValuesHolder;" () (:public)
     (dex-try
-      (let ((h (dex-check-cast
-                 :self (dex-invoke-super this "Ljava/lang/Object;" "clone" "()Ljava/lang/Object;"))))
-        (dex-invoke-virtual h :self "setKeyframes" "([Landroid/animation/Keyframe;)V"
-          (java-field "keyframes" "[Landroid/animation/Keyframe;"))
+      (let ((h (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;"))))
+        (java-self "setKeyframes" h (java-field "keyframes"))
         (java-return h))
       (:catch ("Ljava/lang/CloneNotSupportedException;") e
-        (dex-throw (java-new "Ljava/lang/AssertionError;" "(Ljava/lang/Object;)V" e)))))
-  (:method "toString" "()Ljava/lang/String;" () (:public)
-    (java-return (java-string ("Ljava/lang/String;" (java-field "propertyName" "Ljava/lang/String;")) ": "
-                   ("I" (dex-array-length (java-field "keyframes" "[Landroid/animation/Keyframe;")))
-                   " keyframes")))
-  (:method "lambda$setFloatValues$0" "([FI)Landroid/animation/Keyframe;" (values i)
-      (:private :static :synthetic)
-    (java-return (dex-invoke-static "Landroid/animation/Keyframe;" "ofFloat"
-                   "(FF)Landroid/animation/Keyframe;" (dex-int-to-float 0) (dex-aget values i))))
-  (:method "lambda$setIntValues$1" "([II)Landroid/animation/Keyframe;" (values i)
-      (:private :static :synthetic)
-    (java-return (dex-invoke-static "Landroid/animation/Keyframe;" "ofInt" "(FI)Landroid/animation/Keyframe;"
-                   (dex-int-to-float 0) (dex-aget values i))))
-  (:method "lambda$setObjectValues$2" "([Ljava/lang/Object;I)Landroid/animation/Keyframe;" (values i)
-      (:private :static :synthetic)
-    (java-return (dex-invoke-static "Landroid/animation/Keyframe;" "ofObject"
-                   "(FLjava/lang/Object;)Landroid/animation/Keyframe;" (dex-int-to-float 0)
+        (dex-throw (java-new "~AssertionError;" "(~Object;)V" e)))))
+  (:method "toString" "()~String;" () (:public)
+    (java-return (java-string ("~String;" (java-field "propertyName")) ": "
+                   ("I" (dex-array-length (java-field "keyframes"))) " keyframes")))
+  (:method "lambda$setFloatValues$0" "([FI)~Keyframe;" (values i) (:private :static :synthetic)
+    (java-return (dex-invoke-static "~Keyframe;" "ofFloat" "(FF)~Keyframe;" (dex-int-to-float 0)
+                   (dex-aget values i))))
+  (:method "lambda$setIntValues$1" "([II)~Keyframe;" (values i) (:private :static :synthetic)
+    (java-return (dex-invoke-static "~Keyframe;" "ofInt" "(FI)~Keyframe;" (dex-int-to-float 0)
+                   (dex-aget values i))))
+  (:method "lambda$setObjectValues$2" "([~Object;I)~Keyframe;" (values i) (:private :static :synthetic)
+    (java-return (dex-invoke-static "~Keyframe;" "ofObject" "(F~Object;)~Keyframe;" (dex-int-to-float 0)
                    (dex-aget-object values i)))))
-(java-class "Landroid/animation/RectEvaluator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Landroid/animation/TypeEvaluator;") :access (:public)
-    :source "android/animation/RectEvaluator.java")
-  (:field "reuse" "Landroid/graphics/Rect;" (:private :final))
+(java-class "~RectEvaluator;"
+  (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
+  (:field "reuse" "~Rect;" (:private :final))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "reuse" "Landroid/graphics/Rect;" 0))
-  (:method "<init>" "(Landroid/graphics/Rect;)V" (reuse) (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "reuse" "Landroid/graphics/Rect;" reuse))
-  (:method "evaluate" "(FLandroid/graphics/Rect;Landroid/graphics/Rect;)Landroid/graphics/Rect;"
-      (fraction start-value end-value) (:public)
-    (let ((l (dex-add-int (dex-iget start-value "Landroid/graphics/Rect;" "left" "I")
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "reuse" 0))
+  (:method "<init>" "(~Rect;)V" (reuse) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "reuse" reuse))
+  (:method "evaluate" "(F~Rect;~Rect;)~Rect;" (fraction start-value end-value) (:public)
+    (let ((l (dex-add-int (dex-iget start-value "~Rect;" "left" "I")
                (dex-float-to-int (dex-mul-float
-                                   (dex-int-to-float (dex-sub-int
-                                                       (dex-iget end-value "Landroid/graphics/Rect;" "left"
-                                                         "I") (dex-iget start-value "Landroid/graphics/Rect;"
-                                                                "left" "I"))) fraction)))))
-      (let ((t% (dex-add-int (dex-iget start-value "Landroid/graphics/Rect;" "top" "I")
+                                   (dex-int-to-float (dex-sub-int (dex-iget end-value "~Rect;" "left" "I")
+                                                       (dex-iget start-value "~Rect;" "left" "I"))) fraction)))))
+      (let ((t% (dex-add-int (dex-iget start-value "~Rect;" "top" "I")
                   (dex-float-to-int (dex-mul-float
-                                      (dex-int-to-float (dex-sub-int
-                                                          (dex-iget end-value "Landroid/graphics/Rect;" "top"
-                                                            "I") (dex-iget start-value
-                                                                   "Landroid/graphics/Rect;" "top" "I")))
-                                      fraction)))))
-        (let ((r (dex-add-int (dex-iget start-value "Landroid/graphics/Rect;" "right" "I")
+                                      (dex-int-to-float (dex-sub-int (dex-iget end-value "~Rect;" "top" "I")
+                                                          (dex-iget start-value "~Rect;" "top" "I"))) fraction)))))
+        (let ((r (dex-add-int (dex-iget start-value "~Rect;" "right" "I")
                    (dex-float-to-int (dex-mul-float
                                        (dex-int-to-float (dex-sub-int
-                                                           (dex-iget end-value "Landroid/graphics/Rect;"
-                                                             "right" "I") (dex-iget start-value
-                                                                            "Landroid/graphics/Rect;" "right"
-                                                                            "I"))) fraction)))))
-          (let ((b (dex-add-int (dex-iget start-value "Landroid/graphics/Rect;" "bottom" "I")
+                                                           (dex-iget end-value "~Rect;" "right" "I")
+                                                           (dex-iget start-value "~Rect;" "right" "I")))
+                                       fraction)))))
+          (let ((b (dex-add-int (dex-iget start-value "~Rect;" "bottom" "I")
                      (dex-float-to-int (dex-mul-float
                                          (dex-int-to-float (dex-sub-int
-                                                             (dex-iget end-value "Landroid/graphics/Rect;"
-                                                               "bottom" "I") (dex-iget start-value
-                                                                               "Landroid/graphics/Rect;"
-                                                                               "bottom" "I"))) fraction)))))
-            (when (dex-if-eqz (java-field "reuse" "Landroid/graphics/Rect;"))
-              (java-return (java-new "Landroid/graphics/Rect;" "(IIII)V" l t% r b)))
-            (dex-invoke-virtual (java-field "reuse" "Landroid/graphics/Rect;") "Landroid/graphics/Rect;" "set"
-              "(IIII)V" l t% r b)
-            (java-return (java-field "reuse" "Landroid/graphics/Rect;"))))))))
-(java-class "Landroid/animation/StateListAnimator;"
-  (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public)
-    :source "android/animation/StateListAnimator.java")
-  (:field "specs" "Ljava/util/ArrayList;" (:private))
-  (:field "animators" "Ljava/util/ArrayList;" (:private))
+                                                             (dex-iget end-value "~Rect;" "bottom" "I")
+                                                             (dex-iget start-value "~Rect;" "bottom" "I")))
+                                         fraction)))))
+            (when (dex-if-eqz (java-field "reuse")) (java-return (java-new "~Rect;" "(IIII)V" l t% r b)))
+            (dex-invoke-virtual (java-field "reuse") "~Rect;" "set" "(IIII)V" l t% r b)
+            (java-return (java-field "reuse"))))))))
+(java-class "~StateListAnimator;"
+  (:super "~Object;" :interfaces ("~Cloneable;") :access (:public) :source t)
+  (:fields "~ArrayList;" (:private) "specs" "animators")
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "specs" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "animators" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
-  (:method "addState" "([ILandroid/animation/Animator;)V" (specs animator) (:public)
-    (dex-invoke-virtual (java-field "specs" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" specs)
-    (dex-invoke-virtual (java-field "animators" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" animator))
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "specs" (java-new "~ArrayList;" "()V"))
+    (java-set-field "animators" (java-new "~ArrayList;" "()V")))
+  (:method "addState" "([I~Animator;)V" (specs animator) (:public)
+    (dex-invoke-virtual (java-field "specs") "~ArrayList;" "add" "(~Object;)Z" specs)
+    (dex-invoke-virtual (java-field "animators") "~ArrayList;" "add" "(~Object;)Z" animator))
   (:method "jumpToCurrentState" "()V" () (:public)
-    (java-for-each (a "Ljava/util/ArrayList;" (java-field "animators" "Ljava/util/ArrayList;")
-                     :as "Landroid/animation/Animator;" :by dex-invoke-virtual)
-      (when (dex-if-nez (dex-invoke-virtual a "Landroid/animation/Animator;" "isRunning" "()Z"))
-        (dex-invoke-virtual a "Landroid/animation/Animator;" "end" "()V"))))
-  (:method "clone" "()Landroid/animation/StateListAnimator;" () (:public)
+    (java-for-each (a "~ArrayList;" (java-field "animators") :as "~Animator;" :by dex-invoke-virtual)
+      (when (dex-if-nez (dex-invoke-virtual a "~Animator;" "isRunning" "()Z"))
+        (dex-invoke-virtual a "~Animator;" "end" "()V"))))
+  (:method "clone" "()~StateListAnimator;" () (:public)
     (let ((s (java-new :self "()V")))
       (let* ((i 0))
-        (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "animators" "Ljava/util/ArrayList;")
-                                   "Ljava/util/ArrayList;" "size" "()I"))
+        (java-loop ((dex-if-lt i (dex-invoke-virtual (java-field "animators") "~ArrayList;" "size" "()I"))
                     (setq i (dex-add-int i 1)))
-          (dex-invoke-virtual s :self "addState" "([ILandroid/animation/Animator;)V"
-            (dex-check-cast "[I" (dex-invoke-virtual (java-field "specs" "Ljava/util/ArrayList;")
-                                   "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;" i))
+          (java-self "addState" s
+            (dex-check-cast "[I" (dex-invoke-virtual (java-field "specs") "~ArrayList;" "get" "(I)~Object;" i))
             (dex-invoke-virtual
-              (dex-check-cast "Landroid/animation/Animator;"
-                (dex-invoke-virtual (java-field "animators" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-                  "get" "(I)Ljava/lang/Object;" i)) "Landroid/animation/Animator;" "clone"
-              "()Landroid/animation/Animator;"))))
+              (dex-check-cast "~Animator;"
+                (dex-invoke-virtual (java-field "animators") "~ArrayList;" "get" "(I)~Object;" i))
+              "~Animator;" "clone" "()~Animator;"))))
       (java-return s))))
-(java-class "Landroid/animation/TimeInterpolator;"
-  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
-    :source "android/animation/TimeInterpolator.java")
+(java-class "~TimeInterpolator;"
+  (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:method "getInterpolation" "(F)F" (input) (:public :abstract)))
-(java-class "Landroid/animation/TypeConverter;"
-  (:super "Ljava/lang/Object;" :access (:public :abstract) :source "android/animation/TypeConverter.java")
-  (:field "fromClass" "Ljava/lang/Class;" (:private :final))
-  (:field "toClass" "Ljava/lang/Class;" (:private :final))
-  (:method "<init>" "(Ljava/lang/Class;Ljava/lang/Class;)V" (from-class to-class) (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "fromClass" "Ljava/lang/Class;" from-class)
-    (java-set-field "toClass" "Ljava/lang/Class;" to-class))
-  (:method "convert" "(Ljava/lang/Object;)Ljava/lang/Object;" (value) (:public :abstract))
-  (:method "getTargetType" "()Ljava/lang/Class;" () ()
-    (java-return (java-field "toClass" "Ljava/lang/Class;")))
-  (:method "getSourceType" "()Ljava/lang/Class;" () ()
-    (java-return (java-field "fromClass" "Ljava/lang/Class;"))))
-(java-class "Landroid/animation/TypeEvaluator;"
-  (:super "Ljava/lang/Object;" :access (:public :abstract :interface)
-    :source "android/animation/TypeEvaluator.java")
-  (:method "evaluate" "(FLjava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
-      (fraction start-value end-value) (:public :abstract)))
-(java-class "Landroid/animation/ValueAnimator;"
-  (:super "Landroid/animation/Animator;" :access (:public) :source "android/animation/ValueAnimator.java")
-  (:field "RESTART" "I" (:public :static :final) 1)
-  (:field "REVERSE" "I" (:public :static :final) 2)
-  (:field "INFINITE" "I" (:public :static :final) -1)
+(java-class "~TypeConverter;"
+  (:super "~Object;" :access (:public :abstract) :source t)
+  (:fields "~Class;" (:private :final) "fromClass" "toClass")
+  (:method "<init>" "(~Class;~Class;)V" (from-class to-class) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "fromClass" from-class)
+    (java-set-field "toClass" to-class))
+  (:method "convert" "(~Object;)~Object;" (value) (:public :abstract))
+  (:get "getTargetType" "toClass" ())
+  (:get "getSourceType" "fromClass" ()))
+(java-class "~TypeEvaluator;"
+  (:super "~Object;" :access (:public :abstract :interface) :source t)
+  (:method "evaluate" "(F~Object;~Object;)~Object;" (fraction start-value end-value) (:public :abstract)))
+(java-class "~ValueAnimator;"
+  (:super "~Animator;" :access (:public) :source t)
+  (:consts ("RESTART" 1) ("REVERSE" 2) ("INFINITE" -1))
   (:field "durationScale" "F" (:private :static))
-  (:field "duration" "J" (:private))
-  (:field "startDelay" "J" (:private))
-  (:field "startTime" "J" (:private))
-  (:field "values" "[Landroid/animation/PropertyValuesHolder;")
-  (:field "interpolator" "Landroid/animation/TimeInterpolator;" (:private))
+  (:fields "J" (:private) "duration" "startDelay" "startTime")
+  (:field "values" "[~PropertyValuesHolder;")
+  (:field "interpolator" "~TimeInterpolator;" (:private))
   (:field "fraction" "F" (:private))
   (:field "running" "Z" (:private))
-  (:field "repeatCount" "I" (:private))
-  (:field "repeatMode" "I" (:private))
-  (:field "updateListeners" "Ljava/util/ArrayList;" (:private))
-  (:field "frame" "Landroid/view/Choreographer$FrameCallback;" (:private))
+  (:fields "I" (:private) "repeatCount" "repeatMode")
+  (:field "updateListeners" "~ArrayList;" (:private))
+  (:field "frame" "~Choreographer$FrameCallback;" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/animation/Animator;" "<init>" "()V")
-    (java-set-field "duration" "J" (dex-int-to-long 300))
-    (java-set-field "startTime" "J" (dex-int-to-long -1))
-    (java-set-field "interpolator" "Landroid/animation/TimeInterpolator;"
-      (dex-invoke-custom "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F"
+    (dex-invoke-direct this "~Animator;" "<init>" "()V")
+    (java-set-field "duration" (dex-int-to-long 300))
+    (java-set-field "startTime" (dex-int-to-long -1))
+    (java-set-field "interpolator"
+      (dex-invoke-custom "~TimeInterpolator;" "getInterpolation" "(F)F"
         (:invoke-static :self "lambda$new$0" "(F)F")))
-    (java-set-field "repeatMode" "I" (dex-sget :self "RESTART" "I"))
-    (java-set-field "updateListeners" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "frame" "Landroid/view/Choreographer$FrameCallback;"
-      (dex-invoke-custom "Landroid/view/Choreographer$FrameCallback;" "doFrame" "(J)V"
-        (:invoke-virtual :self "doFrame" "(J)V") this)))
-  (:method "ofFloat" "([F)Landroid/animation/ValueAnimator;" (values) (:public :static :varargs)
-    (let ((a (java-new :self "()V")))
-      (dex-invoke-virtual a :self "setFloatValues" "([F)V" values)
-      (java-return a)))
-  (:method "ofInt" "([I)Landroid/animation/ValueAnimator;" (values) (:public :static :varargs)
-    (let ((a (java-new :self "()V")))
-      (dex-invoke-virtual a :self "setIntValues" "([I)V" values)
-      (java-return a)))
-  (:method "getDurationScale" "()F" () (:public :static) (java-return (dex-sget :self "durationScale" "F")))
+    (java-set-field "repeatMode" (java-sget "RESTART"))
+    (java-set-field "updateListeners" (java-new "~ArrayList;" "()V"))
+    (java-set-field "frame" (dex-invoke-custom "~Choreographer$FrameCallback;" "doFrame" "(J)V"
+                              (:invoke-virtual :self "doFrame" "(J)V") this)))
+  (:method "ofFloat" "([F)~ValueAnimator;" (values) (:public :static :varargs)
+    (let ((a (java-new :self "()V"))) (java-self "setFloatValues" a values) (java-return a)))
+  (:method "ofInt" "([I)~ValueAnimator;" (values) (:public :static :varargs)
+    (let ((a (java-new :self "()V"))) (java-self "setIntValues" a values) (java-return a)))
+  (:method "getDurationScale" "()F" () (:public :static) (java-return (java-sget "durationScale")))
   (:method "areAnimatorsEnabled" "()Z" () (:public :static)
-    (java-return (b2i (dex-if-nez (dex-cmpl-float (dex-sget :self "durationScale" "F") (dex-int-to-float 0))))))
-  (:method "registerDurationScaleChangeListener"
-      "(Landroid/animation/ValueAnimator$DurationScaleChangeListener;)Z" (listener) (:public :static)
+    (java-return (b2i (dex-if-nez (dex-cmpl-float (java-sget "durationScale") (dex-int-to-float 0))))))
+  (:method "registerDurationScaleChangeListener" "(~ValueAnimator$DurationScaleChangeListener;)Z" (listener)
+      (:public :static)
     (java-return 1))
-  (:method "unregisterDurationScaleChangeListener"
-      "(Landroid/animation/ValueAnimator$DurationScaleChangeListener;)Z" (listener) (:public :static)
+  (:method "unregisterDurationScaleChangeListener" "(~ValueAnimator$DurationScaleChangeListener;)Z" (listener)
+      (:public :static)
     (java-return 1))
-  (:method "ofArgb" "([I)Landroid/animation/ValueAnimator;" (values) (:public :static :varargs)
-    (let ((a (dex-invoke-static :self "ofInt" "([I)Landroid/animation/ValueAnimator;" values)))
-      (dex-invoke-virtual a :self "setEvaluator" "(Landroid/animation/TypeEvaluator;)V"
-        (dex-invoke-static "Landroid/animation/ArgbEvaluator;" "getInstance"
-          "()Landroid/animation/ArgbEvaluator;"))
+  (:method "ofArgb" "([I)~ValueAnimator;" (values) (:public :static :varargs)
+    (let ((a (java-static "ofInt" values)))
+      (java-self "setEvaluator" a (dex-invoke-static "~ArgbEvaluator;" "getInstance" "()~ArgbEvaluator;"))
       (java-return a)))
-  (:method "ofObject"
-      "(Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/ValueAnimator;"
-      (evaluator values) (:public :static :varargs)
-    (let ((a (java-new :self "()V")))
-      (dex-invoke-virtual a :self "setObjectValues" "([Ljava/lang/Object;)V" values)
-      (dex-invoke-virtual a :self "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" evaluator)
-      (java-return a)))
-  (:method "ofPropertyValuesHolder"
-      "([Landroid/animation/PropertyValuesHolder;)Landroid/animation/ValueAnimator;" (values)
+  (:method "ofObject" "(~TypeEvaluator;[~Object;)~ValueAnimator;" (evaluator values)
       (:public :static :varargs)
     (let ((a (java-new :self "()V")))
-      (dex-invoke-virtual a :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V" values)
+      (java-self "setObjectValues" a values)
+      (java-self "setEvaluator" a evaluator)
       (java-return a)))
+  (:method "ofPropertyValuesHolder" "([~PropertyValuesHolder;)~ValueAnimator;" (values)
+      (:public :static :varargs)
+    (let ((a (java-new :self "()V"))) (java-self "setValues" a values) (java-return a)))
   (:method "setFloatValues" "([F)V" (v) (:public :varargs)
-    (if (or
-          (dex-if-eqz (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
-          (dex-if-eqz (dex-array-length (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))))
-      (dex-invoke-virtual this :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofFloat"
-            "(Ljava/lang/String;[F)Landroid/animation/PropertyValuesHolder;" (dex-const-string "") v)))
-      (dex-invoke-virtual
-        (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") 0)
-        "Landroid/animation/PropertyValuesHolder;" "setFloatValues" "([F)V" v)))
+    (if (or (dex-if-eqz (java-field "values")) (dex-if-eqz (dex-array-length (java-field "values"))))
+      (java-self "setValues" this
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofFloat" "(~String;[F)~PropertyValuesHolder;"
+            (dex-const-string "") v)))
+      (dex-invoke-virtual (dex-aget-object (java-field "values") 0) "~PropertyValuesHolder;" "setFloatValues"
+        "([F)V" v)))
   (:method "setIntValues" "([I)V" (v) (:public :varargs)
-    (if (or
-          (dex-if-eqz (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
-          (dex-if-eqz (dex-array-length (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))))
-      (dex-invoke-virtual this :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofInt"
-            "(Ljava/lang/String;[I)Landroid/animation/PropertyValuesHolder;" (dex-const-string "") v)))
-      (dex-invoke-virtual
-        (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") 0)
-        "Landroid/animation/PropertyValuesHolder;" "setIntValues" "([I)V" v)))
-  (:method "setObjectValues" "([Ljava/lang/Object;)V" (v) (:public :varargs)
-    (if (or
-          (dex-if-eqz (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
-          (dex-if-eqz (dex-array-length (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))))
-      (dex-invoke-virtual this :self "setValues" "([Landroid/animation/PropertyValuesHolder;)V"
-        (java-array "[Landroid/animation/PropertyValuesHolder;"
-          (dex-invoke-static "Landroid/animation/PropertyValuesHolder;" "ofObject"
-            "(Ljava/lang/String;Landroid/animation/TypeEvaluator;[Ljava/lang/Object;)Landroid/animation/PropertyValuesHolder;"
-            (dex-const-string "") 0 v)))
-      (dex-invoke-virtual
-        (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") 0)
-        "Landroid/animation/PropertyValuesHolder;" "setObjectValues" "([Ljava/lang/Object;)V" v)))
-  (:method "setValues" "([Landroid/animation/PropertyValuesHolder;)V" (values) (:public :varargs)
-    (java-set-field "values" "[Landroid/animation/PropertyValuesHolder;" values))
-  (:method "getValues" "()[Landroid/animation/PropertyValuesHolder;" () (:public)
-    (java-return (java-field "values" "[Landroid/animation/PropertyValuesHolder;")))
-  (:method "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" (value) (:public)
+    (if (or (dex-if-eqz (java-field "values")) (dex-if-eqz (dex-array-length (java-field "values"))))
+      (java-self "setValues" this
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofInt" "(~String;[I)~PropertyValuesHolder;"
+            (dex-const-string "") v)))
+      (dex-invoke-virtual (dex-aget-object (java-field "values") 0) "~PropertyValuesHolder;" "setIntValues"
+        "([I)V" v)))
+  (:method "setObjectValues" "([~Object;)V" (v) (:public :varargs)
+    (if (or (dex-if-eqz (java-field "values")) (dex-if-eqz (dex-array-length (java-field "values"))))
+      (java-self "setValues" this
+        (java-array "[~PropertyValuesHolder;"
+          (dex-invoke-static "~PropertyValuesHolder;" "ofObject"
+            "(~String;~TypeEvaluator;[~Object;)~PropertyValuesHolder;" (dex-const-string "") 0 v)))
+      (dex-invoke-virtual (dex-aget-object (java-field "values") 0) "~PropertyValuesHolder;" "setObjectValues"
+        "([~Object;)V" v)))
+  (:set "setValues" "values" values (:public :varargs))
+  (:get "getValues" "values")
+  (:method "setEvaluator" "(~TypeEvaluator;)V" (value) (:public)
     (when (and
-            (and
-              (dex-if-nez value)
-              (dex-if-nez (java-field "values" "[Landroid/animation/PropertyValuesHolder;")))
-            (dex-if-gtz (dex-array-length (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))))
-      (dex-invoke-virtual
-        (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") 0)
-        "Landroid/animation/PropertyValuesHolder;" "setEvaluator" "(Landroid/animation/TypeEvaluator;)V" value)))
-  (:method "setDuration" "(J)Landroid/animation/ValueAnimator;" (duration) (:public)
-    (java-set-field "duration" "J" duration)
+            (and (dex-if-nez value) (dex-if-nez (java-field "values")))
+            (dex-if-gtz (dex-array-length (java-field "values"))))
+      (dex-invoke-virtual (dex-aget-object (java-field "values") 0) "~PropertyValuesHolder;" "setEvaluator"
+        "(~TypeEvaluator;)V" value)))
+  (:method "setDuration" "(J)~ValueAnimator;" (duration) (:public)
+    (java-set-field "duration" duration)
     (java-return this))
-  (:method "getDuration" "()J" () (:public) (java-return (java-field "duration" "J")))
-  (:method "getStartDelay" "()J" () (:public) (java-return (java-field "startDelay" "J")))
-  (:method "setStartDelay" "(J)V" (start-delay) (:public) (java-set-field "startDelay" "J" start-delay))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)V" (value) (:public)
-    (java-set-field "interpolator" "Landroid/animation/TimeInterpolator;"
+  (:get "getDuration" "duration")
+  (:get "getStartDelay" "startDelay")
+  (:set "setStartDelay" "startDelay" start-delay)
+  (:method "setInterpolator" "(~TimeInterpolator;)V" (value) (:public)
+    (java-set-field "interpolator"
       (if (dex-if-nez value)
         value
-        (dex-invoke-custom "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F"
+        (dex-invoke-custom "~TimeInterpolator;" "getInterpolation" "(F)F"
           (:invoke-static :self "lambda$setInterpolator$1" "(F)F")))))
-  (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public)
-    (java-return (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
-  (:method "setRepeatCount" "(I)V" (value) (:public) (java-set-field "repeatCount" "I" value))
-  (:method "getRepeatCount" "()I" () (:public) (java-return (java-field "repeatCount" "I")))
-  (:method "setRepeatMode" "(I)V" (value) (:public) (java-set-field "repeatMode" "I" value))
-  (:method "getRepeatMode" "()I" () (:public) (java-return (java-field "repeatMode" "I")))
-  (:method "isRunning" "()Z" () (:public) (java-return (java-field "running" "Z")))
-  (:method "addUpdateListener" "(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)V" (listener)
-      (:public)
-    (dex-invoke-virtual (java-field "updateListeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" listener))
-  (:method "removeUpdateListener" "(Landroid/animation/ValueAnimator$AnimatorUpdateListener;)V" (listener)
-      (:public)
-    (dex-invoke-virtual (java-field "updateListeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;"
-      "remove" "(Ljava/lang/Object;)Z" listener))
+  (:get "getInterpolator" "interpolator")
+  (:set "setRepeatCount" "repeatCount" value)
+  (:get "getRepeatCount" "repeatCount")
+  (:set "setRepeatMode" "repeatMode" value)
+  (:get "getRepeatMode" "repeatMode")
+  (:get "isRunning" "running")
+  (:method "addUpdateListener" "(~ValueAnimator$AnimatorUpdateListener;)V" (listener) (:public)
+    (dex-invoke-virtual (java-field "updateListeners") "~ArrayList;" "add" "(~Object;)Z" listener))
+  (:method "removeUpdateListener" "(~ValueAnimator$AnimatorUpdateListener;)V" (listener) (:public)
+    (dex-invoke-virtual (java-field "updateListeners") "~ArrayList;" "remove" "(~Object;)Z" listener))
   (:method "removeAllUpdateListeners" "()V" () (:public)
-    (dex-invoke-virtual (java-field "updateListeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "clear"
-      "()V"))
-  (:method "getAnimatedFraction" "()F" () (:public) (java-return (java-field "fraction" "F")))
-  (:method "getAnimatedValue" "()Ljava/lang/Object;" () (:public)
-    (let ((t% (dex-invoke-interface (java-field "interpolator" "Landroid/animation/TimeInterpolator;")
-                "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F" (java-field "fraction" "F"))))
+    (dex-invoke-virtual (java-field "updateListeners") "~ArrayList;" "clear" "()V"))
+  (:get "getAnimatedFraction" "fraction")
+  (:method "getAnimatedValue" "()~Object;" () (:public)
+    (let ((t% (dex-invoke-interface (java-field "interpolator") "~TimeInterpolator;" "getInterpolation" "(F)F"
+                (java-field "fraction"))))
       (java-return (if (and
-                         (dex-if-nez (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
-                         (dex-if-gtz (dex-array-length (java-field "values"
-                                                         "[Landroid/animation/PropertyValuesHolder;"))))
-                     (dex-invoke-virtual
-                       (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") 0)
-                       "Landroid/animation/PropertyValuesHolder;" "value" "(F)Ljava/lang/Object;" t%)
-                     (dex-invoke-static "Ljava/lang/Float;" "valueOf" "(F)Ljava/lang/Float;" t%)))))
-  (:method "getAnimatedValue" "(Ljava/lang/String;)Ljava/lang/Object;" (property-name) (:public)
-    (let ((t% (dex-invoke-interface (java-field "interpolator" "Landroid/animation/TimeInterpolator;")
-                "Landroid/animation/TimeInterpolator;" "getInterpolation" "(F)F" (java-field "fraction" "F"))))
-      (when (dex-if-nez (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
-        (java-for-each (h "[Landroid/animation/PropertyValuesHolder;"
-                         (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
+                         (dex-if-nez (java-field "values"))
+                         (dex-if-gtz (dex-array-length (java-field "values"))))
+                     (dex-invoke-virtual (dex-aget-object (java-field "values") 0) "~PropertyValuesHolder;"
+                       "value" "(F)~Object;" t%)
+                     (dex-invoke-static "~Float;" "valueOf" "(F)~Float;" t%)))))
+  (:method "getAnimatedValue" "(~String;)~Object;" (property-name) (:public)
+    (let ((t% (dex-invoke-interface (java-field "interpolator") "~TimeInterpolator;" "getInterpolation" "(F)F"
+                (java-field "fraction"))))
+      (when (dex-if-nez (java-field "values"))
+        (java-for-each (h "[~PropertyValuesHolder;" (java-field "values"))
           (when (dex-if-nez (dex-invoke-virtual
-                              (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;"
-                                "getPropertyName" "()Ljava/lang/String;") "Ljava/lang/String;" "equals"
-                              "(Ljava/lang/Object;)Z" property-name))
-            (java-return (dex-invoke-virtual h "Landroid/animation/PropertyValuesHolder;" "value"
-                           "(F)Ljava/lang/Object;" t%)))))
+                              (dex-invoke-virtual h "~PropertyValuesHolder;" "getPropertyName" "()~String;")
+                              "~String;" "equals" "(~Object;)Z" property-name))
+            (java-return (dex-invoke-virtual h "~PropertyValuesHolder;" "value" "(F)~Object;" t%)))))
       (java-return 0)))
   (:method "animateValue" "(F)V" (fraction) ())
   (:method "getCurrentPlayTime" "()J" () (:public)
-    (java-return (if (dex-if-ltz (dex-cmp-long (java-field "startTime" "J") (dex-int-to-long 0)))
+    (java-return (if (dex-if-ltz (dex-cmp-long (java-field "startTime") (dex-int-to-long 0)))
                    (dex-int-to-long 0)
                    (dex-sub-long (dex-invoke-static "Landroid/os/SystemClock;" "uptimeMillis" "()J")
-                     (java-field "startTime" "J")))))
+                     (java-field "startTime")))))
   (:method "setCurrentPlayTime" "(J)V" (play-time) (:public)
-    (java-set-field "fraction" "F"
-      (if (dex-if-eqz (dex-cmp-long (java-field "duration" "J") (dex-int-to-long 0)))
+    (java-set-field "fraction"
+      (if (dex-if-eqz (dex-cmp-long (java-field "duration") (dex-int-to-long 0)))
         (dex-int-to-float 1)
-        (dex-invoke-static "Ljava/lang/Math;" "min" "(FF)F" (dex-int-to-float 1)
-          (dex-div-float (dex-long-to-float play-time) (dex-long-to-float (java-field "duration" "J")))))))
-  (:method "setCurrentFraction" "(F)V" (fraction) (:public) (java-set-field "fraction" "F" fraction))
+        (dex-invoke-static "~Math;" "min" "(FF)F" (dex-int-to-float 1)
+          (dex-div-float (dex-long-to-float play-time) (dex-long-to-float (java-field "duration")))))))
+  (:set "setCurrentFraction" "fraction" fraction)
   (:method "start" "()V" () (:public)
-    (java-set-field "running" "Z" 1)
-    (java-set-field "startTime" "J" (dex-int-to-long -1))
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationStart"
-          "(Landroid/animation/Animator;)V" this)))
-    (dex-invoke-virtual
-      (dex-invoke-static "Landroid/view/Choreographer;" "getInstance" "()Landroid/view/Choreographer;")
-      "Landroid/view/Choreographer;" "postFrameCallback" "(Landroid/view/Choreographer$FrameCallback;)V"
-      (java-field "frame" "Landroid/view/Choreographer$FrameCallback;")))
+    (java-set-field "running" 1)
+    (java-set-field "startTime" (dex-int-to-long -1))
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationStart" "(~Animator;)V" this)))
+    (dex-invoke-virtual (dex-invoke-static "~Choreographer;" "getInstance" "()~Choreographer;")
+      "~Choreographer;" "postFrameCallback" "(~Choreographer$FrameCallback;)V" (java-field "frame")))
   (:method "doFrame" "(J)V" (frame-time-nanos) (:private)
-    (when (not (dex-if-nez (java-field "running" "Z"))) (java-return))
+    (when (not (dex-if-nez (java-field "running"))) (java-return))
     (let ((now (dex-div-long frame-time-nanos (dex-int-to-long 1000000))))
-      (when (dex-if-ltz (dex-cmp-long (java-field "startTime" "J") (dex-int-to-long 0)))
-        (java-set-field "startTime" "J" (dex-add-long now (java-field "startDelay" "J"))))
-      (let ((scaled (dex-float-to-long (dex-mul-float (dex-long-to-float (java-field "duration" "J"))
-                                         (dex-sget :self "durationScale" "F")))))
-        (java-set-field "fraction" "F"
+      (when (dex-if-ltz (dex-cmp-long (java-field "startTime") (dex-int-to-long 0)))
+        (java-set-field "startTime" (dex-add-long now (java-field "startDelay"))))
+      (let ((scaled (dex-float-to-long (dex-mul-float (dex-long-to-float (java-field "duration"))
+                                         (java-sget "durationScale")))))
+        (java-set-field "fraction"
           (if (dex-if-lez (dex-cmp-long scaled (dex-int-to-long 0)))
             (dex-int-to-float 1)
-            (dex-invoke-static "Ljava/lang/Math;" "max" "(FF)F" (dex-int-to-float 0)
-              (dex-invoke-static "Ljava/lang/Math;" "min" "(FF)F" (dex-int-to-float 1)
-                (dex-div-float (dex-long-to-float (dex-sub-long now (java-field "startTime" "J")))
+            (dex-invoke-static "~Math;" "max" "(FF)F" (dex-int-to-float 0)
+              (dex-invoke-static "~Math;" "min" "(FF)F" (dex-int-to-float 1)
+                (dex-div-float (dex-long-to-float (dex-sub-long now (java-field "startTime")))
                   (dex-long-to-float scaled))))))
-        (dex-invoke-virtual this :self "animateValue" "(F)V" (java-field "fraction" "F"))
-        (java-for-each (l "Ljava/util/ArrayList;"
-                         (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                           (java-field "updateListeners" "Ljava/util/ArrayList;"))
-                         :as "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
-          (dex-invoke-interface l "Landroid/animation/ValueAnimator$AnimatorUpdateListener;"
-            "onAnimationUpdate" "(Landroid/animation/ValueAnimator;)V" this))
-        (if (dex-if-gez (dex-cmpl-float (java-field "fraction" "F") (dex-int-to-float 1)))
-          (dex-invoke-virtual this :self "end" "()V")
-          (dex-invoke-virtual
-            (dex-invoke-static "Landroid/view/Choreographer;" "getInstance" "()Landroid/view/Choreographer;")
-            "Landroid/view/Choreographer;" "postFrameCallback" "(Landroid/view/Choreographer$FrameCallback;)V"
-            (java-field "frame" "Landroid/view/Choreographer$FrameCallback;"))))))
+        (java-self "animateValue" this (java-field "fraction"))
+        (java-for-each (l "~ArrayList;"
+                         (java-new "~ArrayList;" "(~Collection;)V" (java-field "updateListeners"))
+                         :as "~ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
+          (dex-invoke-interface l "~ValueAnimator$AnimatorUpdateListener;" "onAnimationUpdate"
+            "(~ValueAnimator;)V" this))
+        (if (dex-if-gez (dex-cmpl-float (java-field "fraction") (dex-int-to-float 1)))
+          (java-self "end" this)
+          (dex-invoke-virtual (dex-invoke-static "~Choreographer;" "getInstance" "()~Choreographer;")
+            "~Choreographer;" "postFrameCallback" "(~Choreographer$FrameCallback;)V" (java-field "frame"))))))
   (:method "cancel" "()V" () (:public)
-    (when (not (dex-if-nez (java-field "running" "Z"))) (java-return))
-    (java-set-field "running" "Z" 0)
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationCancel"
-          "(Landroid/animation/Animator;)V" this)
-        (dex-invoke-interface l "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
-          "(Landroid/animation/Animator;)V" this))))
+    (when (not (dex-if-nez (java-field "running"))) (java-return))
+    (java-set-field "running" 0)
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationCancel" "(~Animator;)V" this)
+        (dex-invoke-interface l "~Animator$AnimatorListener;" "onAnimationEnd" "(~Animator;)V" this))))
   (:method "end" "()V" () (:public)
-    (when (not (dex-if-nez (java-field "running" "Z"))) (java-return))
-    (java-set-field "running" "Z" 0)
-    (java-set-field "fraction" "F" (dex-int-to-float 1))
-    (dex-invoke-virtual this :self "animateValue" "(F)V" (java-field "fraction" "F"))
-    (java-for-each (l "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "updateListeners" "Ljava/util/ArrayList;"))
-                     :as "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
-      (dex-invoke-interface l "Landroid/animation/ValueAnimator$AnimatorUpdateListener;" "onAnimationUpdate"
-        "(Landroid/animation/ValueAnimator;)V" this))
-    (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))
-      (java-for-each (l-2 "Ljava/util/ArrayList;"
-                       (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                         (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                           "Ljava/util/ArrayList;")) :as "Landroid/animation/Animator$AnimatorListener;"
-                       :by dex-invoke-virtual)
-        (dex-invoke-interface l-2 "Landroid/animation/Animator$AnimatorListener;" "onAnimationEnd"
-          "(Landroid/animation/Animator;)V" this))))
-  (:method "reverse" "()V" () (:public) (dex-invoke-virtual this :self "start" "()V"))
-  (:method "clone" "()Landroid/animation/ValueAnimator;" () (:public)
-    (let ((a (dex-check-cast
-               :self (dex-invoke-super this "Landroid/animation/Animator;" "clone"
-                       "()Landroid/animation/Animator;"))))
-      (dex-iput-object a :self "updateListeners" "Ljava/util/ArrayList;"
-        (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-          (java-field "updateListeners" "Ljava/util/ArrayList;")))
-      (when (dex-if-nez (dex-iget-object this "Landroid/animation/Animator;" "listeners"
-                          "Ljava/util/ArrayList;"))
-        (dex-iput-object a "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (dex-iget-object this "Landroid/animation/Animator;" "listeners" "Ljava/util/ArrayList;"))))
-      (dex-iput-object a :self "frame" "Landroid/view/Choreographer$FrameCallback;"
-        (dex-invoke-custom "Landroid/view/Choreographer$FrameCallback;" "doFrame" "(J)V"
+    (when (not (dex-if-nez (java-field "running"))) (java-return))
+    (java-set-field "running" 0)
+    (java-set-field "fraction" (dex-int-to-float 1))
+    (java-self "animateValue" this (java-field "fraction"))
+    (java-for-each (l "~ArrayList;" (java-new "~ArrayList;" "(~Collection;)V" (java-field "updateListeners"))
+                     :as "~ValueAnimator$AnimatorUpdateListener;" :by dex-invoke-virtual)
+      (dex-invoke-interface l "~ValueAnimator$AnimatorUpdateListener;" "onAnimationUpdate"
+        "(~ValueAnimator;)V" this))
+    (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+      (java-for-each (l-2 "~ArrayList;"
+                       (java-new "~ArrayList;" "(~Collection;)V"
+                         (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+                       :as "~Animator$AnimatorListener;" :by dex-invoke-virtual)
+        (dex-invoke-interface l-2 "~Animator$AnimatorListener;" "onAnimationEnd" "(~Animator;)V" this))))
+  (:method "reverse" "()V" () (:public) (java-self "start" this))
+  (:method "clone" "()~ValueAnimator;" () (:public)
+    (let ((a (dex-check-cast :self (dex-invoke-super this "~Animator;" "clone" "()~Animator;"))))
+      (dex-iput-object a :self "updateListeners" "~ArrayList;"
+        (java-new "~ArrayList;" "(~Collection;)V" (java-field "updateListeners")))
+      (when (dex-if-nez (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))
+        (dex-iput-object a "~Animator;" "listeners" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V"
+            (dex-iget-object this "~Animator;" "listeners" "~ArrayList;"))))
+      (dex-iput-object a :self "frame" "~Choreographer$FrameCallback;"
+        (dex-invoke-custom "~Choreographer$FrameCallback;" "doFrame" "(J)V"
           (:invoke-virtual :self "doFrame" "(J)V") a))
       (dex-iput-boolean a :self "running" "Z" 0)
       (dex-iput-wide a :self "startTime" "J" (dex-int-to-long -1))
-      (when (dex-if-nez (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))
+      (when (dex-if-nez (java-field "values"))
         (progn
-          (dex-iput-object a :self "values" "[Landroid/animation/PropertyValuesHolder;"
-            (dex-new-array "[Landroid/animation/PropertyValuesHolder;"
-              (dex-array-length (java-field "values" "[Landroid/animation/PropertyValuesHolder;"))))
+          (dex-iput-object a :self "values" "[~PropertyValuesHolder;"
+            (dex-new-array "[~PropertyValuesHolder;" (dex-array-length (java-field "values"))))
           (let* ((i 0))
-            (java-loop ((dex-if-lt i (dex-array-length (java-field "values"
-                                                         "[Landroid/animation/PropertyValuesHolder;")))
-                        (setq i (dex-add-int i 1)))
-              (let* ((%array-3 (dex-iget-object a :self "values" "[Landroid/animation/PropertyValuesHolder;"))
-                     (%index-4 i))
+            (java-loop ((dex-if-lt i (dex-array-length (java-field "values"))) (setq i (dex-add-int i 1)))
+              (let* ((%array-3 (dex-iget-object a :self "values" "[~PropertyValuesHolder;")) (%index-4 i))
                 (dex-aput-object %array-3 %index-4
-                  (dex-invoke-virtual
-                    (dex-aget-object (java-field "values" "[Landroid/animation/PropertyValuesHolder;") i)
-                    "Landroid/animation/PropertyValuesHolder;" "clone"
-                    "()Landroid/animation/PropertyValuesHolder;")))))))
+                  (dex-invoke-virtual (dex-aget-object (java-field "values") i) "~PropertyValuesHolder;"
+                    "clone" "()~PropertyValuesHolder;")))))))
       (java-return a)))
-  (:method "<clinit>" "()V" () (:static :constructor)
-    (dex-sput :self "durationScale" "F" (dex-int-to-float 1)))
+  (:method "<clinit>" "()V" () (:static :constructor) (java-sput "durationScale" (dex-int-to-float 1)))
   (:method "lambda$new$0" "(F)F" (t%) (:private :static :synthetic)
     (java-return (dex-add-float
                    (dex-double-to-float (dex-div-double
-                                          (dex-invoke-static "Ljava/lang/Math;" "cos" "(D)D"
+                                          (dex-invoke-static "~Math;" "cos" "(D)D"
                                             (dex-mul-double
                                               (dex-float-to-double (dex-add-float t% (dex-int-to-float 1)))
-                                              (dex-sget-wide "Ljava/lang/Math;" "PI" "D")))
-                                          (dex-int-to-double 2))) (dex-const-float #x3F000000))))
+                                              (dex-sget-wide "~Math;" "PI" "D"))) (dex-int-to-double 2)))
+                   (dex-const-float #x3F000000))))
   (:method "lambda$setInterpolator$1" "(F)F" (t%) (:private :static :synthetic) (java-return t%)))
-(java-class "Landroid/animation/ValueAnimator$AnimatorUpdateListener;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
-    :source "android/animation/ValueAnimator.java" :outer "Landroid/animation/ValueAnimator;")
-  (:method "onAnimationUpdate" "(Landroid/animation/ValueAnimator;)V" (animation) (:public :abstract)))
-(java-class "Landroid/animation/ValueAnimator$DurationScaleChangeListener;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
-    :source "android/animation/ValueAnimator.java" :outer "Landroid/animation/ValueAnimator;")
+(java-class "~ValueAnimator$AnimatorUpdateListener;"
+  (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~ValueAnimator;")
+  (:method "onAnimationUpdate" "(~ValueAnimator;)V" (animation) (:public :abstract)))
+(java-class "~ValueAnimator$DurationScaleChangeListener;"
+  (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~ValueAnimator;")
   (:method "onChanged" "(F)V" (scale) (:public :abstract)))

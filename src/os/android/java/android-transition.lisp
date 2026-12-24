@@ -2,627 +2,462 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
+;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
-(java-class "Landroid/transition/AutoTransition;"
-  (:super "Landroid/transition/TransitionSet;" :access (:public)
-    :source "android/transition/AutoTransition.java")
+(java-imports
+  ("android/animation/" "TimeInterpolator")
+  ("android/content/" "Context")
+  ("android/graphics/" "Rect")
+  ("android/transition/" "AutoTransition" "ChangeBounds" "Fade" "Scene" "Slide" "Transition"
+    "Transition$EpicenterCallback" "Transition$TransitionListener" "TransitionSet" "Visibility")
+  ("android/util/" "AttributeSet" "SparseArray")
+  ("android/view/" "Gravity" "LayoutInflater" "View" "ViewGroup")
+  ("java/lang/" "Class" "Integer" "Object" "Runnable" "String")
+  ("java/util/" "ArrayList" "Collection" "HashMap" "List" "WeakHashMap")
+  ("java/util/function/" "Function"))
+(java-class "~AutoTransition;"
+  (:super "~TransitionSet;" :access (:public) :source t)
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/TransitionSet;" "<init>" "()V")
-    (dex-invoke-direct this :self "init" "()V"))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/TransitionSet;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs)
-    (dex-invoke-direct this :self "init" "()V"))
+    (dex-invoke-direct this "~TransitionSet;" "<init>" "()V")
+    (java-self "init" this))
+  (:method "<init>" "(~Context;~AttributeSet;)V" (context attrs) (:public :constructor)
+    (dex-invoke-direct this "~TransitionSet;" "<init>" "(~Context;~AttributeSet;)V" context attrs)
+    (java-self "init" this))
   (:method "init" "()V" () (:private)
-    (dex-invoke-virtual this :self "setOrdering" "(I)Landroid/transition/TransitionSet;"
-      (dex-sget "Landroid/transition/TransitionSet;" "ORDERING_SEQUENTIAL" "I"))
+    (dex-invoke-virtual this :self "setOrdering" "(I)~TransitionSet;"
+      (dex-sget "~TransitionSet;" "ORDERING_SEQUENTIAL" "I"))
     (dex-invoke-virtual
       (dex-invoke-virtual
-        (dex-invoke-virtual this :self "addTransition"
-          "(Landroid/transition/Transition;)Landroid/transition/TransitionSet;"
-          (java-new "Landroid/transition/Fade;" "(I)V" (dex-sget "Landroid/transition/Fade;" "OUT" "I")))
-        "Landroid/transition/TransitionSet;" "addTransition"
-        "(Landroid/transition/Transition;)Landroid/transition/TransitionSet;"
-        (java-new "Landroid/transition/ChangeBounds;" "()V")) "Landroid/transition/TransitionSet;"
-      "addTransition" "(Landroid/transition/Transition;)Landroid/transition/TransitionSet;"
-      (java-new "Landroid/transition/Fade;" "(I)V" (dex-sget "Landroid/transition/Fade;" "IN" "I")))))
-(java-class "Landroid/transition/ChangeBounds;"
-  (:super "Landroid/transition/Transition;" :access (:public) :source "android/transition/ChangeBounds.java")
-  (:field "resizeClip" "Z" (:private))
-  (:field "reparent" "Z" (:private))
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>" "()V"))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs))
-  (:method "setResizeClip" "(Z)V" (resize-clip) (:public) (java-set-field "resizeClip" "Z" resize-clip))
-  (:method "getResizeClip" "()Z" () (:public) (java-return (java-field "resizeClip" "Z")))
-  (:method "setReparent" "(Z)V" (reparent) (:public) (java-set-field "reparent" "Z" reparent))
-  (:method "getTransitionProperties" "()[Ljava/lang/String;" () (:public)
-    (java-return (java-array "[Ljava/lang/String;" (dex-const-string "android:changeBounds:bounds")
+        (dex-invoke-virtual this :self "addTransition" "(~Transition;)~TransitionSet;"
+          (java-new "~Fade;" "(I)V" (dex-sget "~Fade;" "OUT" "I"))) "~TransitionSet;" "addTransition"
+        "(~Transition;)~TransitionSet;" (java-new "~ChangeBounds;" "()V")) "~TransitionSet;" "addTransition"
+      "(~Transition;)~TransitionSet;" (java-new "~Fade;" "(I)V" (dex-sget "~Fade;" "IN" "I")))))
+(java-class "~ChangeBounds;"
+  (:super "~Transition;" :access (:public) :source t)
+  (:fields "Z" (:private) "resizeClip" "reparent")
+  (:super-init "()V" ())
+  (:super-init "(~Context;~AttributeSet;)V" (context attrs))
+  (:set "setResizeClip" "resizeClip" resize-clip)
+  (:get "getResizeClip" "resizeClip")
+  (:set "setReparent" "reparent" reparent)
+  (:method "getTransitionProperties" "()[~String;" () (:public)
+    (java-return (java-array "[~String;" (dex-const-string "android:changeBounds:bounds")
                    (dex-const-string "android:changeBounds:clip")
                    (dex-const-string "android:changeBounds:parent")
                    (dex-const-string "android:changeBounds:windowX")
                    (dex-const-string "android:changeBounds:windowY")))))
-(java-class "Landroid/transition/Fade;"
-  (:super "Landroid/transition/Visibility;" :access (:public) :source "android/transition/Fade.java")
-  (:field "IN" "I" (:public :static :final) 1)
-  (:field "OUT" "I" (:public :static :final) 2)
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>" "()V"))
+(java-class "~Fade;"
+  (:super "~Visibility;" :access (:public) :source t)
+  (:consts ("IN" 1) ("OUT" 2))
+  (:super-init "()V" ())
   (:method "<init>" "(I)V" (fading-mode) (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>" "()V")
+    (dex-invoke-direct this "~Visibility;" "<init>" "()V")
     (dex-invoke-virtual this :self "setMode" "(I)V" fading-mode))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs)))
-(java-class "Landroid/transition/Scene;"
-  (:super "Ljava/lang/Object;" :access (:public :final) :source "android/transition/Scene.java")
-  (:field "sceneRoot" "Landroid/view/ViewGroup;" (:private :final))
+  (:super-init "(~Context;~AttributeSet;)V" (context attrs)))
+(java-class "~Scene;"
+  (:super "~Object;" :access (:public :final) :source t)
+  (:field "sceneRoot" "~ViewGroup;" (:private :final))
   (:field "layoutId" "I" (:private))
-  (:field "context" "Landroid/content/Context;" (:private))
-  (:field "layout" "Landroid/view/View;" (:private))
-  (:field "enterAction" "Ljava/lang/Runnable;" (:private))
-  (:field "exitAction" "Ljava/lang/Runnable;" (:private))
-  (:field "scenes" "Ljava/util/WeakHashMap;" (:private :static :final))
-  (:method "<init>" "(Landroid/view/ViewGroup;)V" (scene-root) (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "sceneRoot" "Landroid/view/ViewGroup;" scene-root))
-  (:method "<init>" "(Landroid/view/ViewGroup;Landroid/view/View;)V" (scene-root layout)
-      (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "sceneRoot" "Landroid/view/ViewGroup;" scene-root)
-    (java-set-field "layout" "Landroid/view/View;" layout))
-  (:method "<init>" "(Landroid/view/ViewGroup;Landroid/view/ViewGroup;)V" (scene-root layout)
-      (:public :constructor)
-    (dex-invoke-direct this :self "<init>" "(Landroid/view/ViewGroup;Landroid/view/View;)V" scene-root layout))
-  (:method "<init>" "(Landroid/view/ViewGroup;ILandroid/content/Context;)V" (scene-root layout-id context)
-      (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "sceneRoot" "Landroid/view/ViewGroup;" scene-root)
-    (java-set-field "layoutId" "I" layout-id)
-    (java-set-field "context" "Landroid/content/Context;" context))
-  (:method "getSceneForLayout"
-      "(Landroid/view/ViewGroup;ILandroid/content/Context;)Landroid/transition/Scene;"
-      (scene-root layout-id context) (:public :static)
-    (let ((list (dex-check-cast "Landroid/util/SparseArray;"
-                  (dex-invoke-virtual (dex-sget-object :self "scenes" "Ljava/util/WeakHashMap;")
-                    "Ljava/util/WeakHashMap;" "computeIfAbsent"
-                    "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;" scene-root
-                    (dex-invoke-custom "Ljava/util/function/Function;" "apply"
-                      "(Ljava/lang/Object;)Ljava/lang/Object;"
-                      (:invoke-static :self "lambda$getSceneForLayout$0"
-                        "(Landroid/view/ViewGroup;)Landroid/util/SparseArray;"))))))
+  (:field "context" "~Context;" (:private))
+  (:field "layout" "~View;" (:private))
+  (:fields "~Runnable;" (:private) "enterAction" "exitAction")
+  (:field "scenes" "~WeakHashMap;" (:private :static :final))
+  (:method "<init>" "(~ViewGroup;)V" (scene-root) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "sceneRoot" scene-root))
+  (:method "<init>" "(~ViewGroup;~View;)V" (scene-root layout) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "sceneRoot" scene-root)
+    (java-set-field "layout" layout))
+  (:method "<init>" "(~ViewGroup;~ViewGroup;)V" (scene-root layout) (:public :constructor)
+    (dex-invoke-direct this :self "<init>" "(~ViewGroup;~View;)V" scene-root layout))
+  (:method "<init>" "(~ViewGroup;I~Context;)V" (scene-root layout-id context) (:private :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "sceneRoot" scene-root)
+    (java-set-field "layoutId" layout-id)
+    (java-set-field "context" context))
+  (:method "getSceneForLayout" "(~ViewGroup;I~Context;)~Scene;" (scene-root layout-id context)
+      (:public :static)
+    (let ((list (dex-check-cast "~SparseArray;"
+                  (dex-invoke-virtual (java-sget "scenes") "~WeakHashMap;" "computeIfAbsent"
+                    "(~Object;~Function;)~Object;" scene-root
+                    (dex-invoke-custom "~Function;" "apply" "(~Object;)~Object;"
+                      (:invoke-static :self "lambda$getSceneForLayout$0" "(~ViewGroup;)~SparseArray;"))))))
       (let ((scene (dex-check-cast
-                     :self (dex-invoke-virtual list "Landroid/util/SparseArray;" "get" "(I)Ljava/lang/Object;"
-                             layout-id))))
+                     :self (dex-invoke-virtual list "~SparseArray;" "get" "(I)~Object;" layout-id))))
         (when (dex-if-eqz scene)
           (progn
-            (setq scene (java-new :self "(Landroid/view/ViewGroup;ILandroid/content/Context;)V" scene-root
-                          layout-id context))
-            (dex-invoke-virtual list "Landroid/util/SparseArray;" "put" "(ILjava/lang/Object;)V" layout-id
-              scene)))
+            (setq scene (java-new :self "(~ViewGroup;I~Context;)V" scene-root layout-id context))
+            (dex-invoke-virtual list "~SparseArray;" "put" "(I~Object;)V" layout-id scene)))
         (java-return scene))))
-  (:method "getSceneRoot" "()Landroid/view/ViewGroup;" () (:public)
-    (java-return (java-field "sceneRoot" "Landroid/view/ViewGroup;")))
+  (:get "getSceneRoot" "sceneRoot")
   (:method "enter" "()V" () (:public)
-    (when (or
-            (dex-if-gtz (java-field "layoutId" "I"))
-            (dex-if-nez (java-field "layout" "Landroid/view/View;")))
+    (when (or (dex-if-gtz (java-field "layoutId")) (dex-if-nez (java-field "layout")))
       (progn
-        (dex-invoke-virtual (java-field "sceneRoot" "Landroid/view/ViewGroup;") "Landroid/view/ViewGroup;"
-          "removeAllViews" "()V")
-        (if (dex-if-gtz (java-field "layoutId" "I"))
+        (dex-invoke-virtual (java-field "sceneRoot") "~ViewGroup;" "removeAllViews" "()V")
+        (if (dex-if-gtz (java-field "layoutId"))
           (dex-invoke-virtual
-            (dex-invoke-static "Landroid/view/LayoutInflater;" "from"
-              "(Landroid/content/Context;)Landroid/view/LayoutInflater;"
-              (java-field "context" "Landroid/content/Context;")) "Landroid/view/LayoutInflater;" "inflate"
-            "(ILandroid/view/ViewGroup;)Landroid/view/View;" (java-field "layoutId" "I")
-            (java-field "sceneRoot" "Landroid/view/ViewGroup;"))
-          (dex-invoke-virtual (java-field "sceneRoot" "Landroid/view/ViewGroup;") "Landroid/view/ViewGroup;"
-            "addView" "(Landroid/view/View;)V" (java-field "layout" "Landroid/view/View;")))))
-    (when (dex-if-nez (java-field "enterAction" "Ljava/lang/Runnable;"))
-      (dex-invoke-interface (java-field "enterAction" "Ljava/lang/Runnable;") "Ljava/lang/Runnable;" "run"
-        "()V")))
+            (dex-invoke-static "~LayoutInflater;" "from" "(~Context;)~LayoutInflater;" (java-field "context"))
+            "~LayoutInflater;" "inflate" "(I~ViewGroup;)~View;" (java-field "layoutId")
+            (java-field "sceneRoot"))
+          (dex-invoke-virtual (java-field "sceneRoot") "~ViewGroup;" "addView" "(~View;)V"
+            (java-field "layout")))))
+    (when (dex-if-nez (java-field "enterAction"))
+      (dex-invoke-interface (java-field "enterAction") "~Runnable;" "run" "()V")))
   (:method "exit" "()V" () (:public)
-    (when (dex-if-nez (java-field "exitAction" "Ljava/lang/Runnable;"))
-      (dex-invoke-interface (java-field "exitAction" "Ljava/lang/Runnable;") "Ljava/lang/Runnable;" "run"
-        "()V")))
-  (:method "setEnterAction" "(Ljava/lang/Runnable;)V" (action) (:public)
-    (java-set-field "enterAction" "Ljava/lang/Runnable;" action))
-  (:method "setExitAction" "(Ljava/lang/Runnable;)V" (action) (:public)
-    (java-set-field "exitAction" "Ljava/lang/Runnable;" action))
-  (:method "<clinit>" "()V" () (:static :constructor)
-    (dex-sput-object :self "scenes" "Ljava/util/WeakHashMap;" (java-new "Ljava/util/WeakHashMap;" "()V")))
-  (:method "lambda$getSceneForLayout$0" "(Landroid/view/ViewGroup;)Landroid/util/SparseArray;" (r)
-      (:private :static :synthetic)
-    (java-return (java-new "Landroid/util/SparseArray;" "()V"))))
-(java-class "Landroid/transition/Slide;"
-  (:super "Landroid/transition/Visibility;" :access (:public) :source "android/transition/Slide.java")
+    (when (dex-if-nez (java-field "exitAction"))
+      (dex-invoke-interface (java-field "exitAction") "~Runnable;" "run" "()V")))
+  (:set "setEnterAction" "enterAction" action)
+  (:set "setExitAction" "exitAction" action)
+  (:method "<clinit>" "()V" () (:static :constructor) (java-sput "scenes" (java-new "~WeakHashMap;" "()V")))
+  (:method "lambda$getSceneForLayout$0" "(~ViewGroup;)~SparseArray;" (r) (:private :static :synthetic)
+    (java-return (java-new "~SparseArray;" "()V"))))
+(java-class "~Slide;"
+  (:super "~Visibility;" :access (:public) :source t)
   (:field "slideEdge" "I" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>" "()V")
-    (java-set-field "slideEdge" "I" (dex-sget "Landroid/view/Gravity;" "BOTTOM" "I")))
+    (dex-invoke-direct this "~Visibility;" "<init>" "()V")
+    (java-set-field "slideEdge" (dex-sget "~Gravity;" "BOTTOM" "I")))
   (:method "<init>" "(I)V" (slide-edge) (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>" "()V")
-    (java-set-field "slideEdge" "I" (dex-sget "Landroid/view/Gravity;" "BOTTOM" "I"))
-    (dex-invoke-virtual this :self "setSlideEdge" "(I)V" slide-edge))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Visibility;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs)
-    (java-set-field "slideEdge" "I" (dex-sget "Landroid/view/Gravity;" "BOTTOM" "I")))
+    (dex-invoke-direct this "~Visibility;" "<init>" "()V")
+    (java-set-field "slideEdge" (dex-sget "~Gravity;" "BOTTOM" "I"))
+    (java-self "setSlideEdge" this slide-edge))
+  (:method "<init>" "(~Context;~AttributeSet;)V" (context attrs) (:public :constructor)
+    (dex-invoke-direct this "~Visibility;" "<init>" "(~Context;~AttributeSet;)V" context attrs)
+    (java-set-field "slideEdge" (dex-sget "~Gravity;" "BOTTOM" "I")))
   (:method "setSlideEdge" "(I)V" (slide-edge) (:public)
     (block break-1
       (let ((%switch-2 slide-edge))
         (tagbody
           (dex-sparse-switch %switch-2 ((3 48 5 80 8388611 8388613) case-3) (:default case-4))
           case-3
-          (java-set-field "slideEdge" "I" slide-edge)
+          (java-set-field "slideEdge" slide-edge)
           (return-from break-1)
           case-4
-          (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+          (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(~String;)V"
                        (dex-const-string "Invalid slide direction")))
           (return-from break-1)))))
-  (:method "getSlideEdge" "()I" () (:public) (java-return (java-field "slideEdge" "I"))))
-(java-class "Landroid/transition/Transition;"
-  (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public :abstract)
-    :source "android/transition/Transition.java")
-  (:field "duration" "J" (:private))
-  (:field "startDelay" "J" (:private))
-  (:field "interpolator" "Landroid/animation/TimeInterpolator;" (:private))
-  (:field "name" "Ljava/lang/String;" (:private))
-  (:field "targetIds" "Ljava/util/ArrayList;" (:private))
-  (:field "targets" "Ljava/util/ArrayList;" (:private))
-  (:field "targetNames" "Ljava/util/ArrayList;" (:private))
-  (:field "targetTypes" "Ljava/util/ArrayList;" (:private))
-  (:field "listeners" "Ljava/util/ArrayList;")
-  (:field "epicenterCallback" "Landroid/transition/Transition$EpicenterCallback;" (:private))
+  (:get "getSlideEdge" "slideEdge"))
+(java-class "~Transition;"
+  (:super "~Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public :abstract) :source t)
+  (:fields "J" (:private) "duration" "startDelay")
+  (:field "interpolator" "~TimeInterpolator;" (:private))
+  (:field "name" "~String;" (:private))
+  (:fields "~ArrayList;" (:private) "targetIds" "targets" "targetNames" "targetTypes")
+  (:field "listeners" "~ArrayList;")
+  (:field "epicenterCallback" "~Transition$EpicenterCallback;" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "duration" "J" (dex-int-to-long -1))
-    (java-set-field "startDelay" "J" (dex-int-to-long -1))
-    (java-set-field "name" "Ljava/lang/String;"
-      (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()Ljava/lang/Class;") "Ljava/lang/Class;"
-        "getName" "()Ljava/lang/String;"))
-    (java-set-field "targetIds" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targets" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targetNames" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targetTypes" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "listeners" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "duration" "J" (dex-int-to-long -1))
-    (java-set-field "startDelay" "J" (dex-int-to-long -1))
-    (java-set-field "name" "Ljava/lang/String;"
-      (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()Ljava/lang/Class;") "Ljava/lang/Class;"
-        "getName" "()Ljava/lang/String;"))
-    (java-set-field "targetIds" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targets" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targetNames" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "targetTypes" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "listeners" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V")))
-  (:method "setDuration" "(J)Landroid/transition/Transition;" (duration) (:public)
-    (java-set-field "duration" "J" duration)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "duration" (dex-int-to-long -1))
+    (java-set-field "startDelay" (dex-int-to-long -1))
+    (java-set-field "name" (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()~Class;")
+                             "~Class;" "getName" "()~String;"))
+    (java-set-field "targetIds" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targets" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targetNames" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targetTypes" (java-new "~ArrayList;" "()V"))
+    (java-set-field "listeners" (java-new "~ArrayList;" "()V")))
+  (:method "<init>" "(~Context;~AttributeSet;)V" (context attrs) (:public :constructor)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "duration" (dex-int-to-long -1))
+    (java-set-field "startDelay" (dex-int-to-long -1))
+    (java-set-field "name" (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()~Class;")
+                             "~Class;" "getName" "()~String;"))
+    (java-set-field "targetIds" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targets" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targetNames" (java-new "~ArrayList;" "()V"))
+    (java-set-field "targetTypes" (java-new "~ArrayList;" "()V"))
+    (java-set-field "listeners" (java-new "~ArrayList;" "()V")))
+  (:method "setDuration" "(J)~Transition;" (duration) (:public)
+    (java-set-field "duration" duration)
     (java-return this))
-  (:method "getDuration" "()J" () (:public) (java-return (java-field "duration" "J")))
-  (:method "setStartDelay" "(J)Landroid/transition/Transition;" (start-delay) (:public)
-    (java-set-field "startDelay" "J" start-delay)
+  (:get "getDuration" "duration")
+  (:method "setStartDelay" "(J)~Transition;" (start-delay) (:public)
+    (java-set-field "startDelay" start-delay)
     (java-return this))
-  (:method "getStartDelay" "()J" () (:public) (java-return (java-field "startDelay" "J")))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)Landroid/transition/Transition;"
-      (interpolator) (:public)
-    (java-set-field "interpolator" "Landroid/animation/TimeInterpolator;" interpolator)
+  (:get "getStartDelay" "startDelay")
+  (:method "setInterpolator" "(~TimeInterpolator;)~Transition;" (interpolator) (:public)
+    (java-set-field "interpolator" interpolator)
     (java-return this))
-  (:method "getInterpolator" "()Landroid/animation/TimeInterpolator;" () (:public)
-    (java-return (java-field "interpolator" "Landroid/animation/TimeInterpolator;")))
-  (:method "getName" "()Ljava/lang/String;" () (:public)
-    (java-return (java-field "name" "Ljava/lang/String;")))
-  (:method "getTransitionProperties" "()[Ljava/lang/String;" () (:public) (java-return 0))
-  (:method "addTarget" "(I)Landroid/transition/Transition;" (target-id) (:public)
+  (:get "getInterpolator" "interpolator")
+  (:get "getName" "name")
+  (:method "getTransitionProperties" "()[~String;" () (:public) (java-return 0))
+  (:method "addTarget" "(I)~Transition;" (target-id) (:public)
     (when (dex-if-nez target-id)
-      (dex-invoke-virtual (java-field "targetIds" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-        "(Ljava/lang/Object;)Z"
-        (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" target-id)))
+      (dex-invoke-virtual (java-field "targetIds") "~ArrayList;" "add" "(~Object;)Z"
+        (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" target-id)))
     (java-return this))
-  (:method "addTarget" "(Ljava/lang/String;)Landroid/transition/Transition;" (target-name) (:public)
-    (dex-invoke-virtual (java-field "targetNames" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" target-name)
+  (:method "addTarget" "(~String;)~Transition;" (target-name) (:public)
+    (dex-invoke-virtual (java-field "targetNames") "~ArrayList;" "add" "(~Object;)Z" target-name)
     (java-return this))
-  (:method "addTarget" "(Ljava/lang/Class;)Landroid/transition/Transition;" (target-type) (:public)
-    (dex-invoke-virtual (java-field "targetTypes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" target-type)
+  (:method "addTarget" "(~Class;)~Transition;" (target-type) (:public)
+    (dex-invoke-virtual (java-field "targetTypes") "~ArrayList;" "add" "(~Object;)Z" target-type)
     (java-return this))
-  (:method "addTarget" "(Landroid/view/View;)Landroid/transition/Transition;" (target) (:public)
-    (dex-invoke-virtual (java-field "targets" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" target)
+  (:method "addTarget" "(~View;)~Transition;" (target) (:public)
+    (dex-invoke-virtual (java-field "targets") "~ArrayList;" "add" "(~Object;)Z" target)
     (java-return this))
-  (:method "removeTarget" "(I)Landroid/transition/Transition;" (target-id) (:public)
-    (dex-invoke-virtual (java-field "targetIds" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z"
-      (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" target-id))
+  (:method "removeTarget" "(I)~Transition;" (target-id) (:public)
+    (dex-invoke-virtual (java-field "targetIds") "~ArrayList;" "remove" "(~Object;)Z"
+      (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" target-id))
     (java-return this))
-  (:method "removeTarget" "(Ljava/lang/String;)Landroid/transition/Transition;" (target-name) (:public)
-    (dex-invoke-virtual (java-field "targetNames" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z" target-name)
+  (:method "removeTarget" "(~String;)~Transition;" (target-name) (:public)
+    (dex-invoke-virtual (java-field "targetNames") "~ArrayList;" "remove" "(~Object;)Z" target-name)
     (java-return this))
-  (:method "removeTarget" "(Ljava/lang/Class;)Landroid/transition/Transition;" (target) (:public)
-    (dex-invoke-virtual (java-field "targetTypes" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z" target)
+  (:method "removeTarget" "(~Class;)~Transition;" (target) (:public)
+    (dex-invoke-virtual (java-field "targetTypes") "~ArrayList;" "remove" "(~Object;)Z" target)
     (java-return this))
-  (:method "removeTarget" "(Landroid/view/View;)Landroid/transition/Transition;" (target) (:public)
-    (dex-invoke-virtual (java-field "targets" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z" target)
+  (:method "removeTarget" "(~View;)~Transition;" (target) (:public)
+    (dex-invoke-virtual (java-field "targets") "~ArrayList;" "remove" "(~Object;)Z" target)
     (java-return this))
-  (:method "excludeTarget" "(IZ)Landroid/transition/Transition;" (target-id exclude) (:public)
+  (:method "excludeTarget" "(IZ)~Transition;" (target-id exclude) (:public) (java-return this))
+  (:method "excludeTarget" "(~String;Z)~Transition;" (target-name exclude) (:public) (java-return this))
+  (:method "excludeTarget" "(~View;Z)~Transition;" (target exclude) (:public) (java-return this))
+  (:method "excludeTarget" "(~Class;Z)~Transition;" (type exclude) (:public) (java-return this))
+  (:method "excludeChildren" "(IZ)~Transition;" (target-id exclude) (:public) (java-return this))
+  (:method "excludeChildren" "(~View;Z)~Transition;" (target exclude) (:public) (java-return this))
+  (:method "excludeChildren" "(~Class;Z)~Transition;" (type exclude) (:public) (java-return this))
+  (:method "getTargetIds" "()~List;" () (:public) (java-return (java-field "targetIds")))
+  (:method "getTargets" "()~List;" () (:public) (java-return (java-field "targets")))
+  (:method "getTargetNames" "()~List;" () (:public) (java-return (java-field "targetNames")))
+  (:method "getTargetTypes" "()~List;" () (:public)
+    (java-return (java-new "~ArrayList;" "(~Collection;)V" (java-field "targetTypes"))))
+  (:method "addListener" "(~Transition$TransitionListener;)~Transition;" (listener) (:public)
+    (dex-invoke-virtual (java-field "listeners") "~ArrayList;" "add" "(~Object;)Z" listener)
     (java-return this))
-  (:method "excludeTarget" "(Ljava/lang/String;Z)Landroid/transition/Transition;" (target-name exclude)
-      (:public)
+  (:method "removeListener" "(~Transition$TransitionListener;)~Transition;" (listener) (:public)
+    (dex-invoke-virtual (java-field "listeners") "~ArrayList;" "remove" "(~Object;)Z" listener)
     (java-return this))
-  (:method "excludeTarget" "(Landroid/view/View;Z)Landroid/transition/Transition;" (target exclude) (:public)
-    (java-return this))
-  (:method "excludeTarget" "(Ljava/lang/Class;Z)Landroid/transition/Transition;" (type exclude) (:public)
-    (java-return this))
-  (:method "excludeChildren" "(IZ)Landroid/transition/Transition;" (target-id exclude) (:public)
-    (java-return this))
-  (:method "excludeChildren" "(Landroid/view/View;Z)Landroid/transition/Transition;" (target exclude)
-      (:public)
-    (java-return this))
-  (:method "excludeChildren" "(Ljava/lang/Class;Z)Landroid/transition/Transition;" (type exclude) (:public)
-    (java-return this))
-  (:method "getTargetIds" "()Ljava/util/List;" () (:public)
-    (java-return (java-field "targetIds" "Ljava/util/ArrayList;")))
-  (:method "getTargets" "()Ljava/util/List;" () (:public)
-    (java-return (java-field "targets" "Ljava/util/ArrayList;")))
-  (:method "getTargetNames" "()Ljava/util/List;" () (:public)
-    (java-return (java-field "targetNames" "Ljava/util/ArrayList;")))
-  (:method "getTargetTypes" "()Ljava/util/List;" () (:public)
-    (java-return (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                   (java-field "targetTypes" "Ljava/util/ArrayList;"))))
-  (:method "addListener" "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/Transition;"
-      (listener) (:public)
-    (dex-invoke-virtual (java-field "listeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-      "(Ljava/lang/Object;)Z" listener)
-    (java-return this))
-  (:method "removeListener"
-      "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/Transition;" (listener)
-      (:public)
-    (dex-invoke-virtual (java-field "listeners" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z" listener)
-    (java-return this))
-  (:method "setEpicenterCallback" "(Landroid/transition/Transition$EpicenterCallback;)V" (epicenter-callback)
-      (:public)
-    (java-set-field "epicenterCallback" "Landroid/transition/Transition$EpicenterCallback;" epicenter-callback))
-  (:method "getEpicenterCallback" "()Landroid/transition/Transition$EpicenterCallback;" () (:public)
-    (java-return (java-field "epicenterCallback" "Landroid/transition/Transition$EpicenterCallback;")))
-  (:method "getEpicenter" "()Landroid/graphics/Rect;" () (:public)
-    (java-return (if (dex-if-nez (java-field "epicenterCallback"
-                                   "Landroid/transition/Transition$EpicenterCallback;"))
-                   (dex-invoke-virtual
-                     (java-field "epicenterCallback" "Landroid/transition/Transition$EpicenterCallback;")
-                     "Landroid/transition/Transition$EpicenterCallback;" "onGetEpicenter"
-                     "(Landroid/transition/Transition;)Landroid/graphics/Rect;" this)
+  (:set "setEpicenterCallback" "epicenterCallback" epicenter-callback)
+  (:get "getEpicenterCallback" "epicenterCallback")
+  (:method "getEpicenter" "()~Rect;" () (:public)
+    (java-return (if (dex-if-nez (java-field "epicenterCallback"))
+                   (dex-invoke-virtual (java-field "epicenterCallback") "~Transition$EpicenterCallback;"
+                     "onGetEpicenter" "(~Transition;)~Rect;" this)
                    0)))
   (:method "runAtOnce" "()V" () ()
-    (java-for-each (l "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "listeners" "Ljava/util/ArrayList;"))
-                     :as "Landroid/transition/Transition$TransitionListener;" :by dex-invoke-virtual)
-      (dex-invoke-interface l "Landroid/transition/Transition$TransitionListener;" "onTransitionStart"
-        "(Landroid/transition/Transition;Z)V" this 0))
-    (java-for-each (l-2 "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (java-field "listeners" "Ljava/util/ArrayList;"))
-                     :as "Landroid/transition/Transition$TransitionListener;" :by dex-invoke-virtual)
-      (dex-invoke-interface l-2 "Landroid/transition/Transition$TransitionListener;" "onTransitionEnd"
-        "(Landroid/transition/Transition;Z)V" this 0)))
-  (:method "clone" "()Landroid/transition/Transition;" () (:public)
+    (java-for-each (l "~ArrayList;" (java-new "~ArrayList;" "(~Collection;)V" (java-field "listeners"))
+                     :as "~Transition$TransitionListener;" :by dex-invoke-virtual)
+      (dex-invoke-interface l "~Transition$TransitionListener;" "onTransitionStart" "(~Transition;Z)V" this 0))
+    (java-for-each (l-2 "~ArrayList;" (java-new "~ArrayList;" "(~Collection;)V" (java-field "listeners"))
+                     :as "~Transition$TransitionListener;" :by dex-invoke-virtual)
+      (dex-invoke-interface l-2 "~Transition$TransitionListener;" "onTransitionEnd" "(~Transition;Z)V" this 0)))
+  (:method "clone" "()~Transition;" () (:public)
     (dex-try
-      (let ((t% (dex-check-cast
-                  :self (dex-invoke-super this "Ljava/lang/Object;" "clone" "()Ljava/lang/Object;"))))
-        (dex-iput-object t% :self "targetIds" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (java-field "targetIds" "Ljava/util/ArrayList;")))
-        (dex-iput-object t% :self "targets" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (java-field "targets" "Ljava/util/ArrayList;")))
-        (dex-iput-object t% :self "targetNames" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (java-field "targetNames" "Ljava/util/ArrayList;")))
-        (dex-iput-object t% :self "targetTypes" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (java-field "targetTypes" "Ljava/util/ArrayList;")))
-        (dex-iput-object t% :self "listeners" "Ljava/util/ArrayList;"
-          (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-            (java-field "listeners" "Ljava/util/ArrayList;")))
+      (let ((t% (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;"))))
+        (dex-iput-object t% :self "targetIds" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V" (java-field "targetIds")))
+        (dex-iput-object t% :self "targets" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V" (java-field "targets")))
+        (dex-iput-object t% :self "targetNames" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V" (java-field "targetNames")))
+        (dex-iput-object t% :self "targetTypes" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V" (java-field "targetTypes")))
+        (dex-iput-object t% :self "listeners" "~ArrayList;"
+          (java-new "~ArrayList;" "(~Collection;)V" (java-field "listeners")))
         (java-return t%))
       (:catch ("Ljava/lang/CloneNotSupportedException;") e
-        (dex-throw (java-new "Ljava/lang/AssertionError;" "(Ljava/lang/Object;)V" e)))))
-  (:method "toString" "()Ljava/lang/String;" () (:public)
+        (dex-throw (java-new "Ljava/lang/AssertionError;" "(~Object;)V" e)))))
+  (:method "toString" "()~String;" () (:public)
     (java-return (java-string
-                   ("Ljava/lang/String;" (dex-invoke-virtual
-                                           (dex-invoke-virtual this :self "getClass" "()Ljava/lang/Class;")
-                                           "Ljava/lang/Class;" "getSimpleName" "()Ljava/lang/String;")) "@"
-                   ("Ljava/lang/String;" (dex-invoke-static "Ljava/lang/Integer;" "toHexString"
-                                           "(I)Ljava/lang/String;"
-                                           (dex-invoke-virtual this :self "hashCode" "()I")))))))
-(java-class "Landroid/transition/Transition$TransitionListener;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract :interface)
-    :source "android/transition/Transition.java" :outer "Landroid/transition/Transition;")
-  (:method "onTransitionStart" "(Landroid/transition/Transition;)V" (transition) (:public :abstract))
-  (:method "onTransitionEnd" "(Landroid/transition/Transition;)V" (transition) (:public :abstract))
-  (:method "onTransitionCancel" "(Landroid/transition/Transition;)V" (transition) (:public :abstract))
-  (:method "onTransitionPause" "(Landroid/transition/Transition;)V" (transition) (:public :abstract))
-  (:method "onTransitionResume" "(Landroid/transition/Transition;)V" (transition) (:public :abstract))
-  (:method "onTransitionStart" "(Landroid/transition/Transition;Z)V" (transition is-reverse) (:public)
-    (dex-invoke-interface this :self "onTransitionStart" "(Landroid/transition/Transition;)V" transition))
-  (:method "onTransitionEnd" "(Landroid/transition/Transition;Z)V" (transition is-reverse) (:public)
-    (dex-invoke-interface this :self "onTransitionEnd" "(Landroid/transition/Transition;)V" transition)))
-(java-class "Landroid/transition/Transition$EpicenterCallback;"
-  (:super "Ljava/lang/Object;" :access (:public :static :abstract)
-    :source "android/transition/Transition.java" :outer "Landroid/transition/Transition;")
-  (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "onGetEpicenter" "(Landroid/transition/Transition;)Landroid/graphics/Rect;" (transition)
-      (:public :abstract)))
+                   ("~String;" (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()~Class;")
+                                 "~Class;" "getSimpleName" "()~String;")) "@"
+                   ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;"
+                                 (dex-invoke-virtual this :self "hashCode" "()I")))))))
+(java-class "~Transition$TransitionListener;"
+  (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Transition;")
+  (:method "onTransitionStart" "(~Transition;)V" (transition) (:public :abstract))
+  (:method "onTransitionEnd" "(~Transition;)V" (transition) (:public :abstract))
+  (:method "onTransitionCancel" "(~Transition;)V" (transition) (:public :abstract))
+  (:method "onTransitionPause" "(~Transition;)V" (transition) (:public :abstract))
+  (:method "onTransitionResume" "(~Transition;)V" (transition) (:public :abstract))
+  (:method "onTransitionStart" "(~Transition;Z)V" (transition is-reverse) (:public)
+    (dex-invoke-interface this :self "onTransitionStart" "(~Transition;)V" transition))
+  (:method "onTransitionEnd" "(~Transition;Z)V" (transition is-reverse) (:public)
+    (dex-invoke-interface this :self "onTransitionEnd" "(~Transition;)V" transition)))
+(java-class "~Transition$EpicenterCallback;"
+  (:super "~Object;" :access (:public :static :abstract) :source t :outer "~Transition;")
+  (:super-init "()V" ())
+  (:method "onGetEpicenter" "(~Transition;)~Rect;" (transition) (:public :abstract)))
 (java-class "Landroid/transition/TransitionManager;"
-  (:super "Ljava/lang/Object;" :access (:public) :source "android/transition/TransitionManager.java")
-  (:field "transitions" "Ljava/util/HashMap;" (:private :final))
+  (:super "~Object;" :access (:public) :source t)
+  (:field "transitions" "~HashMap;" (:private :final))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V")
-    (java-set-field "transitions" "Ljava/util/HashMap;" (java-new "Ljava/util/HashMap;" "()V")))
-  (:method "beginDelayedTransition" "(Landroid/view/ViewGroup;)V" (scene-root) (:public :static)
-    (dex-invoke-static :self "beginDelayedTransition"
-      "(Landroid/view/ViewGroup;Landroid/transition/Transition;)V" scene-root 0))
-  (:method "beginDelayedTransition" "(Landroid/view/ViewGroup;Landroid/transition/Transition;)V"
-      (scene-root transition) (:public :static)
+    (dex-invoke-direct this "~Object;" "<init>" "()V")
+    (java-set-field "transitions" (java-new "~HashMap;" "()V")))
+  (:method "beginDelayedTransition" "(~ViewGroup;)V" (scene-root) (:public :static)
+    (dex-invoke-static :self "beginDelayedTransition" "(~ViewGroup;~Transition;)V" scene-root 0))
+  (:method "beginDelayedTransition" "(~ViewGroup;~Transition;)V" (scene-root transition) (:public :static)
     (when (or (dex-if-eqz transition) (dex-if-eqz scene-root)) (java-return))
-    (let ((t% (dex-invoke-virtual transition "Landroid/transition/Transition;" "clone"
-                "()Landroid/transition/Transition;")))
-      (dex-invoke-virtual scene-root "Landroid/view/ViewGroup;" "post" "(Ljava/lang/Runnable;)Z"
-        (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-          (:invoke-virtual "Landroid/transition/Transition;" "runAtOnce" "()V") t%))))
-  (:method "endTransitions" "(Landroid/view/ViewGroup;)V" (scene-root) (:public :static))
-  (:method "go" "(Landroid/transition/Scene;)V" (scene) (:public :static)
-    (dex-invoke-static :self "go" "(Landroid/transition/Scene;Landroid/transition/Transition;)V" scene
-      (java-new "Landroid/transition/AutoTransition;" "()V")))
-  (:method "go" "(Landroid/transition/Scene;Landroid/transition/Transition;)V" (scene transition)
-      (:public :static)
-    (dex-invoke-virtual scene "Landroid/transition/Scene;" "enter" "()V")
+    (let ((t% (dex-invoke-virtual transition "~Transition;" "clone" "()~Transition;")))
+      (dex-invoke-virtual scene-root "~ViewGroup;" "post" "(~Runnable;)Z"
+        (dex-invoke-custom "~Runnable;" "run" "()V" (:invoke-virtual "~Transition;" "runAtOnce" "()V") t%))))
+  (:method "endTransitions" "(~ViewGroup;)V" (scene-root) (:public :static))
+  (:method "go" "(~Scene;)V" (scene) (:public :static)
+    (dex-invoke-static :self "go" "(~Scene;~Transition;)V" scene (java-new "~AutoTransition;" "()V")))
+  (:method "go" "(~Scene;~Transition;)V" (scene transition) (:public :static)
+    (dex-invoke-virtual scene "~Scene;" "enter" "()V")
     (when (dex-if-nez transition)
-      (dex-invoke-virtual
-        (dex-invoke-virtual scene "Landroid/transition/Scene;" "getSceneRoot" "()Landroid/view/ViewGroup;")
-        "Landroid/view/ViewGroup;" "post" "(Ljava/lang/Runnable;)Z"
-        (dex-invoke-custom "Ljava/lang/Runnable;" "run" "()V"
-          (:invoke-virtual "Landroid/transition/Transition;" "runAtOnce" "()V")
-          (dex-invoke-virtual transition "Landroid/transition/Transition;" "clone"
-            "()Landroid/transition/Transition;")))))
-  (:method "setTransition" "(Landroid/transition/Scene;Landroid/transition/Transition;)V" (scene transition)
-      (:public)
-    (dex-check-cast "Landroid/transition/Transition;"
-      (dex-invoke-virtual (java-field "transitions" "Ljava/util/HashMap;") "Ljava/util/HashMap;" "put"
-        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" scene transition)))
-  (:method "setTransition"
-      "(Landroid/transition/Scene;Landroid/transition/Scene;Landroid/transition/Transition;)V"
-      (from-scene to-scene transition) (:public)
-    (dex-check-cast "Landroid/transition/Transition;"
-      (dex-invoke-virtual (java-field "transitions" "Ljava/util/HashMap;") "Ljava/util/HashMap;" "put"
-        "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;" to-scene transition)))
-  (:method "transitionTo" "(Landroid/transition/Scene;)V" (scene) (:public)
-    (dex-invoke-static :self "go" "(Landroid/transition/Scene;Landroid/transition/Transition;)V" scene
-      (dex-check-cast "Landroid/transition/Transition;"
-        (dex-invoke-virtual (java-field "transitions" "Ljava/util/HashMap;") "Ljava/util/HashMap;" "get"
-          "(Ljava/lang/Object;)Ljava/lang/Object;" scene)))))
-(java-class "Landroid/transition/TransitionSet;"
-  (:super "Landroid/transition/Transition;" :access (:public) :source "android/transition/TransitionSet.java")
-  (:field "ORDERING_TOGETHER" "I" (:public :static :final) 0)
-  (:field "ORDERING_SEQUENTIAL" "I" (:public :static :final) 1)
-  (:field "transitions" "Ljava/util/ArrayList;" (:private))
+      (dex-invoke-virtual (dex-invoke-virtual scene "~Scene;" "getSceneRoot" "()~ViewGroup;") "~ViewGroup;"
+        "post" "(~Runnable;)Z" (dex-invoke-custom "~Runnable;" "run" "()V"
+                                 (:invoke-virtual "~Transition;" "runAtOnce" "()V")
+                                 (dex-invoke-virtual transition "~Transition;" "clone" "()~Transition;")))))
+  (:method "setTransition" "(~Scene;~Transition;)V" (scene transition) (:public)
+    (dex-check-cast "~Transition;"
+      (dex-invoke-virtual (java-field "transitions") "~HashMap;" "put" "(~Object;~Object;)~Object;" scene
+        transition)))
+  (:method "setTransition" "(~Scene;~Scene;~Transition;)V" (from-scene to-scene transition) (:public)
+    (dex-check-cast "~Transition;"
+      (dex-invoke-virtual (java-field "transitions") "~HashMap;" "put" "(~Object;~Object;)~Object;" to-scene
+        transition)))
+  (:method "transitionTo" "(~Scene;)V" (scene) (:public)
+    (dex-invoke-static :self "go" "(~Scene;~Transition;)V" scene
+      (dex-check-cast "~Transition;"
+        (dex-invoke-virtual (java-field "transitions") "~HashMap;" "get" "(~Object;)~Object;" scene)))))
+(java-class "~TransitionSet;"
+  (:super "~Transition;" :access (:public) :source t)
+  (:consts ("ORDERING_TOGETHER" 0) ("ORDERING_SEQUENTIAL" 1))
+  (:field "transitions" "~ArrayList;" (:private))
   (:field "ordering" "I" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>" "()V")
-    (java-set-field "transitions" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "ordering" "I" (dex-sget :self "ORDERING_TOGETHER" "I")))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs)
-    (java-set-field "transitions" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-    (java-set-field "ordering" "I" (dex-sget :self "ORDERING_TOGETHER" "I")))
-  (:method "setOrdering" "(I)Landroid/transition/TransitionSet;" (ordering) (:public)
+    (dex-invoke-direct this "~Transition;" "<init>" "()V")
+    (java-set-field "transitions" (java-new "~ArrayList;" "()V"))
+    (java-set-field "ordering" (java-sget "ORDERING_TOGETHER")))
+  (:method "<init>" "(~Context;~AttributeSet;)V" (context attrs) (:public :constructor)
+    (dex-invoke-direct this "~Transition;" "<init>" "(~Context;~AttributeSet;)V" context attrs)
+    (java-set-field "transitions" (java-new "~ArrayList;" "()V"))
+    (java-set-field "ordering" (java-sget "ORDERING_TOGETHER")))
+  (:method "setOrdering" "(I)~TransitionSet;" (ordering) (:public)
     (when (and
-            (dex-if-ne ordering (dex-sget :self "ORDERING_TOGETHER" "I"))
-            (dex-if-ne ordering (dex-sget :self "ORDERING_SEQUENTIAL" "I")))
-      (dex-throw (java-new "Landroid/util/AndroidRuntimeException;" "(Ljava/lang/String;)V"
+            (dex-if-ne ordering (java-sget "ORDERING_TOGETHER"))
+            (dex-if-ne ordering (java-sget "ORDERING_SEQUENTIAL")))
+      (dex-throw (java-new "Landroid/util/AndroidRuntimeException;" "(~String;)V"
                    (java-string "Invalid parameter for TransitionSet ordering: " ("I" ordering)))))
-    (java-set-field "ordering" "I" ordering)
+    (java-set-field "ordering" ordering)
     (java-return this))
-  (:method "getOrdering" "()I" () (:public) (java-return (java-field "ordering" "I")))
-  (:method "addTransition" "(Landroid/transition/Transition;)Landroid/transition/TransitionSet;" (transition)
-      (:public)
+  (:get "getOrdering" "ordering")
+  (:method "addTransition" "(~Transition;)~TransitionSet;" (transition) (:public)
     (when (dex-if-nez transition)
       (progn
-        (dex-invoke-virtual (java-field "transitions" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "add"
-          "(Ljava/lang/Object;)Z" transition)
+        (dex-invoke-virtual (java-field "transitions") "~ArrayList;" "add" "(~Object;)Z" transition)
         (when (dex-if-gez (dex-cmp-long (dex-invoke-virtual this :self "getDuration" "()J")
                             (dex-int-to-long 0)))
-          (dex-invoke-virtual transition "Landroid/transition/Transition;" "setDuration"
-            "(J)Landroid/transition/Transition;" (dex-invoke-virtual this :self "getDuration" "()J")))
-        (when (dex-if-nez (dex-invoke-virtual this :self "getInterpolator"
-                            "()Landroid/animation/TimeInterpolator;"))
-          (dex-invoke-virtual transition "Landroid/transition/Transition;" "setInterpolator"
-            "(Landroid/animation/TimeInterpolator;)Landroid/transition/Transition;"
-            (dex-invoke-virtual this :self "getInterpolator" "()Landroid/animation/TimeInterpolator;")))))
+          (dex-invoke-virtual transition "~Transition;" "setDuration" "(J)~Transition;"
+            (dex-invoke-virtual this :self "getDuration" "()J")))
+        (when (dex-if-nez (dex-invoke-virtual this :self "getInterpolator" "()~TimeInterpolator;"))
+          (dex-invoke-virtual transition "~Transition;" "setInterpolator" "(~TimeInterpolator;)~Transition;"
+            (dex-invoke-virtual this :self "getInterpolator" "()~TimeInterpolator;")))))
     (java-return this))
-  (:method "removeTransition" "(Landroid/transition/Transition;)Landroid/transition/TransitionSet;"
-      (transition) (:public)
-    (dex-invoke-virtual (java-field "transitions" "Ljava/util/ArrayList;") "Ljava/util/ArrayList;" "remove"
-      "(Ljava/lang/Object;)Z" transition)
+  (:method "removeTransition" "(~Transition;)~TransitionSet;" (transition) (:public)
+    (dex-invoke-virtual (java-field "transitions") "~ArrayList;" "remove" "(~Object;)Z" transition)
     (java-return this))
   (:method "getTransitionCount" "()I" () (:public)
-    (java-return (dex-invoke-virtual (java-field "transitions" "Ljava/util/ArrayList;")
-                   "Ljava/util/ArrayList;" "size" "()I")))
-  (:method "getTransitionAt" "(I)Landroid/transition/Transition;" (index) (:public)
+    (java-return (dex-invoke-virtual (java-field "transitions") "~ArrayList;" "size" "()I")))
+  (:method "getTransitionAt" "(I)~Transition;" (index) (:public)
     (java-return (if (and
                        (dex-if-gez index)
-                       (dex-if-lt index (dex-invoke-virtual (java-field "transitions" "Ljava/util/ArrayList;")
-                                          "Ljava/util/ArrayList;" "size" "()I")))
-                   (dex-check-cast "Landroid/transition/Transition;"
-                     (dex-invoke-virtual (java-field "transitions" "Ljava/util/ArrayList;")
-                       "Ljava/util/ArrayList;" "get" "(I)Ljava/lang/Object;" index))
+                       (dex-if-lt index (dex-invoke-virtual (java-field "transitions") "~ArrayList;" "size"
+                                          "()I")))
+                   (dex-check-cast "~Transition;"
+                     (dex-invoke-virtual (java-field "transitions") "~ArrayList;" "get" "(I)~Object;" index))
                    0)))
-  (:method "setDuration" "(J)Landroid/transition/TransitionSet;" (duration) (:public)
-    (dex-invoke-super this "Landroid/transition/Transition;" "setDuration"
-      "(J)Landroid/transition/Transition;" duration)
+  (:method "setDuration" "(J)~TransitionSet;" (duration) (:public)
+    (dex-invoke-super this "~Transition;" "setDuration" "(J)~Transition;" duration)
     (when (dex-if-gez (dex-cmp-long duration (dex-int-to-long 0)))
-      (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                       :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-        (dex-invoke-virtual t% "Landroid/transition/Transition;" "setDuration"
-          "(J)Landroid/transition/Transition;" duration)))
+      (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+        (dex-invoke-virtual t% "~Transition;" "setDuration" "(J)~Transition;" duration)))
     (java-return this))
-  (:method "setStartDelay" "(J)Landroid/transition/TransitionSet;" (start-delay) (:public)
-    (dex-invoke-super this "Landroid/transition/Transition;" "setStartDelay"
-      "(J)Landroid/transition/Transition;" start-delay)
+  (:method "setStartDelay" "(J)~TransitionSet;" (start-delay) (:public)
+    (dex-invoke-super this "~Transition;" "setStartDelay" "(J)~Transition;" start-delay)
     (java-return this))
-  (:method "setInterpolator" "(Landroid/animation/TimeInterpolator;)Landroid/transition/TransitionSet;"
-      (interpolator) (:public)
-    (dex-invoke-super this "Landroid/transition/Transition;" "setInterpolator"
-      "(Landroid/animation/TimeInterpolator;)Landroid/transition/Transition;" interpolator)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "setInterpolator"
-        "(Landroid/animation/TimeInterpolator;)Landroid/transition/Transition;" interpolator))
+  (:method "setInterpolator" "(~TimeInterpolator;)~TransitionSet;" (interpolator) (:public)
+    (dex-invoke-super this "~Transition;" "setInterpolator" "(~TimeInterpolator;)~Transition;" interpolator)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "setInterpolator" "(~TimeInterpolator;)~Transition;" interpolator))
     (java-return this))
-  (:method "addTarget" "(Landroid/view/View;)Landroid/transition/TransitionSet;" (target) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "addTarget"
-        "(Landroid/view/View;)Landroid/transition/Transition;" target))
-    (dex-invoke-super this "Landroid/transition/Transition;" "addTarget"
-      "(Landroid/view/View;)Landroid/transition/Transition;" target)
+  (:method "addTarget" "(~View;)~TransitionSet;" (target) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "addTarget" "(~View;)~Transition;" target))
+    (dex-invoke-super this "~Transition;" "addTarget" "(~View;)~Transition;" target)
     (java-return this))
-  (:method "addTarget" "(I)Landroid/transition/TransitionSet;" (target-id) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "addTarget"
-        "(I)Landroid/transition/Transition;" target-id))
-    (dex-invoke-super this "Landroid/transition/Transition;" "addTarget" "(I)Landroid/transition/Transition;"
-      target-id)
+  (:method "addTarget" "(I)~TransitionSet;" (target-id) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "addTarget" "(I)~Transition;" target-id))
+    (dex-invoke-super this "~Transition;" "addTarget" "(I)~Transition;" target-id)
     (java-return this))
-  (:method "addTarget" "(Ljava/lang/String;)Landroid/transition/TransitionSet;" (target-name) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "addTarget"
-        "(Ljava/lang/String;)Landroid/transition/Transition;" target-name))
-    (dex-invoke-super this "Landroid/transition/Transition;" "addTarget"
-      "(Ljava/lang/String;)Landroid/transition/Transition;" target-name)
+  (:method "addTarget" "(~String;)~TransitionSet;" (target-name) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "addTarget" "(~String;)~Transition;" target-name))
+    (dex-invoke-super this "~Transition;" "addTarget" "(~String;)~Transition;" target-name)
     (java-return this))
-  (:method "addTarget" "(Ljava/lang/Class;)Landroid/transition/TransitionSet;" (target-type) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "addTarget"
-        "(Ljava/lang/Class;)Landroid/transition/Transition;" target-type))
-    (dex-invoke-super this "Landroid/transition/Transition;" "addTarget"
-      "(Ljava/lang/Class;)Landroid/transition/Transition;" target-type)
+  (:method "addTarget" "(~Class;)~TransitionSet;" (target-type) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "addTarget" "(~Class;)~Transition;" target-type))
+    (dex-invoke-super this "~Transition;" "addTarget" "(~Class;)~Transition;" target-type)
     (java-return this))
-  (:method "removeTarget" "(Landroid/view/View;)Landroid/transition/TransitionSet;" (target) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "removeTarget"
-        "(Landroid/view/View;)Landroid/transition/Transition;" target))
-    (dex-invoke-super this "Landroid/transition/Transition;" "removeTarget"
-      "(Landroid/view/View;)Landroid/transition/Transition;" target)
+  (:method "removeTarget" "(~View;)~TransitionSet;" (target) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "removeTarget" "(~View;)~Transition;" target))
+    (dex-invoke-super this "~Transition;" "removeTarget" "(~View;)~Transition;" target)
     (java-return this))
-  (:method "removeTarget" "(I)Landroid/transition/TransitionSet;" (target-id) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "removeTarget"
-        "(I)Landroid/transition/Transition;" target-id))
-    (dex-invoke-super this "Landroid/transition/Transition;" "removeTarget"
-      "(I)Landroid/transition/Transition;" target-id)
+  (:method "removeTarget" "(I)~TransitionSet;" (target-id) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "removeTarget" "(I)~Transition;" target-id))
+    (dex-invoke-super this "~Transition;" "removeTarget" "(I)~Transition;" target-id)
     (java-return this))
-  (:method "removeTarget" "(Ljava/lang/String;)Landroid/transition/TransitionSet;" (target-name) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "removeTarget"
-        "(Ljava/lang/String;)Landroid/transition/Transition;" target-name))
-    (dex-invoke-super this "Landroid/transition/Transition;" "removeTarget"
-      "(Ljava/lang/String;)Landroid/transition/Transition;" target-name)
+  (:method "removeTarget" "(~String;)~TransitionSet;" (target-name) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "removeTarget" "(~String;)~Transition;" target-name))
+    (dex-invoke-super this "~Transition;" "removeTarget" "(~String;)~Transition;" target-name)
     (java-return this))
-  (:method "removeTarget" "(Ljava/lang/Class;)Landroid/transition/TransitionSet;" (target) (:public)
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "removeTarget"
-        "(Ljava/lang/Class;)Landroid/transition/Transition;" target))
-    (dex-invoke-super this "Landroid/transition/Transition;" "removeTarget"
-      "(Ljava/lang/Class;)Landroid/transition/Transition;" target)
+  (:method "removeTarget" "(~Class;)~TransitionSet;" (target) (:public)
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "removeTarget" "(~Class;)~Transition;" target))
+    (dex-invoke-super this "~Transition;" "removeTarget" "(~Class;)~Transition;" target)
     (java-return this))
-  (:method "addListener"
-      "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/TransitionSet;" (listener)
-      (:public)
-    (dex-invoke-super this "Landroid/transition/Transition;" "addListener"
-      "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/Transition;" listener)
+  (:method "addListener" "(~Transition$TransitionListener;)~TransitionSet;" (listener) (:public)
+    (dex-invoke-super this "~Transition;" "addListener" "(~Transition$TransitionListener;)~Transition;"
+      listener)
     (java-return this))
-  (:method "removeListener"
-      "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/TransitionSet;" (listener)
-      (:public)
-    (dex-invoke-super this "Landroid/transition/Transition;" "removeListener"
-      "(Landroid/transition/Transition$TransitionListener;)Landroid/transition/Transition;" listener)
+  (:method "removeListener" "(~Transition$TransitionListener;)~TransitionSet;" (listener) (:public)
+    (dex-invoke-super this "~Transition;" "removeListener" "(~Transition$TransitionListener;)~Transition;"
+      listener)
     (java-return this))
   (:method "runAtOnce" "()V" () ()
-    (java-for-each (l "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (dex-iget-object this "Landroid/transition/Transition;" "listeners"
-                         "Ljava/util/ArrayList;")) :as "Landroid/transition/Transition$TransitionListener;"
-                     :by dex-invoke-virtual)
-      (dex-invoke-interface l "Landroid/transition/Transition$TransitionListener;" "onTransitionStart"
-        "(Landroid/transition/Transition;Z)V" this 0))
-    (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                     :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-      (dex-invoke-virtual t% "Landroid/transition/Transition;" "runAtOnce" "()V"))
-    (java-for-each (l-2 "Ljava/util/ArrayList;"
-                     (java-new "Ljava/util/ArrayList;" "(Ljava/util/Collection;)V"
-                       (dex-iget-object this "Landroid/transition/Transition;" "listeners"
-                         "Ljava/util/ArrayList;")) :as "Landroid/transition/Transition$TransitionListener;"
-                     :by dex-invoke-virtual)
-      (dex-invoke-interface l-2 "Landroid/transition/Transition$TransitionListener;" "onTransitionEnd"
-        "(Landroid/transition/Transition;Z)V" this 0)))
-  (:method "clone" "()Landroid/transition/TransitionSet;" () (:public)
-    (let ((s (dex-check-cast
-               :self (dex-invoke-super this "Landroid/transition/Transition;" "clone"
-                       "()Landroid/transition/Transition;"))))
-      (dex-iput-object s :self "transitions" "Ljava/util/ArrayList;" (java-new "Ljava/util/ArrayList;" "()V"))
-      (java-for-each (t% "Ljava/util/ArrayList;" (java-field "transitions" "Ljava/util/ArrayList;")
-                       :as "Landroid/transition/Transition;" :by dex-invoke-virtual)
-        (dex-invoke-virtual (dex-iget-object s :self "transitions" "Ljava/util/ArrayList;")
-          "Ljava/util/ArrayList;" "add" "(Ljava/lang/Object;)Z"
-          (dex-invoke-virtual t% "Landroid/transition/Transition;" "clone" "()Landroid/transition/Transition;")))
+    (java-for-each (l "~ArrayList;"
+                     (java-new "~ArrayList;" "(~Collection;)V"
+                       (dex-iget-object this "~Transition;" "listeners" "~ArrayList;"))
+                     :as "~Transition$TransitionListener;" :by dex-invoke-virtual)
+      (dex-invoke-interface l "~Transition$TransitionListener;" "onTransitionStart" "(~Transition;Z)V" this 0))
+    (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+      (dex-invoke-virtual t% "~Transition;" "runAtOnce" "()V"))
+    (java-for-each (l-2 "~ArrayList;"
+                     (java-new "~ArrayList;" "(~Collection;)V"
+                       (dex-iget-object this "~Transition;" "listeners" "~ArrayList;"))
+                     :as "~Transition$TransitionListener;" :by dex-invoke-virtual)
+      (dex-invoke-interface l-2 "~Transition$TransitionListener;" "onTransitionEnd" "(~Transition;Z)V" this 0)))
+  (:method "clone" "()~TransitionSet;" () (:public)
+    (let ((s (dex-check-cast :self (dex-invoke-super this "~Transition;" "clone" "()~Transition;"))))
+      (dex-iput-object s :self "transitions" "~ArrayList;" (java-new "~ArrayList;" "()V"))
+      (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
+        (dex-invoke-virtual (dex-iget-object s :self "transitions" "~ArrayList;") "~ArrayList;" "add"
+          "(~Object;)Z" (dex-invoke-virtual t% "~Transition;" "clone" "()~Transition;")))
       (java-return s))))
-(java-class "Landroid/transition/Visibility;"
-  (:super "Landroid/transition/Transition;" :access (:public :abstract)
-    :source "android/transition/Visibility.java")
-  (:field "MODE_IN" "I" (:public :static :final) 1)
-  (:field "MODE_OUT" "I" (:public :static :final) 2)
+(java-class "~Visibility;"
+  (:super "~Transition;" :access (:public :abstract) :source t)
+  (:consts ("MODE_IN" 1) ("MODE_OUT" 2))
   (:field "mode" "I" (:private))
   (:method "<init>" "()V" () (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>" "()V")
-    (java-set-field "mode" "I" (dex-or-int (dex-sget :self "MODE_IN" "I") (dex-sget :self "MODE_OUT" "I"))))
-  (:method "<init>" "(Landroid/content/Context;Landroid/util/AttributeSet;)V" (context attrs)
-      (:public :constructor)
-    (dex-invoke-direct this "Landroid/transition/Transition;" "<init>"
-      "(Landroid/content/Context;Landroid/util/AttributeSet;)V" context attrs)
-    (java-set-field "mode" "I" (dex-or-int (dex-sget :self "MODE_IN" "I") (dex-sget :self "MODE_OUT" "I"))))
+    (dex-invoke-direct this "~Transition;" "<init>" "()V")
+    (java-set-field "mode" (dex-or-int (java-sget "MODE_IN") (java-sget "MODE_OUT"))))
+  (:method "<init>" "(~Context;~AttributeSet;)V" (context attrs) (:public :constructor)
+    (dex-invoke-direct this "~Transition;" "<init>" "(~Context;~AttributeSet;)V" context attrs)
+    (java-set-field "mode" (dex-or-int (java-sget "MODE_IN") (java-sget "MODE_OUT"))))
   (:method "setMode" "(I)V" (mode) (:public)
-    (when (dex-if-nez (dex-and-int mode (dex-not-int (dex-or-int (dex-sget :self "MODE_IN" "I")
-                                                       (dex-sget :self "MODE_OUT" "I")))))
-      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(Ljava/lang/String;)V"
+    (when (dex-if-nez (dex-and-int mode (dex-not-int (dex-or-int (java-sget "MODE_IN") (java-sget "MODE_OUT")))))
+      (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(~String;)V"
                    (dex-const-string "Only MODE_IN and MODE_OUT flags are allowed"))))
-    (java-set-field "mode" "I" mode))
-  (:method "getMode" "()I" () (:public) (java-return (java-field "mode" "I"))))
+    (java-set-field "mode" mode))
+  (:get "getMode" "mode"))

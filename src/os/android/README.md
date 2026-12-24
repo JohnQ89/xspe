@@ -43,13 +43,18 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   reference's 0 is null, a boolean is 0 or 1, a float is its bits). What javac or d8 makes several
   instructions of is one `java-*` macro: `java-new`, `java-string`, `java-array`, `java-field` and
   `java-set-field` (a field of this), `java-instance`, `java-loop`, `java-for-each`, `java-return`;
-  `:self` is the class's own descriptor. A `java-class` expands to a `defjava-class`,
+  `:self` is the class's own descriptor. A repeated shape is said once: a file's imported classes are
+  in its `java-imports` form and are `~Name;` in descriptors; a member can be `:get`, `:set`,
+  `:super-init`, `:delegate`, `:delegate-i`, `:stub`, `:const`, `:consts`, `:sconsts`, `:fields`,
+  `:enums` or `:enum-methods`; and `java-self`, `java-static`, `java-sget` and `java-sput` take the
+  signature or type of a member from the class (`java-field` too). A `java-class` expands to a `defjava-class`,
   `defjava-field`s, `defjava`s and `defjava-todo`s (`dex.lisp`); the last are stubs for the hooks:
   the native methods, and those the framework only calls (the JDK's). No kit loads these files yet:
-  the test `android_java_read` reads them, `android_java_load` registers their classes, and
-  `android_java_short` compares short forms with their long ones. Written again by
-  `java tools/dexpar/jsrc.java --out src/os/android/java --source TEXT SCARLETNX/src/android/framework`,
-  never by hand.
+  the test `android_java_read` reads them, `android_java_load` registers their classes,
+  `android_java_short` compares short forms with their long ones, and `android_jshort` tests
+  `short.py`. Written again by these two commands, never by hand:
+  `java tools/dexpar/jsrc.java --out src/os/android/java --source TEXT SCARLETNX/src/android/framework`
+  and then `python3 tools/dexpar/short.py src/os/android/java`.
 
 ## Supported guest ISAs and composition interface
 

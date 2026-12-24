@@ -3,6 +3,7 @@
 // body in the DEX constructs that run it (tools/dexpar).
 //
 // Usage: java tools/dexpar/jsrc.java [--out DIR] [--source TEXT] [--release N] SRCDIR
+//        python3 tools/dexpar/short.py DIR
 //
 // javac (the JDK's own parser and attribution: com.sun.source, javax.lang.model) reads every .java under SRCDIR, so
 // each name resolves to its class and each type to its DEX descriptor [DEXFMT]. The output is one Lisp file for each
@@ -18,6 +19,9 @@
 // java-field and java-set-field (a field of this), java-instance (instanceof with a variable), java-loop,
 // java-for-each, java-return. :self is the class's own descriptor. shapes.py counts the shapes of the output;
 // same.py compares two outputs with their macros expanded.
+//
+// This output is the long form. The files of src/os/android/java are its short form, written by one more step that
+// is part of the generator: short.py DIR, after every run.
 //
 // A method's BODY runs it as the Dalvik instructions of its compiled form would [DEX039]: values are DEX
 // register values (an int, a long, the bits of a float or a double, a reference whose 0 is null, a boolean as 0 or

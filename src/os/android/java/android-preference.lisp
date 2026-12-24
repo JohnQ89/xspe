@@ -2,23 +2,20 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; From ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID] [DEXFMT] [DEX039].
+;;;; Made short by tools/dexpar/short.py.
 ;;;; dex-* names the Dalvik instruction an operation is, java-* a shape of src/os/android/defjava.lisp.
 
 (in-package :os.android)
 
+(java-imports ("android/content/" "Context" "SharedPreferences") ("java/lang/" "Object" "String"))
 (java-class "Landroid/preference/PreferenceManager;"
-  (:super "Ljava/lang/Object;" :access (:public) :source "android/preference/PreferenceManager.java")
-  (:method "<init>" "()V" () (:private :constructor)
-    (dex-invoke-direct this "Ljava/lang/Object;" "<init>" "()V"))
-  (:method "getDefaultSharedPreferencesName" "(Landroid/content/Context;)Ljava/lang/String;" (context)
-      (:public :static)
+  (:super "~Object;" :access (:public) :source t)
+  (:super-init "()V" () (:private :constructor))
+  (:method "getDefaultSharedPreferencesName" "(~Context;)~String;" (context) (:public :static)
     (java-return (java-string
-                   ("Ljava/lang/String;" (dex-invoke-virtual context "Landroid/content/Context;"
-                                           "getPackageName" "()Ljava/lang/String;")) "_preferences")))
-  (:method "getDefaultSharedPreferences" "(Landroid/content/Context;)Landroid/content/SharedPreferences;"
-      (context) (:public :static)
-    (java-return (dex-invoke-virtual context "Landroid/content/Context;" "getSharedPreferences"
-                   "(Ljava/lang/String;I)Landroid/content/SharedPreferences;"
-                   (dex-invoke-static :self "getDefaultSharedPreferencesName"
-                     "(Landroid/content/Context;)Ljava/lang/String;" context)
-                   (dex-sget "Landroid/content/Context;" "MODE_PRIVATE" "I")))))
+                   ("~String;" (dex-invoke-virtual context "~Context;" "getPackageName" "()~String;"))
+                   "_preferences")))
+  (:method "getDefaultSharedPreferences" "(~Context;)~SharedPreferences;" (context) (:public :static)
+    (java-return (dex-invoke-virtual context "~Context;" "getSharedPreferences"
+                   "(~String;I)~SharedPreferences;" (java-static "getDefaultSharedPreferencesName" context)
+                   (dex-sget "~Context;" "MODE_PRIVATE" "I")))))

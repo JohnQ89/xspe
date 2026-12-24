@@ -38,6 +38,12 @@ if(XSPE_PYTHON3 AND XSPE_JAVA)
         $<TARGET_FILE:ctil>)
     set_tests_properties(android_jsrc PROPERTIES LABELS android PASS_REGULAR_EXPRESSION "^PASS|\nPASS")
 endif()
+# tools/dexpar/short.py, which writes jsrc.java's output in the short forms: needs no JDK
+if(XSPE_PYTHON3)
+    add_test(NAME android_jshort COMMAND ${XSPE_PYTHON3} -I ${PROJECT_SOURCE_DIR}/tools/dexpar/test-short.py
+        $<TARGET_FILE:ctil> ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB})
+    set_tests_properties(android_jshort PROPERTIES LABELS android)
+endif()
 file(GLOB xspe_android_java CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/os/android/java/*.lisp)
 add_test(NAME android_java_read COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/android_java_read.rsp
     --read ${xspe_android_java})
