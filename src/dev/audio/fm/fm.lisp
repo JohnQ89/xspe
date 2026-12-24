@@ -218,53 +218,69 @@
 ;;;     (:level (logand (opm-op #x60) #x7F) *opm-eg* 1000)
 ;;;     (:envelope *opm-eg-state* fm-step-op-eg AR D1R D2R D1L RR))
 ;;;
-;;;   :algorithm FORM [LIST]    how the operators are connected: which row of *FM-ALGORITHMS*, or of a list like it
+;;;   :algorithm FORM [LIST]    how the operators are connected: which row of *FM-ALGORITHMS*, or of a list like it with a row
+;;;                             of any number of operators: two, one after the other, are (((0) (1)))
 ;;;   :feedback FORM BASE LAST BEFORE   operator 0 on itself: its last two outputs, added and shifted by FORM - BASE
-;;;   :phase PHASE INC SHIFT    each operator's 20-bit phase and what it adds a step; a modulator's output goes in shifted
-;;;   :level TL EG SILENT       TL, 7 bits of 0.75 dB, on the envelope of 10 bits; from SILENT on it gives 0
-;;;   :envelope STATE STEP AR D1R D2R D1L RR    (STEP EG STATE OP AR D1R D2R D1L RR) moves one envelope
+;;;   :phase PHASE INC SHIFT    each operator's 20-bit phase and what it adds a step, an array or a form; a modulator's output
+;;;                             goes in shifted
+;;;   :level TL EG SILENT [TREMOLO]   TL, 7 bits of 0.75 dB, on the envelope of 10 bits, an array or a form, and TREMOLO
+;;;                             added to them; from SILENT on it gives 0
+;;;   :envelope STATE STEP RATE...    (STEP EG STATE OP RATE...) moves one envelope: FM-STEP-OP-EG by AR D1R D2R D1L RR. The
+;;;                             array EG is :level's, or STATE is (EG STATE)
+;;;   and what not every chip has:
+;;;   :wave (EVAL ARG...) BITS  an operator is (EVAL PHASE LEVEL SILENT ARG...) by its phase's top BITS; else FM-SIN-EVAL, 8
+;;;   :envelope-while COND      the channel's envelopes move in its own step while COND holds, after its phases
+;;;   :gate COND                looked at after them: while COND does not hold the channel gives 0 and its feedback stands
 ;;;
 ;;; The forms read the registers of channel CH, operator SLOT. Made are (OPM-FM CH), a step of the channel and what it gives:
-;;; a voice names it in a line :fm; (OPM-FM-ENVELOPES), a step of all envelopes; and (OPM-FM-OPERATOR CH SLOT MODULATION).
+;;; a voice names it in a line :fm; (OPM-FM-ENVELOPES), a step of all envelopes, without :envelope-while; and
+;;; (OPM-FM-OPERATOR CH SLOT MODULATION).
 ;;; The clauses are data: (FM-FACTS NAME WORD) gives them, in the names that (FM-FACTS NAME :INDEX) gives, to whoever plays
 ;;; the operators on a chip of its own.
 (defmacro deffm (name (ch channels slot slots) &rest clauses)
-  (let ((operator (intern (format nil "~A-OPERATOR" name))) (envelopes (intern (format nil "~A-ENVELOPES" name))))
+  (let ((operator (intern (format nil "~A-OPERATOR" name))) (envelopes (intern (format nil "~A-ENVELOPES" name)))
+        (op `(+ (* ,ch ,slots) ,slot)))
     (dolist (c clauses)
-      (unless (member (first c) '(:algorithm :feedback :phase :level :envelope))
+      (unless (member (first c) '(:algorithm :feedback :phase :level :envelope :wave :envelope-while :gate))
         (error "DEFFM ~S has no clause ~S" name c)))
-    (flet ((clause (word) (rest (or (assoc word clauses) (error "DEFFM ~S: no ~S" name word)))))
+    (flet ((clause (word) (rest (or (assoc word clauses) (error "DEFFM ~S: no ~S" name word))))
+           (each (&rest forms) `(dotimes (,slot ,slots) ,@forms))
+           (operator-of (x) (if (symbolp x) `(aref ,x ,op) x)))
       (destructuring-bind ((algorithm &optional (algorithms *fm-algorithms*)) (fb base last before)
-                           (phase inc shift) (tl eg silent) (state step &rest rates))
+                           (phase inc shift) (tl eg silent &optional tremolo) (state step &rest rates))
           (mapcar #'clause '(:algorithm :feedback :phase :level :envelope))
-        `(progn
-           (eval-when (:compile-toplevel :load-toplevel :execute)
-             (setq *fm-sets* (cons '(,name (,ch ,channels ,slot ,slots) ,@clauses)
-                                   (remove ',name *fm-sets* :key #'car))))
-           (defun ,operator (,ch ,slot in)
-             (declare (type u8 ,ch ,slot) (type s32 in))
-             (let* ((op (+ (* ,ch ,slots) ,slot))
-                    (att (min 1023 (+ (aref ,eg op) (ash ,tl 3))))
-                    (ph (logand (+ (ash (aref ,phase op) -12) (ash in ,shift)) #xFF)))
-               (declare (type u8 op ph) (type u16 att))
-               (fm-sin-eval ph att ,silent)))
-           (defun ,envelopes ()
-             (dotimes (,ch ,channels)
-               (dotimes (,slot ,slots)
-                 (,step ,eg ,state (+ (* ,ch ,slots) ,slot) ,@rates)))
-             nil)
-           (defun ,name (,ch)
-             (declare (type u8 ,ch))
-             (dotimes (,slot ,slots)
-               (let ((op (+ (* ,ch ,slots) ,slot)))
-                 (declare (type u8 op))
-                 (setf (aref ,phase op) (logand (+ (aref ,phase op) (aref ,inc op)) #xFFFFF))))
-             (let ((o0 (,operator ,ch 0
-                                  (fm-feedback ,fb (aref ,last ,ch) (aref ,before ,ch) ,base))))
-               (declare (type s32 o0))
-               (setf (aref ,before ,ch) (aref ,last ,ch)
-                     (aref ,last ,ch) o0)
-               (fm-eval-4op-alg ,algorithm o0 ,operator ,ch ,algorithms))))))))
+        (destructuring-bind (((wave &rest args) bits) moving gate)
+            (list (or (rest (assoc :wave clauses)) '((fm-sin-eval) 8))
+                  (rest (assoc :envelope-while clauses)) (rest (assoc :gate clauses)))
+          (when (and (consp eg) (symbolp state))
+            (error "DEFFM ~S: :level reads the envelope by ~S, so :envelope begins with (EG STATE), not ~S" name eg state))
+          (unless (= (length (first algorithms)) slots)
+            (error "DEFFM ~S: ~D operators, but a row of :algorithm has ~D" name slots (length (first algorithms))))
+          (let ((envelope `(,step ,@(if (consp state) state (list eg state)) ,op ,@rates))
+                (sound `(let ((o0 (,operator ,ch 0 (fm-feedback ,fb (aref ,last ,ch) (aref ,before ,ch) ,base))))
+                          (declare (type s32 o0))
+                          (setf (aref ,before ,ch) (aref ,last ,ch)
+                                (aref ,last ,ch) o0)
+                          (fm-eval-4op-alg ,algorithm o0 ,operator ,ch ,algorithms))))
+            `(progn
+               (eval-when (:compile-toplevel :load-toplevel :execute)
+                 (setq *fm-sets* (cons '(,name (,ch ,channels ,slot ,slots) ,@clauses)
+                                       (remove ',name *fm-sets* :key #'car))))
+               (defun ,operator (,ch ,slot in)
+                 (declare (type u8 ,ch ,slot) (type s32 in))
+                 (let ((att (min 1023 (+ ,(operator-of eg) (ash ,tl 3) ,@(when tremolo (list tremolo)))))
+                       (ph (logand (+ (ash (aref ,phase ,op) ,(- bits 20)) (ash in ,shift)) ,(- (ash 1 bits) 1))))
+                   (declare (type u16 att) (type ,(if (<= bits 8) 'u8 'u16) ph))
+                   (,wave ph att ,silent ,@args)))
+               ,@(unless moving
+                   `((defun ,envelopes ()
+                       (dotimes (,ch ,channels) ,(each envelope))
+                       nil)))
+               (defun ,name (,ch)
+                 (declare (type u8 ,ch))
+                 ,(each `(setf (aref ,phase ,op) (logand (+ (aref ,phase ,op) ,(operator-of inc)) #xFFFFF)))
+                 ,@(when moving `((when ,(first moving) ,(each envelope))))
+                 ,(if gate `(if ,(first gate) ,sound 0) sound)))))))))
 
 ;;; ---- Shared OPM/OPN Timer A (10-bit) & Timer B (8-bit, /16 prescaler) -----------------------
 
