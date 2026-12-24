@@ -186,142 +186,142 @@
 ;;; ---- the hooks ---------------------------------------------------------------------------------------------
 
 (defhook nvn-sampler-builder-set-defaults "nvnSamplerBuilderSetDefaults"
-  :family sampler :ret :void :args ((b :addr))
+  :family sampler :ret :void :args ((b :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder*)
   (nvn-smp-defaults b))
 ;; the builder has no room for a device: the device NVN made is the one it gives
 (defhook nvn-sampler-builder-set-device "nvnSamplerBuilderSetDevice"
-  :family sampler :ret :void :args ((b :addr) (d :addr))
+  :family sampler :ret :void :args ((b :addr) (d :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-nvndevice*)
   0)
 (defhook nvn-sampler-builder-get-device "nvnSamplerBuilderGetDevice"
   :family sampler :ret :addr :args ((b :addr))
   *nvn-device*)
 (defhook nvn-sampler-builder-set-min-mag-filter "nvnSamplerBuilderSetMinMagFilter"
-  :family sampler :ret :void :args ((b :addr) (lo :i32) (hi :i32))
+  :family sampler :ret :void :args ((b :addr) (lo :i32) (hi :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-nvnminfilter nvn-nvnmagfilter)
   (nw8 (+ b +smp-min+) (wrap 8 lo)) (nw8 (+ b +smp-mag+) (wrap 8 hi)) 0)
 (defhook nvn-sampler-builder-get-min-mag-filter "nvnSamplerBuilderGetMinMagFilter"
-  :family sampler :ret :void :args ((b :addr) (lo :addr) (hi :addr))
+  :family sampler :ret :void :args ((b :addr) (lo :addr) (hi :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-nvnminfilter* nvn-nvnmagfilter*)
   (nvn-smp-get2 b +smp-min+ lo hi))
 (defhook nvn-sampler-builder-set-wrap-mode "nvnSamplerBuilderSetWrapMode"
-  :family sampler :ret :void :args ((b :addr) (ws :i32) (wt :i32) (wr :i32))
+  :family sampler :ret :void :args ((b :addr) (ws :i32) (wt :i32) (wr :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-nvnwrapmode nvn-nvnwrapmode nvn-nvnwrapmode)
   (nw8 (+ b +smp-wrap+) (wrap 8 ws)) (nw8 (+ b +smp-wrap+ 1) (wrap 8 wt)) (nw8 (+ b +smp-wrap+ 2) (wrap 8 wr)) 0)
 (defhook nvn-sampler-builder-get-wrap-mode "nvnSamplerBuilderGetWrapMode"
-  :family sampler :ret :void :args ((b :addr) (ws :addr) (wt :addr) (wr :addr))
+  :family sampler :ret :void :args ((b :addr) (ws :addr) (wt :addr) (wr :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-nvnwrapmode* nvn-nvnwrapmode* nvn-nvnwrapmode*)
   (nw32 ws (nr8 (+ b +smp-wrap+))) (nw32 wt (nr8 (+ b +smp-wrap+ 1))) (nw32 wr (nr8 (+ b +smp-wrap+ 2))) 0)
 (defhook nvn-sampler-builder-set-lod-clamp "nvnSamplerBuilderSetLodClamp"
-  :family sampler :ret :void :args ((b :addr) (lo :f32) (hi :f32))
+  :family sampler :ret :void :args ((b :addr) (lo :f32) (hi :f32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-float nvn-float)
   (nw32 (+ b +smp-lod-min+) lo) (nw32 (+ b +smp-lod-max+) hi) 0)
 (defhook nvn-sampler-builder-get-lod-clamp "nvnSamplerBuilderGetLodClamp"
-  :family sampler :ret :void :args ((b :addr) (lo :addr) (hi :addr))
+  :family sampler :ret :void :args ((b :addr) (lo :addr) (hi :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-float* nvn-float*)
   (nw32 lo (nr32 (+ b +smp-lod-min+))) (nw32 hi (nr32 (+ b +smp-lod-max+))) 0)
 (defhook nvn-sampler-builder-set-lod-bias "nvnSamplerBuilderSetLodBias"
-  :family sampler :ret :void :args ((b :addr) (bias :f32))
+  :family sampler :ret :void :args ((b :addr) (bias :f32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-float)
   (nw32 (+ b +smp-bias+) bias) 0)
 (defhook nvn-sampler-builder-get-lod-bias "nvnSamplerBuilderGetLodBias"
-  :family sampler :ret :f32 :args ((b :addr))
+  :family sampler :ret :f32 :args ((b :addr)) :nvn-ret nvn-float :nvn-args (nvn-const-nvnsamplerbuilder*)
   (nr32 (+ b +smp-bias+)))
 (defhook nvn-sampler-builder-set-compare "nvnSamplerBuilderSetCompare"
-  :family sampler :ret :void :args ((b :addr) (mode :i32) (func :i32))
+  :family sampler :ret :void :args ((b :addr) (mode :i32) (func :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-nvncomparemode nvn-nvncomparefunc)
   (nw8 (+ b +smp-cmode+) (wrap 8 mode)) (nw8 (+ b +smp-cfunc+) (wrap 8 func)) 0)
 (defhook nvn-sampler-builder-get-compare "nvnSamplerBuilderGetCompare"
-  :family sampler :ret :void :args ((b :addr) (mode :addr) (func :addr))
+  :family sampler :ret :void :args ((b :addr) (mode :addr) (func :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-nvncomparemode* nvn-nvncomparefunc*)
   (nvn-smp-get2 b +smp-cmode+ mode func))
 ;; the border's four words as given, for the float, integer and unsigned forms alike (the driver keeps raw words,
 ;; and the TSC entry takes them so)
 (defhook nvn-sampler-builder-set-border-color "nvnSamplerBuilderSetBorderColor"
-  :family sampler :ret :void :args ((b :addr) (color :addr))
+  :family sampler :ret :void :args ((b :addr) (color :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-const-float*)
   (nvn-smp-copy color (+ b +smp-border+) 16))
 (defhook nvn-sampler-builder-set-border-colori "nvnSamplerBuilderSetBorderColori"
-  :family sampler :ret :void :args ((b :addr) (color :addr))
+  :family sampler :ret :void :args ((b :addr) (color :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-const-int*)
   (nvn-smp-copy color (+ b +smp-border+) 16))
 (defhook nvn-sampler-builder-set-border-colorui "nvnSamplerBuilderSetBorderColorui"
-  :family sampler :ret :void :args ((b :addr) (color :addr))
+  :family sampler :ret :void :args ((b :addr) (color :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-const-uint32_t*)
   (nvn-smp-copy color (+ b +smp-border+) 16))
 (defhook nvn-sampler-builder-get-border-color "nvnSamplerBuilderGetBorderColor"
-  :family sampler :ret :void :args ((b :addr) (rgba :addr))
+  :family sampler :ret :void :args ((b :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-float*)
   (nvn-smp-copy (+ b +smp-border+) rgba 16))
 (defhook nvn-sampler-builder-get-border-colori "nvnSamplerBuilderGetBorderColori"
-  :family sampler :ret :void :args ((b :addr) (rgba :addr))
+  :family sampler :ret :void :args ((b :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-int*)
   (nvn-smp-copy (+ b +smp-border+) rgba 16))
 (defhook nvn-sampler-builder-get-border-colorui "nvnSamplerBuilderGetBorderColorui"
-  :family sampler :ret :void :args ((b :addr) (rgba :addr))
+  :family sampler :ret :void :args ((b :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerbuilder* nvn-uint32_t*)
   (nvn-smp-copy (+ b +smp-border+) rgba 16))
 (defhook nvn-sampler-builder-set-reduction-filter "nvnSamplerBuilderSetReductionFilter"
-  :family sampler :ret :void :args ((b :addr) (filter :i32))
+  :family sampler :ret :void :args ((b :addr) (filter :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-nvnsamplerreduction)
   (nw8 (+ b +smp-reduction+) (wrap 8 filter)) 0)
 (defhook nvn-sampler-builder-get-reduction-filter "nvnSamplerBuilderGetReductionFilter"
-  :family sampler :ret :i32 :args ((b :addr))
+  :family sampler :ret :i32 :args ((b :addr)) :nvn-ret nvn-nvnsamplerreduction :nvn-args (nvn-const-nvnsamplerbuilder*)
   (nr8 (+ b +smp-reduction+)))
 (defhook nvn-sampler-builder-set-max-anisotropy "nvnSamplerBuilderSetMaxAnisotropy"
-  :family sampler :ret :void :args ((b :addr) (anisotropy :f32))
+  :family sampler :ret :void :args ((b :addr) (anisotropy :f32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-float)
   (nw32 (+ b +smp-aniso+) anisotropy) 0)
 (defhook nvn-sampler-builder-get-max-anisotropy "nvnSamplerBuilderGetMaxAnisotropy"
-  :family sampler :ret :f32 :args ((b :addr))
+  :family sampler :ret :f32 :args ((b :addr)) :nvn-ret nvn-float :nvn-args (nvn-const-nvnsamplerbuilder*)
   (nr32 (+ b +smp-aniso+)))
 ;; the LOD snap: the hardware's trilinear optimization, kept for its getter (the TSC entry leaves it 0, as
 ;; ScarletNX's does)
 (defhook nvn-sampler-builder-set-lod-snap "nvnSamplerBuilderSetLodSnap"
-  :family sampler :ret :void :args ((b :addr) (snap :f32))
+  :family sampler :ret :void :args ((b :addr) (snap :f32)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerbuilder* nvn-float)
   (nw32 (+ b +smp-snap+) snap) 0)
 (defhook nvn-sampler-builder-get-lod-snap "nvnSamplerBuilderGetLodSnap"
-  :family sampler :ret :f32 :args ((b :addr))
+  :family sampler :ret :f32 :args ((b :addr)) :nvn-ret nvn-float :nvn-args (nvn-const-nvnsamplerbuilder*)
   (nr32 (+ b +smp-snap+)))
 
 (defhook nvn-sampler-initialize "nvnSamplerInitialize"
-  :family sampler :ret :bool :args ((s :addr) (b :addr))
+  :family sampler :ret :bool :args ((s :addr) (b :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvnsampler* nvn-const-nvnsamplerbuilder*)
   (nvn-zero s (+ +smp-state+ +smp-bytes+))
   (nw32 s +nvn-magic-smp+)
   (nvn-smp-copy b (+ s +smp-state+) +smp-bytes+)
   1)
 (defhook nvn-sampler-finalize "nvnSamplerFinalize"
-  :family sampler :ret :void :args ((s :addr))
+  :family sampler :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsampler*)
   (nw32 s 0) 0)
 (defhook nvn-sampler-get-min-mag-filter "nvnSamplerGetMinMagFilter"
-  :family sampler :ret :void :args ((s :addr) (lo :addr) (hi :addr))
+  :family sampler :ret :void :args ((s :addr) (lo :addr) (hi :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-nvnminfilter* nvn-nvnmagfilter*)
   (nvn-smp-get2 (+ s +smp-state+) +smp-min+ lo hi))
 (defhook nvn-sampler-get-wrap-mode "nvnSamplerGetWrapMode"
-  :family sampler :ret :void :args ((s :addr) (ws :addr) (wt :addr) (wr :addr))
+  :family sampler :ret :void :args ((s :addr) (ws :addr) (wt :addr) (wr :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-nvnwrapmode* nvn-nvnwrapmode* nvn-nvnwrapmode*)
   (nw32 ws (nr8 (+ s +smp-state+ +smp-wrap+))) (nw32 wt (nr8 (+ s +smp-state+ +smp-wrap+ 1)))
   (nw32 wr (nr8 (+ s +smp-state+ +smp-wrap+ 2))) 0)
 (defhook nvn-sampler-get-lod-clamp "nvnSamplerGetLodClamp"
-  :family sampler :ret :void :args ((s :addr) (lo :addr) (hi :addr))
+  :family sampler :ret :void :args ((s :addr) (lo :addr) (hi :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-float* nvn-float*)
   (nw32 lo (nr32 (+ s +smp-state+ +smp-lod-min+))) (nw32 hi (nr32 (+ s +smp-state+ +smp-lod-max+))) 0)
 (defhook nvn-sampler-get-lod-bias "nvnSamplerGetLodBias"
-  :family sampler :ret :f32 :args ((s :addr))
+  :family sampler :ret :f32 :args ((s :addr)) :nvn-ret nvn-float :nvn-args (nvn-const-nvnsampler*)
   (nr32 (+ s +smp-state+ +smp-bias+)))
 (defhook nvn-sampler-get-compare "nvnSamplerGetCompare"
-  :family sampler :ret :void :args ((s :addr) (mode :addr) (func :addr))
+  :family sampler :ret :void :args ((s :addr) (mode :addr) (func :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-nvncomparemode* nvn-nvncomparefunc*)
   (nvn-smp-get2 (+ s +smp-state+) +smp-cmode+ mode func))
 (defhook nvn-sampler-get-border-color "nvnSamplerGetBorderColor"
-  :family sampler :ret :void :args ((s :addr) (rgba :addr))
+  :family sampler :ret :void :args ((s :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-float*)
   (nvn-smp-copy (+ s +smp-state+ +smp-border+) rgba 16))
 (defhook nvn-sampler-get-border-colori "nvnSamplerGetBorderColori"
-  :family sampler :ret :void :args ((s :addr) (rgba :addr))
+  :family sampler :ret :void :args ((s :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-int*)
   (nvn-smp-copy (+ s +smp-state+ +smp-border+) rgba 16))
 (defhook nvn-sampler-get-border-colorui "nvnSamplerGetBorderColorui"
-  :family sampler :ret :void :args ((s :addr) (rgba :addr))
+  :family sampler :ret :void :args ((s :addr) (rgba :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsampler* nvn-uint32_t*)
   (nvn-smp-copy (+ s +smp-state+ +smp-border+) rgba 16))
 (defhook nvn-sampler-get-max-anisotropy "nvnSamplerGetMaxAnisotropy"
-  :family sampler :ret :f32 :args ((s :addr))
+  :family sampler :ret :f32 :args ((s :addr)) :nvn-ret nvn-float :nvn-args (nvn-const-nvnsampler*)
   (nr32 (+ s +smp-state+ +smp-aniso+)))
 (defhook nvn-sampler-get-reduction-filter "nvnSamplerGetReductionFilter"
-  :family sampler :ret :i32 :args ((s :addr))
+  :family sampler :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnsamplerreduction :nvn-args (nvn-const-nvnsampler*)
   (nr8 (+ s +smp-state+ +smp-reduction+)))
 (defhook nvn-sampler-compare "nvnSamplerCompare"
-  :family sampler :ret :bool :args ((a :addr) (b :addr))
+  :family sampler :ret :bool :args ((a :addr) (b :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvnsampler* nvn-const-nvnsampler*)
   (nvn-smp-same (+ a +smp-state+) (+ b +smp-state+)))
 
 (defhook nvn-sampler-pool-get-memory-pool "nvnSamplerPoolGetMemoryPool"
-  :family sampler :ret :addr :args ((sp :addr))
+  :family sampler :ret :addr :args ((sp :addr)) :nvn-ret nvn-const-nvnmemorypool* :nvn-args (nvn-const-nvnsamplerpool*)
   (nr64 (+ sp +dpool-pool+)))
 (defhook nvn-sampler-pool-get-memory-offset "nvnSamplerPoolGetMemoryOffset"
-  :family sampler :ret :isize :args ((sp :addr))
+  :family sampler :ret :isize :args ((sp :addr)) :nvn-ret nvn-ptrdiff_t :nvn-args (nvn-const-nvnsamplerpool*)
   (nr32 (+ sp +dpool-offset+)))
 (defhook nvn-sampler-pool-get-size "nvnSamplerPoolGetSize"
-  :family sampler :ret :i32 :args ((sp :addr))
+  :family sampler :ret :i32 :args ((sp :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnsamplerpool*)
   (nr32 (+ sp +dpool-count+)))
 (defhook nvn-sampler-pool-register-sampler "nvnSamplerPoolRegisterSampler"
-  :family sampler :ret :void :args ((sp :addr) (id :i32) (s :addr))
+  :family sampler :ret :void :args ((sp :addr) (id :i32) (s :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerpool* nvn-int nvn-const-nvnsampler*)
   (nvn-sampler-pool-register sp id (+ s +smp-state+)))
 (defhook nvn-sampler-pool-register-sampler-builder "nvnSamplerPoolRegisterSamplerBuilder"
-  :family sampler :ret :void :args ((sp :addr) (id :i32) (b :addr))
+  :family sampler :ret :void :args ((sp :addr) (id :i32) (b :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnsamplerpool* nvn-int nvn-const-nvnsamplerbuilder*)
   (nvn-sampler-pool-register sp id b))

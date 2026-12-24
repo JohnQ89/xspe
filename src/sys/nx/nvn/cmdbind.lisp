@@ -173,62 +173,62 @@
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-command-buffer-bind-texture "nvnCommandBufferBindTexture"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-nvntexturehandle) :weak t
   (nvn-cmd-bind-handle cb stage +bank2-tex+ slot h))
 (defhook nvn-command-buffer-bind-textures "nvnCommandBufferBindTextures"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvntexturehandle*) :weak t
   (nvn-cmd-bind-handles cb stage +bank2-tex+ first n hs 0))
 (defhook nvn-command-buffer-bind-textures-deferred "nvnCommandBufferBindTexturesDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr))
   (nvn-cmd-bind-handles cb stage +bank2-tex+ first n hs 1))
 (defhook nvn-command-buffer-bind-separate-texture "nvnCommandBufferBindSeparateTexture"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-nvnseparatetexturehandle) :weak t
   (nvn-cmd-bind-handle cb stage +bank2-septex+ slot h))
 (defhook nvn-command-buffer-bind-separate-textures "nvnCommandBufferBindSeparateTextures"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvnseparatetexturehandle*) :weak t
   (nvn-cmd-bind-handles cb stage +bank2-septex+ first n hs 0))
 (defhook nvn-command-buffer-bind-separate-textures-deferred "nvnCommandBufferBindSeparateTexturesDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr))
   (nvn-cmd-bind-handles cb stage +bank2-septex+ first n hs 1))
 (defhook nvn-command-buffer-bind-separate-sampler "nvnCommandBufferBindSeparateSampler"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-nvnseparatesamplerhandle) :weak t
   (nvn-cmd-bind-handle cb stage +bank2-samp+ slot h))
 (defhook nvn-command-buffer-bind-separate-samplers "nvnCommandBufferBindSeparateSamplers"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvnseparatesamplerhandle*) :weak t
   (nvn-cmd-bind-handles cb stage +bank2-samp+ first n hs 0))
 (defhook nvn-command-buffer-bind-separate-samplers-deferred "nvnCommandBufferBindSeparateSamplersDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr))
   (nvn-cmd-bind-handles cb stage +bank2-samp+ first n hs 1))
 (defhook nvn-command-buffer-bind-image "nvnCommandBufferBindImage"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (slot :i32) (h :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-nvnimagehandle) :weak t
   (nvn-cmd-bind-handle cb stage +bank2-img+ slot h))
 (defhook nvn-command-buffer-bind-images "nvnCommandBufferBindImages"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvnimagehandle*) :weak t
   (nvn-cmd-bind-handles cb stage +bank2-img+ first n hs 0))
 (defhook nvn-command-buffer-bind-images-deferred "nvnCommandBufferBindImagesDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (hs :addr))
   (nvn-cmd-bind-handles cb stage +bank2-img+ first n hs 1))
 (defhook nvn-command-buffer-bind-storage-buffer "nvnCommandBufferBindStorageBuffer"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (index :i32) (addr :u64) (sz :usize)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (index :i32) (addr :u64) (sz :usize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-nvnbufferaddress nvn-size_t) :weak t
   (nvn-cmd-bind-storage-buffer cb stage index addr sz))
 (defhook nvn-command-buffer-bind-storage-buffers "nvnCommandBufferBindStorageBuffers"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvnbufferrange*) :weak t
   (nvn-cmd-bind-storage-buffers cb stage first n ranges 0))
 (defhook nvn-command-buffer-bind-storage-buffers-deferred "nvnCommandBufferBindStorageBuffersDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
   (nvn-cmd-bind-storage-buffers cb stage first n ranges 1))
 (defhook nvn-command-buffer-bind-uniform-buffers "nvnCommandBufferBindUniformBuffers"
-  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnshaderstage nvn-int nvn-int nvn-const-nvnbufferrange*) :weak t
   (nvn-cmd-bind-uniform-buffers cb stage first n ranges 0))
 (defhook nvn-command-buffer-bind-uniform-buffers-deferred "nvnCommandBufferBindUniformBuffersDeferred"
   :family command-buffer :ret :void :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
   (nvn-cmd-bind-uniform-buffers cb stage first n ranges 1))
 (defhook nvn-command-buffer-bind-vertex-buffers "nvnCommandBufferBindVertexBuffers"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr)) :weak t
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-int nvn-const-nvnbufferrange*) :weak t
   (nvn-cmd-bind-vertex-buffers cb first n ranges))
 (defhook nvn-command-buffer-bind-transform-feedback-buffer "nvnCommandBufferBindTransformFeedbackBuffer"
-  :family command-buffer :ret :void :args ((cb :addr) (index :i32) (addr :u64) (sz :usize))
+  :family command-buffer :ret :void :args ((cb :addr) (index :i32) (addr :u64) (sz :usize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-nvnbufferaddress nvn-size_t)
   (nvn-cmd-bind-transform-feedback-buffer cb index addr sz))
 (defhook nvn-command-buffer-bind-transform-feedback-buffers "nvnCommandBufferBindTransformFeedbackBuffers"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-int nvn-const-nvnbufferrange*)
   (nvn-cmd-bind-transform-feedback-buffers cb first n ranges))

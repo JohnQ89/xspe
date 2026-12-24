@@ -106,3 +106,13 @@
     #:nvn-cmd-signal-event #:nvn-cmd-wait-event
     ;; loader / proc address resolvers (hooks.lisp; dispatched through os.horizon.nn)
     #:nvn-bootstrap-loader #:nvn-device-get-proc-address))
+
+(in-package :sys.nx.nvn)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *nvn-types* (make-hash-table) "the types of the hooks' typed prototypes (types.lisp)"))
+
+(defmacro defnvn-type (sym &rest plist)
+  (when (gethash sym *nvn-types*) (error "~S: defnvn-type twice" sym))
+  (setf (gethash sym *nvn-types*) plist)
+  nil)

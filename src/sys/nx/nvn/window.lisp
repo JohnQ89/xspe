@@ -385,22 +385,22 @@
 ;;; ---- the hooks (nvn.hook's family window, and the queue's acquire and present) -----------------------------
 
 (defhook nvn-window-builder-set-defaults "nvnWindowBuilderSetDefaults"
-  :family window :ret :void :args ((b :addr))
+  :family window :ret :void :args ((b :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindowbuilder*)
   (nvn-window-builder-set-defaults b))
 (defhook nvn-window-builder-set-device "nvnWindowBuilderSetDevice"
-  :family window :ret :void :args ((b :addr) (d :addr))
+  :family window :ret :void :args ((b :addr) (d :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindowbuilder* nvn-nvndevice*)
   (nvn-window-builder-set-device b d))
 (defhook nvn-window-builder-get-device "nvnWindowBuilderGetDevice"
   :family window :ret :addr :args ((b :addr))
   (nvn-window-builder-get-device b))
 (defhook nvn-window-builder-set-native-window "nvnWindowBuilderSetNativeWindow"
-  :family window :ret :void :args ((b :addr) (w :addr))
+  :family window :ret :void :args ((b :addr) (w :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindowbuilder* nvn-nvnnativewindow)
   (nvn-window-builder-set-native-window b w))
 (defhook nvn-window-builder-get-native-window "nvnWindowBuilderGetNativeWindow"
-  :family window :ret :addr :args ((b :addr))
+  :family window :ret :addr :args ((b :addr)) :nvn-ret nvn-nvnnativewindow :nvn-args (nvn-const-nvnwindowbuilder*)
   (nvn-window-builder-get-native-window b))
 (defhook nvn-window-builder-set-textures "nvnWindowBuilderSetTextures"
-  :family window :ret :void :args ((b :addr) (n :i32) (textures :addr))
+  :family window :ret :void :args ((b :addr) (n :i32) (textures :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindowbuilder* nvn-int nvn-nvntexture*const*)
   (nvn-window-builder-set-textures b n textures))
 (defhook nvn-window-builder-get-texture "nvnWindowBuilderGetTexture"
   :family window :ret :addr :args ((b :addr) (i :i32))
@@ -415,10 +415,10 @@
   :family window :ret :i32 :args ((b :addr))
   (nvn-window-builder-get-num-active-textures b))
 (defhook nvn-window-builder-set-present-interval "nvnWindowBuilderSetPresentInterval"
-  :family window :ret :void :args ((b :addr) (interval :i32))
+  :family window :ret :void :args ((b :addr) (interval :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindowbuilder* nvn-int)
   (nvn-window-builder-set-present-interval b interval))
 (defhook nvn-window-builder-get-present-interval "nvnWindowBuilderGetPresentInterval"
-  :family window :ret :i32 :args ((b :addr))
+  :family window :ret :i32 :args ((b :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnwindowbuilder*)
   (nvn-window-builder-get-present-interval b))
 (defhook nvn-window-builder-set-color-space "nvnWindowBuilderSetColorSpace"
   :family window :ret :void :args ((b :addr) (space :i32))
@@ -461,10 +461,10 @@
   (when (and (/= b 0) (/= max-fall 0)) (nw32 max-fall (nr32 (+ b +winb-hdr+ 44)))) 0)
 
 (defhook nvn-window-initialize "nvnWindowInitialize"
-  :family window :ret :bool :args ((w :addr) (b :addr))
+  :family window :ret :bool :args ((w :addr) (b :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvnwindow* nvn-const-nvnwindowbuilder*)
   (nvn-window-initialize w b))
 (defhook nvn-window-finalize "nvnWindowFinalize"
-  :family window :ret :void :args ((w :addr))
+  :family window :ret :void :args ((w :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindow*)
   (nvn-window-finalize w))
 (defhook nvn-window-get-num-active-textures "nvnWindowGetNumActiveTextures"
   :family window :ret :i32 :args ((w :addr))
@@ -476,19 +476,19 @@
   :family window :ret :i32 :args ((w :addr))
   (nvn-window-get-num-textures w))
 (defhook nvn-window-get-native-window "nvnWindowGetNativeWindow"
-  :family window :ret :addr :args ((w :addr))
+  :family window :ret :addr :args ((w :addr)) :nvn-ret nvn-nvnnativewindow :nvn-args (nvn-const-nvnwindow*)
   (nvn-window-get-native-window w))
 (defhook nvn-window-set-present-interval "nvnWindowSetPresentInterval"
-  :family window :ret :void :args ((w :addr) (interval :i32))
+  :family window :ret :void :args ((w :addr) (interval :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindow* nvn-int)
   (nvn-window-set-present-interval w interval))
 (defhook nvn-window-get-present-interval "nvnWindowGetPresentInterval"
-  :family window :ret :i32 :args ((w :addr))
+  :family window :ret :i32 :args ((w :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnwindow*)
   (nvn-window-get-present-interval w))
 (defhook nvn-window-set-crop "nvnWindowSetCrop"
-  :family window :ret :void :args ((w :addr) (x :i32) (y :i32) (width :i32) (height :i32))
+  :family window :ret :void :args ((w :addr) (x :i32) (y :i32) (width :i32) (height :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindow* nvn-int nvn-int nvn-int nvn-int)
   (nvn-window-set-crop w x y width height))
 (defhook nvn-window-get-crop "nvnWindowGetCrop"
-  :family window :ret :void :args ((w :addr) (rect :addr))
+  :family window :ret :void :args ((w :addr) (rect :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnwindow* nvn-nvnrectangle*)
   (nvn-window-get-crop w rect))
 (defhook nvn-window-set-hdr-display-metadata "nvnWindowSetHdrDisplayMetadata"
   :family window :ret :void
@@ -521,12 +521,12 @@
   (when (and (/= w 0) (/= max-cll 0)) (nw32 max-cll (nr32 (+ w +win-hdr+ 40))))
   (when (and (/= w 0) (/= max-fall 0)) (nw32 max-fall (nr32 (+ w +win-hdr+ 44)))) 0)
 (defhook nvn-window-acquire-texture "nvnWindowAcquireTexture"
-  :family window :ret :i32 :args ((w :addr) (sync :addr) (index :addr))
+  :family window :ret :i32 :args ((w :addr) (sync :addr) (index :addr)) :nvn-ret nvn-nvnwindowacquiretextureresult :nvn-args (nvn-nvnwindow* nvn-nvnsync* nvn-int*)
   (nvn-window-acquire-texture w sync index))
 
 (defhook nvn-queue-acquire-texture "nvnQueueAcquireTexture"
-  :family queue :ret :i32 :args ((q :addr) (w :addr) (index :addr))
+  :family queue :ret :i32 :args ((q :addr) (w :addr) (index :addr)) :nvn-ret nvn-nvnqueueacquiretextureresult :nvn-args (nvn-nvnqueue* nvn-nvnwindow* nvn-int*)
   (nvn-queue-acquire-texture q w index))
 (defhook nvn-queue-present-texture "nvnQueuePresentTexture"
-  :family queue :ret :void :args ((q :addr) (w :addr) (index :i32))
+  :family queue :ret :void :args ((q :addr) (w :addr) (index :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnqueue* nvn-nvnwindow* nvn-int)
   (nvn-queue-present-texture q w index))

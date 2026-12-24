@@ -70,34 +70,34 @@
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-device-get-texel-fetch-handle "nvnDeviceGetTexelFetchHandle"
-  :family device :ret :u64 :args ((d :addr) (id :i32))
+  :family device :ret :u64 :args ((d :addr) (id :i32)) :nvn-ret nvn-nvntexturehandle :nvn-args (nvn-const-nvndevice* nvn-int)
   (logior (wrap 64 id) (ash 1 32)))
 (defhook nvn-device-get-uniform-buffer-handle "nvnDeviceGetUniformBufferHandle"
   :family device :ret :u64 :args ((d :addr) (address :u64) (size :u64))
   (nvn-uniform-buffer-handle address size))
 (defhook nvn-device-get-timestamp-in-nanoseconds "nvnDeviceGetTimestampInNanoseconds"
-  :family device :ret :u64 :args ((d :addr) (counter :addr))
+  :family device :ret :u64 :args ((d :addr) (counter :addr)) :nvn-ret nvn-uint64_t :nvn-args (nvn-const-nvndevice* nvn-const-nvncounterdata*)
   (if (= counter 0) 0 (nvn-ns-of-ticks (nr64 (+ counter 8)))))
 (defhook nvn-device-register-fast-clear-color "nvnDeviceRegisterFastClearColor"
-  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32))
+  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvndevice* nvn-const-float* nvn-nvnformat)
   1)
 (defhook nvn-device-register-fast-clear-colori "nvnDeviceRegisterFastClearColori"
-  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32))
+  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvndevice* nvn-const-int* nvn-nvnformat)
   1)
 (defhook nvn-device-register-fast-clear-colorui "nvnDeviceRegisterFastClearColorui"
-  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32))
+  :family device :ret :bool :args ((d :addr) (color :addr) (format :i32)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvndevice* nvn-const-uint32_t* nvn-nvnformat)
   1)
 (defhook nvn-device-register-fast-clear-depth "nvnDeviceRegisterFastClearDepth"
-  :family device :ret :bool :args ((d :addr) (depth :f32))
+  :family device :ret :bool :args ((d :addr) (depth :f32)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvndevice* nvn-float)
   1)
 (defhook nvn-device-register-fast-clear-stencil "nvnDeviceRegisterFastClearStencil"
   :family device :ret :bool :args ((d :addr) (stencil :i32))
   1)
 (defhook nvn-device-set-intermediate-shader-cache "nvnDeviceSetIntermediateShaderCache"
-  :family device :ret :void :args ((d :addr) (on :i32))
+  :family device :ret :void :args ((d :addr) (on :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndevice* nvn-int)
   0)
 (defhook nvn-device-finalize-command-handle "nvnDeviceFinalizeCommandHandle"
-  :family device :ret :void :args ((d :addr) (handle :u64))
+  :family device :ret :void :args ((d :addr) (handle :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvndevice* nvn-nvncommandhandle)
   0)
 (defhook nvn-device-calculate-acceleration-structure-memory-requirements "nvnDeviceCalculateAccelerationStructureMemoryRequirements"
   :family device :ret :void :args ((d :addr) (info :addr) (size :addr) (scratch :addr) (update :addr))

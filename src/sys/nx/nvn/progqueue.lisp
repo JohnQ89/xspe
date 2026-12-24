@@ -210,7 +210,7 @@
 
 ;; the linkage maps of the program's subroutines: validated and stored per stage; refused (0) when no stage declares them
 (defhook nvn-program-set-subroutine-linkage "nvnProgramSetSubroutineLinkage"
-  :family program :ret :bool :args ((p :addr) (n :i32) (maps :addr))
+  :family program :ret :bool :args ((p :addr) (n :i32) (maps :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvnprogram* nvn-int nvn-const-nvnsubroutinelinkagemapptr*)
   (nvn-program-set-subroutine-linkage-maps p n maps))
 ;; no ray tracing yet: a game sizes memory by the largest of these, and a size of 0 stops it; this one is made up
 (defhook nvn-program-get-scratch-bytes-per-warp "nvnProgramGetScratchBytesPerWarp"
@@ -273,18 +273,18 @@
   0)
 ;; per-queue submitted memory usage counts (command, control, compute)
 (defhook nvn-queue-get-total-command-memory-used "nvnQueueGetTotalCommandMemoryUsed"
-  :family queue :ret :usize :args ((q :addr))
+  :family queue :ret :usize :args ((q :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-nvnqueue*)
   (nvn-q-stat-get q 0))
 (defhook nvn-queue-get-total-control-memory-used "nvnQueueGetTotalControlMemoryUsed"
-  :family queue :ret :usize :args ((q :addr))
+  :family queue :ret :usize :args ((q :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-nvnqueue*)
   (nvn-q-stat-get q 1))
 (defhook nvn-queue-get-total-compute-memory-used "nvnQueueGetTotalComputeMemoryUsed"
-  :family queue :ret :usize :args ((q :addr))
+  :family queue :ret :usize :args ((q :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-nvnqueue*)
   (nvn-q-stat-get q 2))
 (defhook nvn-queue-reset-memory-usage-counts "nvnQueueResetMemoryUsageCounts"
-  :family queue :ret :void :args ((q :addr))
+  :family queue :ret :void :args ((q :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnqueue*)
   (nvn-q-stat-reset q) 0)
 ;; GPU_NO_ERROR (0): nothing here can fault a channel of the GPU, and the error info is only for errors
 (defhook nvn-queue-get-error "nvnQueueGetError"
-  :family queue :ret :i32 :args ((q :addr) (info :addr))
+  :family queue :ret :i32 :args ((q :addr) (info :addr)) :nvn-ret nvn-nvnqueuegeterrorresult :nvn-args (nvn-nvnqueue* nvn-nvnqueueerrorinfo*)
   0)

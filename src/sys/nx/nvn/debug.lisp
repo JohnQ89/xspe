@@ -27,19 +27,19 @@
   :family device :ret :void :args ((enabled :bool))
   0)
 (defhook nvn-device-apply-deferred-finalizes "nvnDeviceApplyDeferredFinalizes"
-  :family device :ret :void :args ((d :addr) (age :i32))
+  :family device :ret :void :args ((d :addr) (age :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndevice* nvn-int)
   0)
 (defhook nvn-device-generate-debug-domain-id "nvnDeviceGenerateDebugDomainId"
-  :family device :ret :i32 :args ((d :addr) (name :addr))
+  :family device :ret :i32 :args ((d :addr) (name :addr)) :nvn-ret nvn-nvndebugdomainid :nvn-args (nvn-const-nvndevice* nvn-const-char*)
   (nvn-device-generate-debug-domain-id))
 (defhook nvn-device-install-debug-callback "nvnDeviceInstallDebugCallback"
-  :family device :ret :void :args ((d :addr) (fn :addr) (data :addr) (enable :bool))
+  :family device :ret :void :args ((d :addr) (fn :addr) (data :addr) (enable :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndevice* nvn-const-pfnnvndebugcallbackproc nvn-void* nvn-nvnboolean)
   0)
 (defhook nvn-device-is-external-debugger-attached "nvnDeviceIsExternalDebuggerAttached"
-  :family device :ret :bool :args ((d :addr))
+  :family device :ret :bool :args ((d :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvndevice*)
   0)
 (defhook nvn-device-walk-debug-database "nvnDeviceWalkDebugDatabase"
-  :family device :ret :void :args ((d :addr) (kind :i32) (fn :addr) (data :addr))
+  :family device :ret :void :args ((d :addr) (kind :i32) (fn :addr) (data :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvndevice* nvn-nvndebugobjecttype nvn-pfnnvnwalkdebugdatabasecallbackproc nvn-void*)
   0)
 (defhook nvn-device-set-automatic-checkpoints-by-debug-group "nvnDeviceSetAutomaticCheckpointsByDebugGroup"
   :family device :ret :bool :args ((d :addr) (on :bool))
@@ -63,70 +63,70 @@
 ;;; ---- the objects' labels and IDs ------------------------------------------------------------------------------
 
 (defhook nvn-device-set-debug-label "nvnDeviceSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvndevice* nvn-const-char*)
   0)
 (defhook nvn-queue-set-debug-label "nvnQueueSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnqueue* nvn-const-char*)
   0)
 (defhook nvn-command-buffer-set-debug-label "nvnCommandBufferSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-char*)
   0)
 (defhook nvn-memory-pool-set-debug-label "nvnMemoryPoolSetDebugLabel"
-  :family memory-pool :ret :void :args ((p :addr) (label :addr))
+  :family memory-pool :ret :void :args ((p :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnmemorypool* nvn-const-char*)
   0)
 (defhook nvn-buffer-set-debug-label "nvnBufferSetDebugLabel"
-  :family buffer :ret :void :args ((buf :addr) (label :addr))
+  :family buffer :ret :void :args ((buf :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnbuffer* nvn-const-char*)
   0)
 (defhook nvn-texture-set-debug-label "nvnTextureSetDebugLabel"
-  :family texture :ret :void :args ((tex :addr) (label :addr))
+  :family texture :ret :void :args ((tex :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvntexture* nvn-const-char*)
   0)
 (defhook nvn-sampler-set-debug-label "nvnSamplerSetDebugLabel"
-  :family sampler :ret :void :args ((s :addr) (label :addr))
+  :family sampler :ret :void :args ((s :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsampler* nvn-const-char*)
   0)
 (defhook nvn-texture-pool-set-debug-label "nvnTexturePoolSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvntexturepool* nvn-const-char*)
   0)
 (defhook nvn-sampler-pool-set-debug-label "nvnSamplerPoolSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsamplerpool* nvn-const-char*)
   0)
 (defhook nvn-program-set-debug-label "nvnProgramSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnprogram* nvn-const-char*)
   0)
 (defhook nvn-sync-set-debug-label "nvnSyncSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnsync* nvn-const-char*)
   0)
 (defhook nvn-window-set-debug-label "nvnWindowSetDebugLabel"
-  :family debug :ret :void :args ((o :addr) (label :addr))
+  :family debug :ret :void :args ((o :addr) (label :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnwindow* nvn-const-char*)
   0)
 (defhook nvn-buffer-get-debug-id "nvnBufferGetDebugID"
-  :family buffer :ret :u64 :args ((buf :addr))
+  :family buffer :ret :u64 :args ((buf :addr)) :nvn-ret nvn-uint64_t :nvn-args (nvn-const-nvnbuffer*)
   0)
 (defhook nvn-texture-get-debug-id "nvnTextureGetDebugID"
-  :family texture :ret :u64 :args ((tex :addr))
+  :family texture :ret :u64 :args ((tex :addr)) :nvn-ret nvn-uint64_t :nvn-args (nvn-const-nvntexture*)
   0)
 (defhook nvn-sampler-get-debug-id "nvnSamplerGetDebugID"
-  :family sampler :ret :u64 :args ((s :addr))
+  :family sampler :ret :u64 :args ((s :addr)) :nvn-ret nvn-uint64_t :nvn-args (nvn-const-nvnsampler*)
   0)
 
 ;;; ---- the command buffer's markers, groups and checkpoints -----------------------------------------------------
 
 (defhook nvn-command-buffer-insert-debug-marker "nvnCommandBufferInsertDebugMarker"
-  :family command-buffer :ret :void :args ((cb :addr) (text :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-char*)
   0)
 (defhook nvn-command-buffer-insert-debug-marker-dynamic "nvnCommandBufferInsertDebugMarkerCompute"
   :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr))
   0)
 
 (defhook nvn-command-buffer-insert-debug-marker-dynamic "nvnCommandBufferInsertDebugMarkerDynamic"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t nvn-const-char*))
 
 (defhook nvn-command-buffer-insert-debug-marker-dynamic "nvnCommandBufferInsertDebugMarkerGraphics"
   :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)))
 (defhook nvn-command-buffer-insert-debug-marker-static "nvnCommandBufferInsertDebugMarkerStatic"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t nvn-const-char*)
   0)
 (defhook nvn-command-buffer-push-debug-group "nvnCommandBufferPushDebugGroup"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t nvn-const-char*)
   0)
 
 (defhook nvn-command-buffer-push-debug-group "nvnCommandBufferPushDebugGroupCompute"
@@ -135,13 +135,13 @@
 (defhook nvn-command-buffer-push-debug-group "nvnCommandBufferPushDebugGroupGraphics"
   :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)))
 (defhook nvn-command-buffer-push-debug-group-dynamic "nvnCommandBufferPushDebugGroupDynamic"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t nvn-const-char*)
   0)
 (defhook nvn-command-buffer-push-debug-group-static "nvnCommandBufferPushDebugGroupStatic"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32) (text :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t nvn-const-char*)
   0)
 (defhook nvn-command-buffer-pop-debug-group "nvnCommandBufferPopDebugGroup"
-  :family command-buffer :ret :void :args ((cb :addr))
+  :family command-buffer :ret :void :args ((cb :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer*)
   0)
 (defhook nvn-command-buffer-pop-debug-group-id "nvnCommandBufferPopDebugGroupCompute"
   :family command-buffer :ret :void :args ((cb :addr) (domain :u32))
@@ -151,7 +151,7 @@
   :family command-buffer :ret :void :args ((cb :addr) (domain :u32)))
 
 (defhook nvn-command-buffer-pop-debug-group-id "nvnCommandBufferPopDebugGroupId"
-  :family command-buffer :ret :void :args ((cb :addr) (domain :u32)))
+  :family command-buffer :ret :void :args ((cb :addr) (domain :u32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-uint32_t))
 (defhook nvn-command-buffer-insert-checkpoint-dynamic "nvnCommandBufferInsertCheckpointDynamic"
   :family command-buffer :ret :bool :args ((cb :addr) (label :addr))
   1)

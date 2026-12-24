@@ -3,6 +3,7 @@
 # included in XSPE_MACHINE_HLE_AREAS on the Switch (src/sys/nx/machine.cmake).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/types.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bank.lisp

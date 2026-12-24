@@ -149,74 +149,74 @@
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-blend-state-get-blend-target "nvnBlendStateGetBlendTarget"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnblendstate*)
   (nvn-blend-state-get-blend-target s))
 (defhook nvn-blend-state-get-blend-func "nvnBlendStateGetBlendFunc"
-  :family state :ret :void :args ((s :addr) (src :addr) (dst :addr) (src-a :addr) (dst-a :addr))
+  :family state :ret :void :args ((s :addr) (src :addr) (dst :addr) (src-a :addr) (dst-a :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnblendstate* nvn-nvnblendfunc* nvn-nvnblendfunc* nvn-nvnblendfunc* nvn-nvnblendfunc*)
   (nvn-blend-state-get-blend-func s src dst src-a dst-a))
 (defhook nvn-blend-state-get-blend-equation "nvnBlendStateGetBlendEquation"
-  :family state :ret :void :args ((s :addr) (rgb :addr) (alpha :addr))
+  :family state :ret :void :args ((s :addr) (rgb :addr) (alpha :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnblendstate* nvn-nvnblendequation* nvn-nvnblendequation*)
   (nvn-blend-state-get-blend-equation s rgb alpha))
 (defhook nvn-color-state-get-blend-enable "nvnColorStateGetBlendEnable"
-  :family state :ret :bool :args ((s :addr) (i :i32))
+  :family state :ret :bool :args ((s :addr) (i :i32)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvncolorstate* nvn-int)
   (nvn-color-state-get-blend-enable s i))
 (defhook nvn-color-state-get-logic-op "nvnColorStateGetLogicOp"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnlogicop :nvn-args (nvn-const-nvncolorstate*)
   (nvn-color-state-get-logic-op s))
 (defhook nvn-color-state-get-alpha-test "nvnColorStateGetAlphaTest"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnalphafunc :nvn-args (nvn-const-nvncolorstate*)
   (nvn-color-state-get-alpha-test s))
 (defhook nvn-channel-mask-state-get-channel-mask "nvnChannelMaskStateGetChannelMask"
-  :family state :ret :void :args ((s :addr) (i :i32) (r :addr) (g :addr) (b :addr) (a :addr))
+  :family state :ret :void :args ((s :addr) (i :i32) (r :addr) (g :addr) (b :addr) (a :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnchannelmaskstate* nvn-int nvn-nvnboolean* nvn-nvnboolean* nvn-nvnboolean* nvn-nvnboolean*)
   (nvn-channel-mask-state-get-channel-mask s i r g b a))
 (defhook nvn-depth-stencil-state-get-depth-test-enable "nvnDepthStencilStateGetDepthTestEnable"
-  :family state :ret :bool :args ((s :addr))
+  :family state :ret :bool :args ((s :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvndepthstencilstate*)
   (nvn-depth-stencil-state-get-depth-test-enable s))
 (defhook nvn-depth-stencil-state-get-depth-write-enable "nvnDepthStencilStateGetDepthWriteEnable"
-  :family state :ret :bool :args ((s :addr))
+  :family state :ret :bool :args ((s :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvndepthstencilstate*)
   (nvn-depth-stencil-state-get-depth-write-enable s))
 (defhook nvn-depth-stencil-state-get-depth-func "nvnDepthStencilStateGetDepthFunc"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvndepthfunc :nvn-args (nvn-const-nvndepthstencilstate*)
   (nvn-depth-stencil-state-get-depth-func s))
 (defhook nvn-depth-stencil-state-get-stencil-test-enable "nvnDepthStencilStateGetStencilTestEnable"
-  :family state :ret :bool :args ((s :addr))
+  :family state :ret :bool :args ((s :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvndepthstencilstate*)
   (nvn-depth-stencil-state-get-stencil-test-enable s))
 (defhook nvn-depth-stencil-state-get-stencil-func "nvnDepthStencilStateGetStencilFunc"
-  :family state :ret :i32 :args ((s :addr) (face :i32))
+  :family state :ret :i32 :args ((s :addr) (face :i32)) :nvn-ret nvn-nvnstencilfunc :nvn-args (nvn-const-nvndepthstencilstate* nvn-nvnface)
   (nvn-depth-stencil-state-get-stencil-func s face))
 (defhook nvn-depth-stencil-state-get-stencil-op "nvnDepthStencilStateGetStencilOp"
-  :family state :ret :void :args ((s :addr) (face :i32) (fail :addr) (zfail :addr) (zpass :addr))
+  :family state :ret :void :args ((s :addr) (face :i32) (fail :addr) (zfail :addr) (zpass :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvndepthstencilstate* nvn-nvnface nvn-nvnstencilop* nvn-nvnstencilop* nvn-nvnstencilop*)
   (nvn-depth-stencil-state-get-stencil-op s face fail zfail zpass))
 (defhook nvn-polygon-state-get-cull-face "nvnPolygonStateGetCullFace"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnface :nvn-args (nvn-const-nvnpolygonstate*)
   (nvn-polygon-state-get-cull-face s))
 (defhook nvn-polygon-state-get-front-face "nvnPolygonStateGetFrontFace"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnfrontface :nvn-args (nvn-const-nvnpolygonstate*)
   (nvn-polygon-state-get-front-face s))
 (defhook nvn-polygon-state-get-polygon-mode "nvnPolygonStateGetPolygonMode"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnpolygonmode :nvn-args (nvn-const-nvnpolygonstate*)
   (nvn-polygon-state-get-polygon-mode s))
 (defhook nvn-polygon-state-get-polygon-offset-enables "nvnPolygonStateGetPolygonOffsetEnables"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-nvnpolygonoffsetenable :nvn-args (nvn-const-nvnpolygonstate*)
   (nvn-polygon-state-get-polygon-offset-enables s))
 (defhook nvn-multisample-state-get-multisample-enable "nvnMultisampleStateGetMultisampleEnable"
-  :family state :ret :bool :args ((s :addr))
+  :family state :ret :bool :args ((s :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvnmultisamplestate*)
   (nvn-multisample-state-get-multisample-enable s))
 (defhook nvn-multisample-state-get-samples "nvnMultisampleStateGetSamples"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnmultisamplestate*)
   (nvn-multisample-state-get-samples s))
 (defhook nvn-multisample-state-get-alpha-to-coverage-enable "nvnMultisampleStateGetAlphaToCoverageEnable"
-  :family state :ret :bool :args ((s :addr))
+  :family state :ret :bool :args ((s :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvnmultisamplestate*)
   (nvn-multisample-state-get-alpha-to-coverage-enable s))
 (defhook nvn-vertex-attrib-state-get-format "nvnVertexAttribStateGetFormat"
-  :family state :ret :void :args ((s :addr) (format :addr) (offset :addr))
+  :family state :ret :void :args ((s :addr) (format :addr) (offset :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnvertexattribstate* nvn-nvnformat* nvn-ptrdiff_t*)
   (nvn-vertex-attrib-state-get-format s format offset))
 (defhook nvn-vertex-attrib-state-get-stream-index "nvnVertexAttribStateGetStreamIndex"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnvertexattribstate*)
   (nvn-vertex-attrib-state-get-stream-index s))
 (defhook nvn-vertex-stream-state-get-stride "nvnVertexStreamStateGetStride"
-  :family state :ret :isize :args ((s :addr))
+  :family state :ret :isize :args ((s :addr)) :nvn-ret nvn-ptrdiff_t :nvn-args (nvn-const-nvnvertexstreamstate*)
   (nvn-vertex-stream-state-get-stride s))
 (defhook nvn-vertex-stream-state-get-divisor "nvnVertexStreamStateGetDivisor"
-  :family state :ret :i32 :args ((s :addr))
+  :family state :ret :i32 :args ((s :addr)) :nvn-ret nvn-int :nvn-args (nvn-const-nvnvertexstreamstate*)
   (nvn-vertex-stream-state-get-divisor s))

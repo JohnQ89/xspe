@@ -67,13 +67,13 @@
   :family memory-pool :ret :addr :args ((b :addr))
   (nr64 (+ b +mpb-device+)))
 (defhook nvn-memory-pool-builder-get-memory "nvnMemoryPoolBuilderGetMemory"
-  :family memory-pool :ret :addr :args ((b :addr))
+  :family memory-pool :ret :addr :args ((b :addr)) :nvn-ret nvn-void* :nvn-args (nvn-const-nvnmemorypoolbuilder*)
   (nr64 (+ b +mpb-memory+)))
 (defhook nvn-memory-pool-builder-get-size "nvnMemoryPoolBuilderGetSize"
-  :family memory-pool :ret :usize :args ((b :addr))
+  :family memory-pool :ret :usize :args ((b :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-const-nvnmemorypoolbuilder*)
   (nr64 (+ b +mpb-size+)))
 (defhook nvn-memory-pool-builder-get-flags "nvnMemoryPoolBuilderGetFlags"
-  :family memory-pool :ret :i32 :args ((b :addr))
+  :family memory-pool :ret :i32 :args ((b :addr)) :nvn-ret nvn-nvnmemorypoolflags :nvn-args (nvn-const-nvnmemorypoolbuilder*)
   (nr32 (+ b +mpb-flags+)))
 ;; a pool over an NvRm native image (the SDK's nvnNativeImageInitialize): the storage is none, as the driver
 ;; clears it (SetStorage clears the handle)
@@ -98,32 +98,32 @@
   0)
 
 (defhook nvn-memory-pool-flush-mapped-range "nvnMemoryPoolFlushMappedRange"
-  :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize))
+  :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnmemorypool* nvn-ptrdiff_t nvn-size_t)
   (nvn-pool-sync-range p offset size t))
 (defhook nvn-memory-pool-invalidate-mapped-range "nvnMemoryPoolInvalidateMappedRange"
-  :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize))
+  :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnmemorypool* nvn-ptrdiff_t nvn-size_t)
   (nvn-pool-sync-range p offset size nil))
 (defhook nvn-memory-pool-map-virtual "nvnMemoryPoolMapVirtual"
-  :family memory-pool :ret :bool :args ((p :addr) (n :i32) (requests :addr))
+  :family memory-pool :ret :bool :args ((p :addr) (n :i32) (requests :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-nvnmemorypool* nvn-int nvn-const-nvnmappingrequest*)
   (nvn-memory-pool-map-virtual p n requests))
 
 (defhook nvn-buffer-builder-get-device "nvnBufferBuilderGetDevice"
   :family buffer :ret :addr :args ((b :addr))
   (nr64 (+ b +bufb-device+)))
 (defhook nvn-buffer-builder-get-memory-pool "nvnBufferBuilderGetMemoryPool"
-  :family buffer :ret :addr :args ((b :addr))
+  :family buffer :ret :addr :args ((b :addr)) :nvn-ret nvn-nvnmemorypool* :nvn-args (nvn-const-nvnbufferbuilder*)
   (nr64 (+ b +bufb-pool+)))
 (defhook nvn-buffer-builder-get-memory-offset "nvnBufferBuilderGetMemoryOffset"
-  :family buffer :ret :isize :args ((b :addr))
+  :family buffer :ret :isize :args ((b :addr)) :nvn-ret nvn-ptrdiff_t :nvn-args (nvn-const-nvnbufferbuilder*)
   (nr64 (+ b +bufb-offset+)))
 (defhook nvn-buffer-builder-get-size "nvnBufferBuilderGetSize"
-  :family buffer :ret :usize :args ((b :addr))
+  :family buffer :ret :usize :args ((b :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-const-nvnbufferbuilder*)
   (nr64 (+ b +bufb-size+)))
 (defhook nvn-buffer-get-memory-pool "nvnBufferGetMemoryPool"
-  :family buffer :ret :addr :args ((buf :addr))
+  :family buffer :ret :addr :args ((buf :addr)) :nvn-ret nvn-nvnmemorypool* :nvn-args (nvn-const-nvnbuffer*)
   (nr64 (+ buf +buf-pool+)))
 (defhook nvn-buffer-get-memory-offset "nvnBufferGetMemoryOffset"
-  :family buffer :ret :isize :args ((buf :addr))
+  :family buffer :ret :isize :args ((buf :addr)) :nvn-ret nvn-ptrdiff_t :nvn-args (nvn-const-nvnbuffer*)
   (nr64 (+ buf +buf-offset+)))
 (defun nvn-buffer-sync-range (buf offset size write-p)
   "notify GPU caches of a CPU flush (WRITE-P = t) or read (WRITE-P = nil) over [OFFSET, OFFSET+SIZE) of buffer BUF"
@@ -141,8 +141,8 @@
   0)
 
 (defhook nvn-buffer-flush-mapped-range "nvnBufferFlushMappedRange"
-  :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize))
+  :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnbuffer* nvn-ptrdiff_t nvn-size_t)
   (nvn-buffer-sync-range buf offset size t))
 (defhook nvn-buffer-invalidate-mapped-range "nvnBufferInvalidateMappedRange"
-  :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize))
+  :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnbuffer* nvn-ptrdiff_t nvn-size_t)
   (nvn-buffer-sync-range buf offset size nil))
