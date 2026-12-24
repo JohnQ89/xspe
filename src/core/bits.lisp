@@ -435,12 +435,12 @@
              (member `(/= ,(second (second g)) ,(third (second g))) guards :test #'equal))))
 
   (defun equal-lists-walk ()
-    "a function of a list, or of anything -> (number . it with its equal lists one list each): what has the same number is the
-     same tree, conses and vectors element by element, strings by their characters, the rest EQL. Each list is walked once,
-     however often it is shared: a plan is a graph, and as a tree it may be a million times its size. A list's rest is
-     walked in the same call: a call for each cons went past the evaluator's 16384 frames on a long plan"
+    "a function of a list, or of anything -> (number . it with its equal lists one list each, and its equal strings one string):
+     what has the same number is the same tree, conses and vectors element by element, strings by their characters, the rest
+     EQL. Each list is walked once, however often it is shared: a plan is a graph, and as a tree it may be a million times its
+     size. A list's rest is walked in the same call: a call for each cons went past the evaluator's 16384 frames on a long plan"
     (let ((atoms (make-hash-table :test 'equal)) (pairs (make-hash-table :test 'equal)) (seen (make-hash-table :test 'eq)) (n 0))
-      (labels ((leaf (y) (cons (or (gethash y atoms) (setf (gethash y atoms) (incf n))) y))
+      (labels ((leaf (y) (or (gethash y atoms) (setf (gethash y atoms) (cons (incf n) y))))
                (walk (y)
                  (let ((spine nil) (end nil))
                    (loop while (and (consp y) (not (gethash y seen))) do (push y spine) (setq y (cdr y)))
