@@ -1,25 +1,25 @@
 ;;;; dev.lisp - CDC 1604 hardware unit tests: core storage, BCD, EXF/INT/OUT, paper tape and buffered channels.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :sys.cdc1604)
+(in-package :sys.cdc48)
 
 (defun test-cdc1604-dev ()
-  (c1604-power-on 1 0 1)
+  (power-on 1 0 1)
   (setq *tty-host-echo* 0)
 
   ;; 1. Core storage 48-bit R/W and 6-bit BCD table
-  (c1604-set-word #o100 #o3025434346736023)
-  (say 0 "core " (hex (c1604-word #o100) 12)
-       " bcdH " (udec (c1604-bcd-to-ascii #o30))
-       " bcd0 " (udec (c1604-bcd-to-ascii #o00))
-       " bcd! " (udec (c1604-bcd-to-ascii #o52)))
+  (core-set-word #o100 #o3025434346736023)
+  (say 0 "core " (hex (core-word #o100) 12)
+       " bcdH " (udec (bcd-to-ascii #o30))
+       " bcd0 " (udec (bcd-to-ascii #o00))
+       " bcd! " (udec (bcd-to-ascii #o52)))
 
   ;; 2. Paper tape reader INT + EXF 7 ready sense (#o0220)
   (let ((pt (stage-alloc 3)))
     (mem-write 8 (+ pt 0) 65)           ; 'A'
     (mem-write 8 (+ pt 1) 66)           ; 'B'
     (mem-write 8 (+ pt 2) 67)           ; 'C'
-    (c1604-pt-load-bytes pt 3))
+    (pt-load-bytes pt 3))
   (let ((r0 (isa.cdc48::cdc48-exf-sense *cpu* #o0220)))
     (declare (type u32 r0))
     (isa.cdc48::cdc48-exf-select *cpu* #o0020)
@@ -27,21 +27,21 @@
     (let ((r1 (isa.cdc48::cdc48-exf-sense *cpu* #o0220)))
       (declare (type u32 r1))
       (say 0 "pt ready " (udec r0) " eof " (udec r1)
-           " words " (udec (c1604-word #o200)) " " (udec (c1604-word #o201)) " " (udec (c1604-word #o202)))))
+           " words " (udec (core-word #o200)) " " (udec (core-word #o201)) " " (udec (core-word #o202)))))
 
   ;; 3. Concurrent buffered Output Channel 2 (2 words = 16 BCD chars)
-  (c1604-tty-reset)
-  (c1604-set-word #o300 #o3025434346736023) ; "HELLO, C"
-  (c1604-set-word #o301 #o2423600106000452) ; "DC 1604!"
-  (c1604-set-word #o302 #o0000030000000302) ; BCW: FWA=#o300, LWA=#o302
+  (tty-reset)
+  (core-set-word #o300 #o3025434346736023) ; "HELLO, C"
+  (core-set-word #o301 #o2423600106000452) ; "DC 1604!"
+  (core-set-word #o302 #o0000030000000302) ; BCW: FWA=#o300, LWA=#o302
   (isa.cdc48::cdc48-exf-select *cpu* #o0010)
   (isa.cdc48::cdc48-transfer *cpu* 2 #o302 0)
   (let ((a0 (isa.cdc48::cdc48-channel-active *cpu* 2)))
     (declare (type u32 a0))
-    (c1604-tick-channels)
+    (tick-channels)
     (let ((a1 (isa.cdc48::cdc48-channel-active *cpu* 2)))
       (declare (type u32 a1))
-      (c1604-tick-channels)
+      (tick-channels)
       (let ((a2 (isa.cdc48::cdc48-channel-active *cpu* 2))
             (done (isa.cdc48::cdc48-exf-sense *cpu* #o0202))
             (done2 (isa.cdc48::cdc48-exf-sense *cpu* #o0202)))

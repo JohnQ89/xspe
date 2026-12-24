@@ -3,7 +3,7 @@
 ;;;;            2K frames, streams "HELLO, CDC 3300!\n" via Channel 2, and halts on SLS 0.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :sys.cdc3300)
+(in-package :sys.cdc48)
 
 (declaim (type (simple-array u32 (19)) *page0-words*))
 
@@ -30,27 +30,27 @@
       #o00000012)))                     ; 00022: ASCII '\n'
 
 (define-entry main "main" ()
-  (c3300-power-on 1 0 1 0)
+  (power-on 1 0 1 0)
   (setq *tty-host-echo* 0)
   (dotimes (i 19)
-    (c3300-set-word i (aref *page0-words* i)))
+    (core-set-word i (aref *page0-words* i)))
   ;; Physical frame 5 (#o024000) data & 6-bit BCD message
-  (c3300-set-word #o024010 #o00000123)
-  (c3300-set-word #o024011 #o00000000)
-  (c3300-set-word #o024020 #o30254343)          ; "HELL"
-  (c3300-set-word #o024021 #o46736023)          ; "O, C"
-  (c3300-set-word #o024022 #o24236003)          ; "DC 3"
-  (c3300-set-word #o024023 #o03000052)          ; "300!"
+  (core-set-word #o024010 #o00000123)
+  (core-set-word #o024011 #o00000000)
+  (core-set-word #o024020 #o30254343)          ; "HELL"
+  (core-set-word #o024021 #o46736023)          ; "O, C"
+  (core-set-word #o024022 #o24236003)          ; "DC 3"
+  (core-set-word #o024023 #o03000052)          ; "300!"
   ;; Physical frame 9 (#o044000) data
-  (c3300-set-word #o044010 #o00000234)
-  (let ((steps (c3300-run 1000)))
+  (core-set-word #o044010 #o00000234)
+  (let ((steps (cpu-run 1000)))
     (declare (type u32 steps))
     (say 0 "steps " (udec steps)
          " stop " (udec (cdc48-stop *cpu*))
          " RELOC " (udec (cdc48-reloc *cpu*))
          " P " (udec (cdc48-pc *cpu*))
          " A " (udec (wrap 24 (aref (isa.cdc48::cdc48-r *cpu*) 0)))
-         " frame5sum " (udec (c3300-word #o024011))
+         " frame5sum " (udec (core-word #o024011))
          " len " (udec *tty-out-len*))
     (host-write-string "out ")
     (dotimes (i *tty-out-len*) (host-write-char (aref *tty-out* i)))))

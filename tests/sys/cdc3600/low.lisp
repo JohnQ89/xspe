@@ -2,7 +2,7 @@
 ;;;;            exercising OB switching, arithmetic, 18-bit Channel 2 console output and SLS halt.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :sys.cdc3600)
+(in-package :sys.cdc48)
 
 (declaim (type (simple-array u64 (10)) *bank0-words*))
 
@@ -20,18 +20,18 @@
       #o0000000000000012)))             ; 00011: '\n'
 
 (define-entry main "main" ()
-  (c3600-power-on 1 0 1 0)
+  (power-on 1 0 1 0)
   (setq *tty-host-echo* 0)
   (dotimes (i 10)
-    (c3600-set-word i (aref *bank0-words* i)))
+    (core-set-word i (aref *bank0-words* i)))
   ;; Bank 1 data & BCD message
-  (c3600-set-word #o100010 #o0000000000000123)
-  (c3600-set-word #o100011 #o0000000000000000)
-  (c3600-set-word #o100020 #o3025434346736023) ; "HELLO, C"
-  (c3600-set-word #o100021 #o2423600306000052) ; "DC 3600!"
+  (core-set-word #o100010 #o0000000000000123)
+  (core-set-word #o100011 #o0000000000000000)
+  (core-set-word #o100020 #o3025434346736023) ; "HELLO, C"
+  (core-set-word #o100021 #o2423600306000052) ; "DC 3600!"
   ;; Bank 2 data
-  (c3600-set-word #o200010 #o0000000000000234)
-  (let ((steps (c3600-run 1000)))
+  (core-set-word #o200010 #o0000000000000234)
+  (let ((steps (cpu-run 1000)))
     (declare (type u32 steps))
     (say 0 "steps " (udec steps)
          " stop " (udec (cdc48-stop *cpu*))
@@ -39,7 +39,7 @@
          " OB " (udec (cdc48-ob *cpu*))
          " P " (udec (ash (cdc48-pc *cpu*) -1))
          " A " (udec (aref (isa.cdc48::cdc48-r *cpu*) 0))
-         " bank1sum " (udec (c3600-word #o100011))
+         " bank1sum " (udec (core-word #o100011))
          " len " (udec *tty-out-len*))
     (host-write-string "out ")
     (dotimes (i *tty-out-len*) (host-write-char (aref *tty-out* i)))))

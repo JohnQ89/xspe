@@ -1,3 +1,3 @@
 ;; runs the entry of low.lisp under ctil --eval
-(in-package :sys.cdc1604)
+(in-package :sys.cdc48)
 #+ctil (main)

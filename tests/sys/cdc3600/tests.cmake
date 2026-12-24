@@ -7,7 +7,7 @@
 # - cdc3600_kit / cdc3600_cards / cdc3600_dump: runs multi-bank octal core images through the cdc3600 binary.
 if(XSPE_MACHINE STREQUAL "cdc3600")
     set(c3600_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c3600_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_CDC3600})
+    set(c3600_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_SYS_CDC48})
     xspe_eval_test(cdc3600_dev ${c3600_lisp} ${c3600_t}/dev.lisp)
     xspe_eval_test(cdc3600_low ${c3600_lisp} ${c3600_t}/low.lisp ${c3600_t}/run.lisp)
     xspe_lower_test(cdc3600_low ${c3600_lisp} ${c3600_t}/low.lisp)

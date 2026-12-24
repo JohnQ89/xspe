@@ -16,13 +16,11 @@ separated by whitespace, with `*` to the end of the line as a comment.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `cdc48` (`cdc1604`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
-| `files.cmake` | Load order for the machine's description |
-| `package.lisp` | `:sys.cdc1604` package and exports |
-| `io.lisp` | Six buffered I/O channels, `EXF`/`INT`/`OUT` equipment hooks, console typewriter (BCD/ASCII), paper tape |
-| `loader.lisp` | Octal 48-bit core image parser |
-| `loop.lisp` | Power-on reset, instruction step with concurrent channel transfer ticks, and run loop |
-| `main.lisp` | CLI options, octal register/memory dump, and executable kit entry |
+| `machine.cmake` | Selects `cdc48` (`cdc1604`), `XSPE_CDC48_IO OFF`, `lle` mode and the family |
+| `model.lisp` | The machine's row, `(define-cdc48-machine cdc1604 ...)` |
+
+The rest is the family's, [src/sys/cdc48](../cdc48/README.md): core, typewriter, paper tape, channels, the image's
+loader, the run and the options.
 
 ## What is described
 
@@ -40,21 +38,13 @@ separated by whitespace, with `*` to the end of the line as a comment.
 ## Options
 
 The options of every machine are in
-[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
-the machine's own.
+[docs/run.md](../../../docs/run.md#options-of-every-machine).
 
 <!-- modes -->
 Modes: `lle` (the only one: the program runs directly on the modelled CDC 1604 processor and I/O
 channels).
 
-<!-- options -->
-| Option | Default | |
-|---|---|---|
-| `--org ADDR` | 0 | word address of IMAGE's first word in decimal |
-| `--start ADDR` | `--org` | where execution starts in decimal |
-| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
-| `--input FILE` | none | paper tape reader input bytes |
-| `--dump ADDR` | none | at the end: print 8 48-bit words from ADDR in octal |
+The options are those of src/sys/cdc48 ([its README](../cdc48/README.md)), without `--bank` and `--cards`.
 
 ## Gaps
 

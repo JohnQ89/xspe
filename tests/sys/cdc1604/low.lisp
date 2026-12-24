@@ -1,7 +1,7 @@
 ;;;; low.lisp - CDC 1604 evaluated and lowered to C: runs hello octal core image with Channel 2 + OUT + SLS.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :sys.cdc1604)
+(in-package :sys.cdc48)
 
 (declaim (type (simple-array u64 (13)) *hello-words*))
 
@@ -22,17 +22,17 @@
       #o0000000000000012)))             ; 00014: '\n'
 
 (define-entry main "main" ()
-  (c1604-power-on 1 0 1)
+  (power-on 1 0 1)
   (setq *tty-host-echo* 0)
   (dotimes (i 13)
-    (c1604-set-word i (aref *hello-words* i)))
-  (let ((steps (c1604-run 1000)))
+    (core-set-word i (aref *hello-words* i)))
+  (let ((steps (cpu-run 1000)))
     (declare (type u32 steps))
     (say 0 "steps " (udec steps)
          " stop " (udec (cdc48-stop *cpu*))
          " P " (udec (ash (cdc48-pc *cpu*) -1))
          " A " (udec (aref (isa.cdc48::cdc48-r *cpu*) 0))
-         " sum " (udec (c1604-word #o11))
+         " sum " (udec (core-word #o11))
          " len " (udec *tty-out-len*))
     (host-write-string "out ")
     (dotimes (i *tty-out-len*) (host-write-char (aref *tty-out* i)))))

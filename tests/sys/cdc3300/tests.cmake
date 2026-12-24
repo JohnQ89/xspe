@@ -8,7 +8,7 @@
 # - cdc3300_kit / cdc3300_cards / cdc3300_dump: runs 24-bit octal core images through the cdc3300 binary.
 if(XSPE_MACHINE STREQUAL "cdc3300")
     set(c3300_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c3300_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_CDC3300})
+    set(c3300_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_SYS_CDC48})
     xspe_eval_test(cdc3300_dev ${c3300_lisp} ${c3300_t}/dev.lisp)
     xspe_eval_test(cdc3300_low ${c3300_lisp} ${c3300_t}/low.lisp ${c3300_t}/run.lisp)
     xspe_lower_test(cdc3300_low ${c3300_lisp} ${c3300_t}/low.lisp)

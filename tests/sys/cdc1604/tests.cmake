@@ -7,7 +7,7 @@
 # - cdc1604_kit / cdc1604_echo / cdc1604_dump: runs octal core images through the cdc1604 binary.
 if(XSPE_MACHINE STREQUAL "cdc1604")
     set(c1604_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c1604_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_CDC1604})
+    set(c1604_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_CDC48} ${XSPE_SYS_CDC48})
     xspe_eval_test(cdc1604_dev ${c1604_lisp} ${c1604_t}/dev.lisp)
     xspe_eval_test(cdc1604_low ${c1604_lisp} ${c1604_t}/low.lisp ${c1604_t}/run.lisp)
     xspe_lower_test(cdc1604_low ${c1604_lisp} ${c1604_t}/low.lisp)

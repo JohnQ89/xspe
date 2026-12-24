@@ -20,13 +20,11 @@ placement and `*` to the end of the line as a comment.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `cdc48` (`cdc3300`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
-| `files.cmake` | Load order for the machine's description |
-| `package.lisp` | `:sys.cdc3300` package and exports |
-| `io.lisp` | 262K 24-bit core helpers, PIF relocation & OB/IB bank control, six 18-bit buffered data channels, typewriter, paper tape and card reader |
-| `loader.lisp` | Multi-page octal 24-bit core image parser (`@OOOOOO` 18-bit origins) |
-| `loop.lisp` | Power-on reset, instruction step with concurrent data channel ticks, and `lib:run-until-frame-end` run loop |
-| `main.lisp` | CLI options, octal PIF/bank/register/memory dump, and executable kit entry |
+| `machine.cmake` | Selects `cdc48` (`cdc3300`), `XSPE_CDC48_IO OFF`, `lle` mode and the family |
+| `model.lisp` | The machine's row, `(define-cdc48-machine cdc3300 ...)` |
+
+The rest is the family's, [src/sys/cdc48](../cdc48/README.md): core, typewriter, paper tape, cards, channels, the image's
+loader, the run and the options.
 
 ## What is described
 
@@ -36,7 +34,7 @@ placement and `*` to the end of the line as a comment.
   distinct lower-3000 opcode table (jumps, return jump, conditional jumps, index skip/jump, 24/48-bit
   shifts, immediate enter/increase, 24-bit add/sub/replace/multiply/divide, logical, storage test and
   search, 6-bit character load/store `LCH`/`SCH`, `INP`/`OUT`/`EXF`/`SLS`).
-- **262K 24-bit core & Page Index File (`io.lisp`, `state.lisp`):** 262,144 x 24-bit words
+- **262K 24-bit core & Page Index File (`src/sys/cdc48/io.lisp`, `state.lisp`):** 262,144 x 24-bit words
   (128 x 2,048-word physical frames, 18-bit physical address space stored big-endian in 32-bit slots).
   In paged mode (`EXF 0, #o0140`), the 4-bit logical page number selects one of 16 Page Index File
   entries (`EXF 0, #o0120`–`#o0137` loaded from `A`: bits 6..0 physical 2K frame, bit 7 write-protect,
@@ -57,23 +55,13 @@ placement and `*` to the end of the line as a comment.
 ## Options
 
 The options of every machine are in
-[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
-the machine's own.
+[docs/run.md](../../../docs/run.md#options-of-every-machine).
 
 <!-- modes -->
 Modes: `lle` (the only one: programs run directly on the modelled CDC 3300 24-bit processor, Page
 Index File and data channels).
 
-<!-- options -->
-| Option | Default | |
-|---|---|---|
-| `--org ADDR` | 0 | 18-bit word address of IMAGE's first word in decimal |
-| `--start ADDR` | low 15 bits of `--org` | 15-bit logical word address where execution starts |
-| `--bank N` | 0 | initial Instruction/Operand bank 0–7 |
-| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
-| `--input FILE` | none | paper tape reader input bytes |
-| `--cards FILE` | none | card reader input deck bytes |
-| `--dump ADDR` | none | at the end: print 8 24-bit words from 18-bit ADDR in octal |
+The options are those of src/sys/cdc48 ([its README](../cdc48/README.md)).
 
 ## Gaps
 

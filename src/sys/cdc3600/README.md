@@ -19,17 +19,15 @@ placement and `*` to the end of the line as a comment.
 
 | File | Role |
 |---|---|
-| `machine.cmake` | Selects `cdc48` (`cdc3600`), `XSPE_CDC48_IO OFF`, `lle` mode, and binary entry |
-| `files.cmake` | Load order for the machine's description |
-| `package.lisp` | `:sys.cdc3600` package and exports |
-| `io.lisp` | 262K banked core helpers, OB/IB & bounds control, six 18-bit buffered data channels, typewriter, paper tape and card reader |
-| `loader.lisp` | Multi-bank octal 48-bit core image parser (`@OOOOOO` 18-bit origins) |
-| `loop.lisp` | Power-on reset, instruction step with concurrent data channel ticks, and `lib:run-until-frame-end` run loop |
-| `main.lisp` | CLI options, octal bank/register/memory dump, and executable kit entry |
+| `machine.cmake` | Selects `cdc48` (`cdc3600`), `XSPE_CDC48_IO OFF`, `lle` mode and the family |
+| `model.lisp` | The machine's row, `(define-cdc48-machine cdc3600 ...)` |
+
+The rest is the family's, [src/sys/cdc48](../cdc48/README.md): core, typewriter, paper tape, cards, channels, the image's
+loader, the run and the options.
 
 ## What is described
 
-- **Banked core storage (`src/isa/cdc48/model/cdc3600.lisp`, `io.lisp`):** 262,144 x 48-bit words
+- **Banked core storage (`src/isa/cdc48/model/cdc3600.lisp`, `src/sys/cdc48/io.lisp`):** 262,144 x 48-bit words
   in 8 banks of 32,768 words (18-bit physical address space, stored big-endian as 64-bit slots).
   Instruction fetches read through the 3-bit Instruction Bank Register (`IB`); data operands and
   indirect chains read/write through the 3-bit Operand Bank Register (`OB`).
@@ -55,23 +53,13 @@ placement and `*` to the end of the line as a comment.
 ## Options
 
 The options of every machine are in
-[docs/run.md](../../../docs/run.md#options-of-every-machine). This page has
-the machine's own.
+[docs/run.md](../../../docs/run.md#options-of-every-machine).
 
 <!-- modes -->
 Modes: `lle` (the only one: programs run directly on the modelled CDC 3600 banked processor and
 data channels).
 
-<!-- options -->
-| Option | Default | |
-|---|---|---|
-| `--org ADDR` | 0 | 18-bit word address of IMAGE's first word in decimal |
-| `--start ADDR` | low 15 bits of `--org` | 15-bit word offset within `--bank` where execution starts |
-| `--bank N` | 0 | initial Instruction/Operand bank 0–7 |
-| `--keys N` | 1 | console switches: bits 0–2 jump keys 1–3, bits 3–5 stop keys 1–3 |
-| `--input FILE` | none | paper tape reader input bytes |
-| `--cards FILE` | none | card reader input deck bytes |
-| `--dump ADDR` | none | at the end: print 8 48-bit words from 18-bit ADDR in octal |
+The options are those of src/sys/cdc48 ([its README](../cdc48/README.md)).
 
 ## Gaps
 
