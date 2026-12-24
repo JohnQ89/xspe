@@ -281,6 +281,7 @@ if(NOT WIN32 AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent $<TARGET_FILE:xcc>
                 ${cbcaot_lib_xcc_flags} ${extra} -c ${src} -o ${obj}
             DEPENDS xcc ${src} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h
             COMMENT "xcc (R2): ${tag}.c -> ${tag}.o"
             VERBATIM)
         list(APPEND cbcaot_lib_xcc_objs ${obj})
@@ -370,6 +371,7 @@ if(XSPE_XCC_A64_CC)
             ${cbcaot_gen}/cbcaot_rt_a64.o ${cbcaot_gen}/linux_rt_a64.o
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.c
             ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h
         COMMENT "cbcaot: cbcaot_exe_a64, freestanding AArch64 runtime (X1), by ${XSPE_XCC_A64_CC}"
         VERBATIM)
     add_custom_target(cbcaot_a64_runtime DEPENDS ${cbcaot_gen}/cbcaot_exe_a64)
@@ -389,6 +391,7 @@ if(XSPE_XCC_A64_CC)
             -o ${cbcaot_gen}/libcbcaot_lib_a64.so
             ${cbcaot_gen}/cbcaot_rt_a64_pic.o ${cbcaot_a64_so_srcs} ${xa_xcc_libs}
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${cbcaot_a64_so_srcs} ${xspe_rt}/unix/unix.c ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h
         COMMENT "cbcaot: libcbcaot_lib_a64.so, the shared runtime of AArch64 --shared libraries, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
     add_custom_target(cbcaot_a64_shared_runtime DEPENDS ${cbcaot_gen}/libcbcaot_lib_a64.so)
@@ -450,6 +453,7 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
         COMMAND ${wcc} ${wflags} -Wl,--image-base,0x70000000 -Wl,-s -o ${cbcaot_gen}/${exe_bin}
             ${cbcaot_gen}/cbcaot_rt_${slug}.o ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def -lws2_32 -lwinmm
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h
             ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def
         COMMENT "cbcaot: ${exe_bin}, Windows PE32+ runtime (${slug}), by ${cc_str}"
         VERBATIM)

@@ -381,6 +381,8 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 	return r;
 }
 
+#include "ways.h"
+
 /* ---- Linux constants ---- */
 #define L_AT_FDCWD          (-100)
 #define L_AT_SYMLINK_NOFOL  0x100
@@ -483,6 +485,27 @@ static void rt_err_hex(uint64_t v)
 		char c = b[--i];
 		rt_write_all(2, &c, 1);
 	}
+}
+
+/* WHAT and the number V in hex */
+static void rt_err_at(const char *what, uint64_t v)
+{
+	rt_err(what);
+	rt_err(" 0x");
+	rt_err_hex(v);
+}
+
+/* WHAT and why, the line's end: R is a system call's result, the kernel's error below 0 */
+static void rt_err_no(const char *what, int64_t r)
+{
+	rt_err(what);
+	if (r < 0) {
+		rt_err(": error ");
+		rt_err_u64((uint64_t)-r);
+	} else {
+		rt_err(": the kernel gave another address");
+	}
+	rt_err("\n");
 }
 
 static inline uint32_t rt_xchg32_acq(uint32_t *p, uint32_t v)
@@ -840,7 +863,6 @@ __asm__(".text\n"
 	"	add $120, %rsp\n"
 	"	ret\n"
 	".size cbc_aot_enter, .-cbc_aot_enter\n");
-#define WAY_BYTES 16u
 #elif defined(__aarch64__)
 __asm__(".text\n"
 	".p2align 4\n"
@@ -864,7 +886,6 @@ __asm__(".text\n"
 	"	ldp x29, x30, [sp], #128\n"
 	"	ret\n"
 	".size cbc_aot_enter, .-cbc_aot_enter\n");
-#define WAY_BYTES 32u
 #elif defined(__riscv) && __riscv_xlen == 64
 __asm__(".text\n"
 	".p2align 4\n"
@@ -899,7 +920,6 @@ __asm__(".text\n"
 	"	addi sp, sp, 128\n"
 	"	ret\n"
 	".size cbc_aot_enter, .-cbc_aot_enter\n");
-#define WAY_BYTES 32u
 #endif
 
 /* ---- image loader & ways_in ---- */
@@ -947,7 +967,7 @@ static int ways_in(uint64_t base, uint64_t after)
 	uint64_t room = (WAY_BYTES * n + 4095) & ~(uint64_t)4095;
 	uint64_t pages = (code + 4095) & ~(uint64_t)4095;
 	const uint8_t *d = (const uint8_t *)&cbc_aot_fns[1];
-	int64_t mr;
+	int64_t mr, r;
 	uint64_t *slot, i;
 
 	if (n == 0)
@@ -956,67 +976,44 @@ static int ways_in(uint64_t base, uint64_t after)
 	if (rt_mmap_err(mr) || (uint64_t)mr != after) {
 		if (!rt_mmap_err(mr))
 			lsys2(LNR_munmap, (long)mr, (long)room);
-		rt_err("cbcaot: the slots of functions a host may call do not map after the image\n");
+		rt_err_at("cbcaot: the slots of the functions a host may call,", room);
+		rt_err_at(" bytes, do not map at", after);
+		rt_err_no(", after the image", mr);
 		return -1;
 	}
 	slot = (uint64_t *)(uintptr_t)mr;
 	for (i = 0; i < n; i++, d = desc_next(d)) {
 		uint64_t pc;
-		int64_t disp;
-		uint8_t *at;
 		memcpy(&pc, d, 8);
-#if defined(__x86_64__)
-		disp = (int64_t)((uint64_t)(uintptr_t)&slot[2 * i] - (pc + 6));
-		if (pc < base || pc - base >= code || (pc & 7) != 0 || disp != (int32_t)disp)
-			return -1;
-		at = (uint8_t *)(uintptr_t)pc;
-		{
-			int32_t d32 = (int32_t)disp;
-			slot[2 * i] = (uint64_t)(uintptr_t)cbc_aot_enter;
-			slot[2 * i + 1] = (uint64_t)(uintptr_t)d;
-			at[0] = 0xFF;
-			at[1] = 0x15;
-			memcpy(at + 2, &d32, 4);
-		}
-#elif defined(__riscv) && __riscv_xlen == 64
-		disp = (int64_t)((uint64_t)(uintptr_t)&slot[4 * i] - pc);
 		if (pc < base || pc - base >= code || (pc & 7) != 0 ||
-		    disp < -((int64_t)1 << 31) || disp >= ((int64_t)1 << 31) - 0x800)
+		    way_in(&slot[WAY_BYTES / 8 * i], pc, (uint64_t)(uintptr_t)cbc_aot_enter, (uint64_t)(uintptr_t)d) != 0) {
+			rt_err("cbcaot: the function ");
+			rt_err((const char *)d + 8 + rt_strlen((const char *)d + 8) + 1);
+			rt_err_at(" at", pc);
+			rt_err_at(" is no word of the code from", base);
+			rt_err_at(" to", base + code);
+			rt_err_at(" within " WAY_REACH " of its way in at", (uint64_t)(uintptr_t)&slot[WAY_BYTES / 8 * i]);
+			rt_err("\n");
 			return -1;
-		at = (uint8_t *)(uintptr_t)pc;
-		{
-			uint32_t stub[4] = {0x00000317u, 0x01033283u, 0x00028067u, 0x00000013u};
-			uint32_t hi20 = ((uint32_t)(disp + 0x800) >> 12) & 0xFFFFFu;
-			uint32_t lo12 = (uint32_t)disp & 0xFFFu;
-			uint32_t patch[2] = {0x00000317u | (hi20 << 12), 0x00030067u | (lo12 << 20)};
-			memcpy(&slot[4 * i], stub, 16);
-			slot[4 * i + 2] = (uint64_t)(uintptr_t)cbc_aot_enter;
-			slot[4 * i + 3] = (uint64_t)(uintptr_t)d;
-			memcpy(at, patch, 8);
 		}
-#else
-		disp = (int64_t)((uint64_t)(uintptr_t)&slot[4 * i] - pc);
-		if (pc < base || pc - base >= code || (pc & 7) != 0 || disp >= (1 << 27) || disp < -(1 << 27))
-			return -1;
-		at = (uint8_t *)(uintptr_t)pc;
-		{
-			uint32_t stub[4] = {0x10000011u, 0xF9400A30u, 0xD61F0200u, 0xD503201Fu};
-			uint32_t b = 0x14000000u | ((uint32_t)(disp >> 2) & 0x03FFFFFFu);
-			memcpy(&slot[4 * i], stub, 16);
-			slot[4 * i + 2] = (uint64_t)(uintptr_t)cbc_aot_enter;
-			slot[4 * i + 3] = (uint64_t)(uintptr_t)d;
-			memcpy(at, &b, 4);
-		}
-#endif
+		/* the stub and the word written over are code: the instruction cache must see them */
+		rt_clear_cache(&slot[WAY_BYTES / 8 * i], &slot[WAY_BYTES / 8 * i + 2]);
+		rt_clear_cache((void *)(uintptr_t)pc, (void *)(uintptr_t)(pc + 8));
 	}
-#if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
-	rt_clear_cache((char *)(uintptr_t)mr, (char *)(uintptr_t)mr + WAY_BYTES * n);
-	rt_clear_cache((char *)(uintptr_t)base, (char *)(uintptr_t)(base + code));
-#endif
-	if (lsys3(LNR_mprotect, (long)mr, (long)room, WAY_BYTES == 16 ? L_PROT_READ : L_PROT_READ | L_PROT_EXEC) != 0)
+	r = lsys3(LNR_mprotect, (long)mr, (long)room, WAY_BYTES == 16 ? L_PROT_READ : L_PROT_READ | L_PROT_EXEC);
+	if (r != 0) {
+		rt_err_at("cbcaot: the ways in at", (uint64_t)mr);
+		rt_err_at(",", room);
+		rt_err_no(" bytes, do not become read-only", r);
 		return -1;
-	if (lsys3(LNR_mprotect, (long)base, (long)pages, L_PROT_READ | L_PROT_EXEC) != 0)
+	}
+	r = lsys3(LNR_mprotect, (long)base, (long)pages, L_PROT_READ | L_PROT_EXEC);
+	if (r != 0) {
+		rt_err_at("cbcaot: the image's code at", base);
+		rt_err_at(",", pages);
+		rt_err_no(" bytes, does not become executable", r);
 		return -1;
+	}
 	return 0;
 }
 
@@ -1035,10 +1032,12 @@ static void load_image(void)
 	bss = cbc_aot_desc[4];
 	size = (8 * words + bss + 4095) & ~(uint64_t)4095;
 	fd = image_memfd();
-	if (fd < 0 || lsys2(LNR_ftruncate, fd, (long)size) != 0) {
+	m = fd < 0 ? fd : lsys2(LNR_ftruncate, fd, (long)size);
+	if (m != 0) {
 		if (fd >= 0)
 			lsys1(LNR_close, fd);
-		rt_err("cbcaot: cannot allocate image memfd\n");
+		rt_err_at("cbcaot: the image's memory of", size);
+		rt_err_no(" bytes", m);
 		return;
 	}
 	m = rt_mmap(base, size, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED | L_MAP_FIXED_NOREPL, fd, 0);
@@ -1046,16 +1045,18 @@ static void load_image(void)
 		if (!rt_mmap_err(m))
 			lsys2(LNR_munmap, (long)m, (long)size);
 		lsys1(LNR_close, fd);
-		rt_err("cbcaot: the image's bytes at its base 0x");
-		rt_err_hex(base);
-		rt_err(" do not map there\n");
+		rt_err_at("cbcaot: the image's", size);
+		rt_err_at(" bytes at its base", base);
+		rt_err_no(" do not map there", m);
 		return;
 	}
 	h = rt_mmap((uint64_t)(uintptr_t)cbc_aot_home, size, L_PROT_READ | L_PROT_WRITE,
 		    L_MAP_SHARED | L_MAP_FIXED, fd, 0);
 	image_fd = fd;
 	if (rt_mmap_err(h) || (uint64_t)h != (uint64_t)(uintptr_t)cbc_aot_home) {
-		rt_err("cbcaot: the image's bytes over its home do not map\n");
+		rt_err_at("cbcaot: the image's", size);
+		rt_err_at(" bytes over its home at", (uint64_t)(uintptr_t)cbc_aot_home);
+		rt_err_no(" do not map", h);
 		return;
 	}
 	memcpy((void *)(uintptr_t)m, cbc_aot_image, (size_t)(8 * words));

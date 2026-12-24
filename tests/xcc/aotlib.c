@@ -8,7 +8,8 @@
  * which the host calls (as a kit hands its recompiler the steps its blocks call): a static one, one from a
  * table in the data, one of floating arguments, one the host keeps and calls from a thread of its own and
  * gives back, one whose loop goes back to a division (the interpreter's step), and the last function of the
- * code, an empty one; two pointers to one function are equal on both sides.
+ * code, an empty one; two pointers to one function are equal on both sides. Those calls go by the ways in after
+ * the image (tools/cbcaot/ways.h), which aot_far puts past the 128 MiB that an AArch64 b reaches.
  * Built with AOT_NO_WAY it gives one of seven integer arguments, which the host's call must refuse by name. */
 extern int host_counter;
 int host_twice(int x);
@@ -36,6 +37,7 @@ long aot_swapped(void);
 unsigned aot_bits(void);
 
 static __thread int tls_count = 5;
+static volatile char aot_far[160 << 20];
 
 /* nothing reaches it: not lowered, so the host thread-local it names need not exist */
 static int
@@ -129,6 +131,7 @@ unsigned aot_bits(void) { return bits; }
 void
 kit_main(void)
 {
+	aot_far[sizeof aot_far - 1] = 1;
 	if (ctor_ran != 42)
 		host_say("ctor-missing", ctor_ran);
 	host_say("twice", host_twice(21));

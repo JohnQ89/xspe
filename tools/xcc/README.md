@@ -707,9 +707,12 @@ host's recompiler in the x86 one's place.
   linked static at 0x70000000 by `XSPE_XCC_A64_CC`, an AArch64 C compiler
   with its C library (the NDK's `aarch64-linux-android30-clang`, whose
   bionic `libc.a` makes an executable that also runs on Linux; lld places it
-  by `--image-base`, GNU ld by `-Ttext-segment`). `runtime.c`'s way in for
-  a host is a `B` over the function's first word to a stub (`adr x17`,
-  `ldr x16`, `br x16`) that enters `cbc_aot_enter` with the descriptor.
+  by `--image-base`, GNU ld by `-Ttext-segment`). The way in for a host
+  (`tools/cbcaot/ways.h`, for `runtime.c` and `linux_rt.c`) is `ADRP x17`
+  and `BR x17` over the function's first word, both of its 4-byte halves,
+  to a stub after the image (`ldr x16`, `br x16`) that enters
+  `cbc_aot_enter` with the descriptor: 4 GiB, a page a function. A `B` alone
+  reaches 128 MiB, less than ctil's `.bss` or a large kit's code.
 - `xcc_a64_exehead` makes `tests/xcc/exec.c` for AArch64 and checks its
   headers; with `XSPE_XCC_A64_RUN`, a command that runs an AArch64
   executable (`tests/xcc/a64run-adb.sh SERIAL` over adb, or

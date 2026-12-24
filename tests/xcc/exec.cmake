@@ -5,7 +5,8 @@
 # (cbcaot_a64, N3 and N6), run by the command RUN (a list: tests/xcc/a64run-adb.sh SERIAL, qemu-aarch64), or with
 # no RUN only made and its headers checked.
 # cmake -DXCC=... -DSRC=tests/xcc/exec.c [-DSTART=tests/xcc/start.c] [-DDATAPAGE=tests/xcc/datapage.c]
-#     [-DPOSIX=tests/xcc/process.c] [-DXCC_TARGET=aarch64-aapcs [-DRUN=...]] -DOUT=... -P exec.cmake
+#     [-DFARBSS=tests/xcc/farbss.c] [-DPOSIX=tests/xcc/process.c] [-DXCC_TARGET=aarch64-aapcs [-DRUN=...]]
+#     -DOUT=... -P exec.cmake
 cmake_minimum_required(VERSION 3.28)
 set(t)
 set(machine 3e00)
@@ -66,6 +67,19 @@ if(DATAPAGE)
     set(want "datapage: 43 42\n")
     if(NOT rc EQUAL 0 OR NOT o STREQUAL want OR NOT e STREQUAL "")
         message(FATAL_ERROR "${OUT}-datapage ended with ${rc} (want 0), and printed:\n${o}${e}(want ${want})")
+    endif()
+endif()
+# the ways in to the functions past a large .bss (tests/xcc/farbss.c), more than 128 MiB from the code
+if(FARBSS)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} ${t} -o ${OUT}-farbss ${FARBSS}
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc ${t} -o of ${FARBSS} ended with ${rc}:\n${o}${e}")
+    endif()
+    execute_process(COMMAND ${RUN} ${OUT}-farbss OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    set(want "farbss: 0123 7\n")
+    if(NOT rc EQUAL 0 OR NOT o STREQUAL want OR NOT e STREQUAL "")
+        message(FATAL_ERROR "${OUT}-farbss ended with ${rc} (want 0), and printed:\n${o}${e}(want ${want})")
     endif()
 endif()
 # the calls of a process (B3 to B9, tests/xcc/process.c): in a directory of its own, which it lists
