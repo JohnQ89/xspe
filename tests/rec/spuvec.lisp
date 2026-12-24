@@ -404,6 +404,35 @@
                               `(check-float-edges ,(apply #'isa-encode 'spu name :rt 4 :ra 4 :rb 5 rc)
                                                   ,(format nil "~A, rt = ra" n)))))))
 
+(defun check-states (insn what)
+  "INSN from 400 states, every register a random word, against the interpreter"
+  (declare (type u32 insn))
+  (let ((bad 0) (guarded 0))
+    (declare (type u32 bad guarded))
+    (dotimes (i 400)
+      (let ((r (check insn (+ 10000 i))))
+        (declare (type u32 r))
+        (cond ((= r 0) (setq bad (+ bad 1))) ((= r 2) (setq guarded (+ guarded 1))))))
+    (host-write-string what) (host-write-string ", 400 random states: ")
+    (if (and (= bad 0) (= guarded 0))
+        (host-write-string "same")
+        (progn (host-write-dec bad) (host-write-string " DIFFERENT, ")
+               (host-write-dec guarded) (host-write-string " not native")))
+    (host-newline)
+    (unless (and (= bad 0) (= guarded 0)) (setq *fails* (+ *fails* 1)))))
+
+(defmacro check-float-states ()
+  "each instruction of the float run, a conversion at three scales. The plans of most take 256-bit registers on a
+   host with AVX-512VL, where three samples (CHECK-COVERED) would say little"
+  `(progn
+     ,@(loop for x in *tilings*
+             unless (eq (car x) 'isa.spu::stqd)
+               append (loop for i8 in (if (member 'isa.spu::i8 (mapcar #'first (insn-fields (find-insn 'spu (car x)))))
+                                          '(155 150 40)
+                                          '(nil))
+                            collect `(check-states ,(apply #'isa-encode 'spu (car x) :rt 3 :ra 4 :rb 5 :rc 6 (if i8 (list :i8 i8) nil))
+                                                   ,(format nil "~(~A~)~@[, i8 ~D~]" (car x) i8))))))
+
 (defmacro say-unfit ()
   `(progn (host-write-string ,(format nil "covered by isel, no variant fits the scratch registers: ~D~{ ~(~A~)~}"
                                       (length *unfit*) *unfit*))
@@ -531,7 +560,8 @@
    (progn
      (check-mutants ((isa.spu::fm isa.spu::fa) (isa.spu::fa isa.spu::fs) (isa.spu::fs isa.spu::fm)
                      (isa.spu::fma isa.spu::fms) (isa.spu::fms isa.spu::fnms) (isa.spu::fnms isa.spu::fma)))
-     (check-floats))
+     (check-floats)
+     (check-float-states))
    (progn
      (check-mutants ((isa.spu::dfa isa.spu::dfs) (isa.spu::dfm isa.spu::dfa) (isa.spu::dfma isa.spu::dfnma)
                      (isa.spu::dfceq isa.spu::dfcgt) (isa.spu::dfcgt isa.spu::dfcmgt)))

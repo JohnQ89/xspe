@@ -4,6 +4,10 @@ fm: 3 of 3 same
 fma: 3 of 3 same
 fms: 3 of 3 same
 fnms: 3 of 3 same
+frest: 3 of 3 same
+frsqest: 3 of 3 same
+csflt: 3 of 3 same
+cuflt: 3 of 3 same
 fm recompiled against fa interpreted: differs
 fa recompiled against fs interpreted: differs
 fs recompiled against fm interpreted: differs
@@ -28,6 +32,20 @@ fms, rt = ra, 256 pairs of edge lanes in 64 runs: same
 fnms, 256 pairs of edge lanes in 64 runs: same
 fnms, ra = rb, 256 pairs of edge lanes in 64 runs: same
 fnms, rt = ra, 256 pairs of edge lanes in 64 runs: same
+fa, 400 random states: same
+fs, 400 random states: same
+fm, 400 random states: same
+fma, 400 random states: same
+fms, 400 random states: same
+fnms, 400 random states: same
+frest, 400 random states: same
+frsqest, 400 random states: same
+csflt, i8 155, 400 random states: same
+csflt, i8 150, 400 random states: same
+csflt, i8 40, 400 random states: same
+cuflt, i8 155, 400 random states: same
+cuflt, i8 150, 400 random states: same
+cuflt, i8 40, 400 random states: same
 covered by isel, no variant fits the scratch registers: 0
 block end, FPSCR all ones: ran 1, pc 00104, npc 00104, FPSCR low word FFFFFFFF, same
 failures: 0

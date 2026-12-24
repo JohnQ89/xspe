@@ -11,4 +11,5 @@
                      (lambda ()
                        (auto-pair-search 'isa.spu::spu :x86
                                          :names (list 'isa.spu::fm 'isa.spu::fa 'isa.spu::fs 'isa.spu::fma 'isa.spu::fms
-                                                      'isa.spu::fnms))))))
+                                                      'isa.spu::fnms 'isa.spu::frest 'isa.spu::frsqest
+                                                      'isa.spu::csflt 'isa.spu::cuflt))))))
