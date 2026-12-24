@@ -172,27 +172,16 @@ lhu value: proved
 lw address: proved
 lw value: proved
 r3000a -> x86-64, loads: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
-r3000a -> x86-64: 71 of 115 instructions with a proved plan (98 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 44 refused
-  8 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-NC): ncs nct nccs ncct ncds ncdt cc cdp
+r3000a -> x86-64: 73 of 115 instructions with a proved plan (100 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 42 refused
+  15 past the effort budget of 1000000 search steps: rtps rtpt mvmva dpcs dpct intpl dcpl ncs nct nccs ncct ncds ncdt cc cdp
+  7 no covering: the host's tiles cover none of its cases: nclip avsz3 avsz4 sqr op gpf gpl
   4 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc0f bc0t
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sw swl swr swc2
-  3 no case: a write it cannot take: (:EFFECT ISA.MIPS:GTE-WRITE): mtc2 ctc2 lwc2
-  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-DPC): dpcs dpct
-  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-AVSZ): avsz3 avsz4
-  2 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-RTP): rtps rtpt
-  2 no case: a write it cannot take: (:EFFECT ISA.MIPS:GTE-READ): mfc2 cfc2
+  2 no case: two writes to register file slots that may alias: mtc2 ctc2
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-LFV): lwl lwr
+  2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw lwc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ16): lh lhu
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ8): lb lbu
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-DCPL): dcpl
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-INTPL): intpl
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-GPL): gpl
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-GPF): gpf
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-OP): op
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-SQR): sqr
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-MVMVA): mvmva
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::GTE-NCLIP): nclip
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE8): sb
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lw
 [exit 0]
