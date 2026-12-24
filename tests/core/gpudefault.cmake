@@ -69,6 +69,10 @@ check_case(android-native-vk      vk     android Linux   native ${sys_amd}   ${n
 check_case(android-native-sw      sw     android Linux   native ${sys_amd}   ${no_kgsl}   OFF OFF OFF "${ps3_gpus}" "${ps3_guests}" "")
 check_case(dos-native-sw          sw     dos     Linux   native ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps3_gpus}" "${ps3_guests}" "")
 
+# A Windows kit cross built on Linux: nothing of this machine counts (its AMD GPU, its Vulkan)
+check_case(win32-cross-native     sw     win32   Linux   native ${sys_amd}   ${fake_kgsl} ON  OFF OFF "${ps3_gpus}" "${ps3_guests}" "")
+check_case(win32-cross-dynamic    sw     win32   Linux   dynamic ${sys_amd}  ${no_kgsl}   ON  OFF OFF "${ps3_gpus}" "${ps3_guests}" "")
+
 # CI / dynamic / baseline builds: widest coverage per platform (never single-vendor raw GPU)
 check_case(linux-ci-dynamic       vk     unix    Linux   dynamic        ${sys_amd}   ${fake_kgsl} ON  OFF OFF "${ps3_gpus}" "${ps3_guests}" "")
 check_case(linux-ci-desktop       vk     unix    Linux   vk-1.3-desktop ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps3_gpus}" "${ps3_guests}" "")

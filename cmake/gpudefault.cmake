@@ -134,6 +134,11 @@ function(xspe_default_gpu out why platform system gpu_model sysfs_dir kgsl_dev
     if(platform STREQUAL "dos")
         set(pick sw)
         set(reason "MS-DOS direct VBE display")
+    elseif(platform STREQUAL "win32")
+        # a kit for Windows built elsewhere: this machine's GPUs and libraries say nothing of it, and it has no
+        # Vulkan (cmake/switch.cmake)
+        set(pick sw)
+        set(reason "a Windows kit: no Vulkan, and no probe of the machine it runs on")
     elseif(platform STREQUAL "lv2")
         set(pick sw)
         set(reason "the PS3's RSX is no GPU host yet, docs/ps3-host.md")
