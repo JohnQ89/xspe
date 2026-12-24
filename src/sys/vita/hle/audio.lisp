@@ -40,7 +40,6 @@
 
 (defconstant +insns-per-frame+ 9250)        ; 444000000 / 48000
 (defconstant +mix-frames+ 131072)           ; the ring: 2.7 s at 48 kHz
-(defconstant +mix-stage+ (+ +kdata-base+ #x500000))   ; a block of 256 stereo f32 for the sink
 
 (defmacro define-port-table (&rest names)
   `(progn (declaim (type (simple-array u32 (8)) ,@names))
@@ -49,14 +48,13 @@
 (define-port-table *ao-open* *ao-type* *ao-len* *ao-freq* *ao-mode* *ao-vol-l* *ao-vol-r* *ao-phase*)
 (declaim (type (simple-array u64 (8)) *ao-next*)
          (type (simple-array (signed-byte 32) (131072)) *mix-l* *mix-r*)
-         (type u64 *mix-sent* *mix-frames-in* *mix-periods*)
+         (type u64 *mix-sent* *mix-frames-in*)
          (type u32 *ai-open* *ai-grain* *ai-freq*) (type u64 *ai-next*))
 (defparameter *ao-next* (make-array 8 :element-type 'u64 :initial-element 0))   ; the frame its queue ends at
 (defparameter *mix-l* (make-array 131072 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *mix-r* (make-array 131072 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *mix-sent* 0)            ; the frames sent to the sink (all before it played)
 (defparameter *mix-frames-in* 0)       ; the ports' frames mixed
-(defparameter *mix-periods* 0)
 (defparameter *ai-open* 0)
 (defparameter *ai-grain* 0)
 (defparameter *ai-freq* 0)
@@ -64,18 +62,18 @@
 
 (defun audio-frame () "the 48 kHz frame playing now" (floor *cpu-insns* +insns-per-frame+))
 
+;; the mixed frames, 48 kHz, to the host's sink
+(define-sound-out mix-out (:rate 48000) (:full 32768))
+
 (defun mix-flush ()
-  "the frames that have played, 256 at a time, to the host's sink (as f32, -1 to 1), cleared"
+  "the frames that have played, 256 at a time, held to 16 bits, to the host's sink, cleared"
   (let ((now (audio-frame)))
     (loop while (<= (+ *mix-sent* 256) now) do
       (dotimes (i 256)
         (let ((k (mod (+ *mix-sent* i) +mix-frames+)))
-          (mem-write 32 (+ +mix-stage+ (* 8 i)) (f32-bits (/ (float (max -32768 (min 32767 (aref *mix-l* k))) 1.0) 32768.0)))
-          (mem-write 32 (+ +mix-stage+ (* 8 i) 4) (f32-bits (/ (float (max -32768 (min 32767 (aref *mix-r* k))) 1.0) 32768.0)))
+          (mix-out (max -32768 (min 32767 (aref *mix-l* k))) (max -32768 (min 32767 (aref *mix-r* k))))
           (setf (aref *mix-l* k) 0 (aref *mix-r* k) 0)))
-      (host-audio-block 0 +mix-stage+ 2 #x3F800000)
-      (host-audio-period *mix-periods*)
-      (setq *mix-periods* (+ *mix-periods* 1) *mix-sent* (+ *mix-sent* 256))))
+      (setq *mix-sent* (+ *mix-sent* 256))))
   nil)
 
 (defun freq-ok (f)
@@ -198,5 +196,5 @@
 
 (defun audio-say ()
   "--log 2: the frames the ports gave and the sink took"
-  (say 2 "audio: " (udec *mix-frames-in*) " frames mixed, " (udec *mix-sent*) " sent in " (udec *mix-periods*) " blocks")
+  (say 2 "audio: " (udec *mix-frames-in*) " frames mixed, " (udec *mix-sent*) " sent in " (udec *sound-periods*) " blocks")
   nil)
