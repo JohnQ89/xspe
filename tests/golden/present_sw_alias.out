@@ -12,5 +12,9 @@ ok    a draw, the depth's write on, there: DEPTH
 ok    a draw, the depth's stencil on, there: DEPTH
 ok    colour bytes FFFF8005 read as Z24S8: depth FFFF80 stencil 05
 ok    a depth of 1.0 with stencil 5 stored as Z24S8: FFFFFF05
+ok    a D24 pixel stored: 1
+ok    its bytes and the next: 56 34 12 AA
+ok    a D24 pixel loaded: 1
+ok    its depth and stencil: 123456 0
 0 wrong
 [exit 0]

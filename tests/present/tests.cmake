@@ -1129,7 +1129,8 @@ xspe_eval_test(present_mxgen_d3dkmt ${present_mxgen_d3dkmt_lisp}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp ${present_t}/mxgen.lisp)
 # the software path's surface table: a colour and a depth target at one address, the depth unused and used (no GPU needed)
 xspe_eval_test(present_sw_alias ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${PROJECT_SOURCE_DIR}/src/isa/pica/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/pica/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swalias.lisp)
 # RSX clear followed by a transfer into the shown display buffer, on both software and Vulkan presenters (#4446, no GPU needed)
 if(present_rsx)
     xspe_eval_test(present_rsx_xfer_sw ${present_sw_lisp} ${present_t}/rsxxfer.lisp ${present_t}/rsxxfer_sw.lisp)

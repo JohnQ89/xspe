@@ -1695,6 +1695,23 @@
        (case code ,@(reverse arms) (otherwise 0)))))
 (define-sw-store)
 
+;; a depth word of guest memory: MEM-READ and MEM-WRITE have no 24 bits, so such a word is three bytes in its format's order
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sw-depth-byte-shift (f k)
+    "the bit of a 24-bit word of format F that its byte K holds"
+    (if (eq (getf (tf-props f) :endian) :big) (- 16 (* 8 k)) (* 8 k)))
+  (defun sw-depth-read-form (f bits off)
+    (if (= bits 24)
+        `(logior ,@(loop for k below 3 collect `(ash (mem-read 8 (wrap 32 (+ ea ,(+ off k)))) ,(sw-depth-byte-shift f k))))
+        `(mem-read ,bits (wrap 32 (+ ea ,off)))))
+  (defun sw-depth-write-form (f bits off v)
+    (if (= bits 24)
+        `(let ((word ,v))
+           (declare (type u32 word))
+           ,@(loop for k below 3
+                   collect `(mem-write 8 (wrap 32 (+ ea ,(+ off k))) (logand (ash word ,(- (sw-depth-byte-shift f k))) #xFF))))
+        `(mem-write ,bits (wrap 32 (+ ea ,off)) ,v))))
+
 ;; a pixel of the depth+stencil surface memory stored as its format's fields, over the guest's depth formats
 (defmacro define-sw-store-depth ()
   (let ((seen nil) (arms nil))
@@ -1720,7 +1737,7 @@
                                ((string= nm "S") `(logand (aref *sw-stencil* at) ,mask))
                                (t 0))))
                   (push (if (eql form 0) 0 `(ash ,form ,hi)) parts)))
-              (push `(mem-write ,wb (wrap 32 (+ ea ,off)) (logior 0 ,@(remove 0 parts))) words)
+              (push (sw-depth-write-form f wb off `(logior 0 ,@(remove 0 parts))) words)
               (setq off (+ off (/ wb 8)))))
           (push (tf-code f) seen)
           (push `(,(tf-code f) ,@(nreverse words) 1) arms))))
@@ -1756,7 +1773,7 @@
                      (setq has-s t)
                      (push `(setf (aref *sw-stencil* at) (logand ,field #xFF)) sets)))))
               (when sets
-                (push `(let ((raw (mem-read ,wb (wrap 32 (+ ea ,off)))))
+                (push `(let ((raw ,(sw-depth-read-form f wb off)))
                          (declare (type u32 raw))
                          ,@(nreverse sets))
                       forms))
