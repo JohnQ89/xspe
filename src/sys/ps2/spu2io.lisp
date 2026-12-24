@@ -23,9 +23,8 @@
 (declaim (type (unsigned-byte 64) *spu2-last* *spu2-event*))
 (defparameter *spu2-last* 0)              ; the IOP cycle the SPU2's time was brought to, a whole sample
 (defparameter *spu2-event* #xFFFFFFFFFFFFFFFF) ; the IOP cycle of the SPU2's next event
-(declaim (type (unsigned-byte 32) *spu2-out-buf*) (type (unsigned-byte 64) *spu2-periods*))
-(defparameter *spu2-out-buf* 0)           ; staging: 256 frames of big-endian f32 L R, made at the first block
-(defparameter *spu2-periods* 0)           ; blocks of output given to the platform
+;; the SPU2's frames, 48 kHz, to the platform's audio
+(define-sound-out iop-spu2-frame (:rate 48000) (:full 32768))
 
 (defun iop-spu2-reset ()
   (spu2-reset *spu2*)
@@ -34,13 +33,9 @@
 
 (defun iop-spu2-out ()
   "the SPU2's 256 frames to the platform's audio: a block, a period"
-  (when (= *spu2-out-buf* 0) (setq *spu2-out-buf* (stage-alloc 2048)))
-  (dotimes (k 512)
-    (mem-write 32 (+ *spu2-out-buf* (* 4 k)) (f32-bits (/ (float (aref (spu2-out *spu2*) k) 1.0) 32768.0))))
-  (host-audio-block 0 *spu2-out-buf* 2 #x3F800000)
-  (host-audio-period *spu2-periods*)
+  (dotimes (k 256)
+    (iop-spu2-frame (aref (spu2-out *spu2*) (* 2 k)) (aref (spu2-out *spu2*) (+ (* 2 k) 1))))
   (setf (spu2-out-n *spu2*) 0)
-  (setq *spu2-periods* (+ *spu2-periods* 1))
   nil)
 
 (defun iop-spu2-sync ()
