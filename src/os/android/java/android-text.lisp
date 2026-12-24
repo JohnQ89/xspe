@@ -2686,7 +2686,9 @@
   (:field "kind" "I" (:private :final))
   (:field "fallback" "Z" (:private :final))
   (:method "<init>" "(IZ)V" (kind fallback) (:private :constructor)
-    (dex-invoke-direct this "~Record;" "<init>" "()V"))
+    (dex-invoke-direct this "~Record;" "<init>" "()V")
+    (java-set-field "kind" kind)
+    (java-set-field "fallback" fallback))
   (:method "isRtl" "([CII)Z" (array start count) (:public)
     (java-return (dex-invoke-virtual this :self "isRtl" "(~CharSequence;II)Z"
                    (java-new "~String;" "([CII)V" array start count) 0 count)))
@@ -2714,7 +2716,9 @@
                   (java-return 1))
                 (when (dex-if-nez (dex-invoke-static "~TextDirectionHeuristics;" "ltr" "(C)Z" c))
                   (java-return 0)))))
-          (java-return (java-field "fallback")))))))
+          (java-return (java-field "fallback"))))))
+  (:get "kind" "kind")
+  (:get "fallback" "fallback"))
 (java-class "~TextPaint;"
   (:super "~Paint;" :access (:public) :source t)
   (:fields "I" (:public) "bgColor" "baselineShift" "linkColor")

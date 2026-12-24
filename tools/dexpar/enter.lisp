@@ -259,21 +259,40 @@
         (setf (gethash node *decl*) m)
         m))))
 
+(defun components (c)
+  "the record components of the record C, as parsed: (:component type name)"
+  (remove-if-not (lambda (m) (eq (car m) :component)) (nth 7 (cls-ast c))))
+
 (defun default-constructor (c)
-  "the constructor a class without one has [JLS21] 8.8.9: with the class's access, private for an enum"
-  (when (eq (cls-kind c) :record)
-    (when (some (lambda (m) (and (eq (car m) :method) (null (nth 3 m)))) (nth 7 (cls-ast c)))
-      (cannot "a record's constructor")))
+  "the constructor a class without one has [JLS21] 8.8.9: with the class's access, private for an enum. A record's
+is the canonical one [JLS21] 8.10.4.1, which assigns each component's field."
   (let* ((line (cls-line c))
-         (params (loop for m in (nth 7 (cls-ast c))
-                       when (eq (car m) :component) collect (list nil (cadr m) (caddr m) nil)))
+         (params (loop for m in (components c) collect (list nil (cadr m) (caddr m) nil)))
          (mods (if (enum-p c)
                    (list :private)
                    (remove-if-not (lambda (m) (member m '(:public :protected :private))) (cls-mods c))))
+         (assigns (loop for m in (components c)
+                        collect (list :expr (list :assign "=" (list :select (list :this nil) (caddr m))
+                                                  (list :name (caddr m)) line)
+                                      line)))
          (body (list :block (if (enum-p c)
                                 nil
-                                (list (list :expr (list :ctor-call :super nil nil nil line) line))))))
+                                (cons (list :expr (list :ctor-call :super nil nil nil line) line) assigns)))))
     (list :method (copy-list mods) nil nil "<init>" params nil body line)))
+
+(defun accessor (c component)
+  "the accessor a record has for a component it declares no method for [JLS21] 8.10.3"
+  (let ((line (cls-line c))
+        (name (caddr component)))
+    (list :method (list :public) nil (cadr component) name nil nil
+          (list :block (list (list :return (list :select (list :this nil) name) line)))
+          line)))
+
+(defun canonical-p (m c)
+  "whether the constructor M of the record C is its canonical one [JLS21] 8.10.4"
+  (and (string= (mth-name m) "<init>")
+       (equal (mapcar #'desc (mth-params m))
+              (mapcar (lambda (k) (desc (resolve-type (cadr k) (cls-env c)))) (components c)))))
 
 (defun complete-members (c)
   (when (eql (cls-state c) 2)
@@ -306,15 +325,14 @@
       (setq methods (nreverse methods))
       ;; the default constructor comes before the written methods; an anonymous class's is the lowering's
       (unless (or (interface-p c) (eq (cls-nest c) :anon)
-                  (find "<init>" methods :key #'mth-name :test #'string=))
+                  (if (eq (cls-kind c) :record)
+                      (some (lambda (m) (canonical-p m c)) methods)
+                      (find "<init>" methods :key #'mth-name :test #'string=)))
         (push (enter-method c (default-constructor c)) methods))
       (when (eq (cls-kind c) :record)
-        ;; its accessors are javac's to make, with no tree of their own [JLS21] 8.10.3
-        (dolist (m (nth 7 (cls-ast c)))
-          (when (and (eq (car m) :component)
-                     (not (find-if (lambda (x) (and (string= (mth-name x) (caddr m)) (null (mth-params x)))) methods)))
-            (setq methods (append methods (list (make-mth :name (caddr m) :cls c :mods (list :public) :line 0
-                                                          :ret (resolve-type (cadr m) env))))))))
+        (dolist (k (components c))
+          (unless (find-if (lambda (x) (and (string= (mth-name x) (caddr k)) (null (mth-params x)))) methods)
+            (setq methods (append methods (list (enter-method c (accessor c k))))))))
       (when (enum-p c)
         ;; values and valueOf are javac's to make [JLS21] 8.9.3
         (setq methods (append methods

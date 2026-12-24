@@ -182,6 +182,40 @@ public class Extra {
         (check (not (search "dex-todo" flat)) "a dex-todo"))
       (check (zerop (hash-table-count *todo*)) "something was not translated"))))
 
+;;;; ---- records [JLS21] 8.10 ----
+
+(defparameter *records*
+  "package r;
+public record Span(int from, long[] marks) {
+    Span() { this(0, null); }
+    record Own(int n) { Own(int n) { this.n = n + 1; } public int n() { return 7; } }
+    record Empty() {}
+    record Box<T>(T item) {}
+}
+")
+
+;; the canonical constructor, implicit beside another one too, assigns each field; each component has an accessor
+;; unless one is written
+(defparameter *records-say*
+  '("(:method \"<init>\" \"(I[J)V\" (from marks) (:public :constructor) (dex-invoke-direct this \"Ljava/lang/Record;\" \"<init>\" \"()V\") (java-set-field \"from\" \"I\" from) (java-set-field \"marks\" \"[J\" marks))"
+    "(:method \"from\" \"()I\" () (:public) (java-return (java-field \"from\" \"I\")))"
+    "(:method \"marks\" \"()[J\" () (:public) (java-return (java-field \"marks\" \"[J\")))"
+    "(java-set-field \"n\" \"I\" (dex-add-int n 1))"
+    "(:method \"n\" \"()I\" () (:public) (java-return 7))"
+    "(java-set-field \"item\" \"Ljava/lang/Object;\" item))"
+    "(:method \"item\" \"()Ljava/lang/Object;\" () (:public) (java-return (java-field \"item\" \"Ljava/lang/Object;\")))"))
+
+(defun fix-test (name sources says)
+  "lower SOURCES, each (path . text), and see each of SAYS in the long forms"
+  (let ((libs (lower-classes (compile-units (mapcar (lambda (s) (cons (car s) (parse-string (cdr s) (car s))))
+                                                    sources))))
+        (long ""))
+    (dolist (lib libs)
+      (setq long (concatenate 'string long (library-text (car lib) (cdr lib) "a test" t))))
+    (let ((flat (squeeze long)))
+      (dolist (e says)
+        (check (search e flat) (format nil "~A: no ~A" name e))))))
+
 ;;;; ---- the shapes: a class with each in it ----
 
 (defparameter *long*
@@ -280,6 +314,7 @@ public class Extra {
   (setq *keep* nil))
 
 (compile-test)
+(fix-test "records" (list (cons "r/Span.java" *records*)) *records-say*)
 (shapes-test)
 (refusals-test)
 (format t "dexpar: ~D failures~%" *failures*)
