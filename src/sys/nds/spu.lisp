@@ -47,8 +47,6 @@
 (in-package :sys.nds)
 
 (defconstant +spu-sample-cycles+ 1024)
-;; 48000 Hz over 32728.5 Hz in 16.16: the output frames of one mixed sample
-(defconstant +spu-step+ (floor (* 48000 65536 +spu-sample-cycles+) +bus-hz+))
 
 (defmacro def16 (name init) `(defparameter ,name (make-array 16 :element-type 'u32 :initial-element ,init)))
 
@@ -233,9 +231,10 @@
 (defun spu-out (l r)
   "a mixed sample (16 bits each side) to the host's 48 kHz blocks"
   (declare (type s32 l r))
-  (setq *spu-acc* (+ *spu-acc* +spu-step+))
-  (loop while (>= *spu-acc* #x10000)
-        do (setq *spu-acc* (- *spu-acc* #x10000))
+  ;; 48000 frames a second over the bus's cycles: the fraction is exact
+  (setq *spu-acc* (+ *spu-acc* (* 48000 +spu-sample-cycles+)))
+  (loop while (>= *spu-acc* +bus-hz+)
+        do (setq *spu-acc* (- *spu-acc* +bus-hz+))
            (let ((ea (+ *spu-out-buf* (* 8 *spu-out-n*))))
              (mem-write 32 ea (f32-bits (/ (float l 1.0) 32768.0)))
              (mem-write 32 (+ ea 4) (f32-bits (/ (float r 1.0) 32768.0))))
