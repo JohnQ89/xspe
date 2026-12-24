@@ -666,6 +666,7 @@ class JSrc {
         class Loop {
             final String label, brk, cont;
             boolean far;
+            TypeMirror result; // a switch expression's type
             Loop(String label, String brk, String cont) { this.label = label; this.brk = brk; this.cont = cont; }
         }
 
@@ -823,7 +824,7 @@ class JSrc {
                 case YIELD: {
                     YieldTree t = (YieldTree) s;
                     for (Loop l : loops)
-                        if (l.label != null && l.label.startsWith("%switch-expr")) return L("return-from", l.brk, value(t.getValue(), null));
+                        if (l.label != null && l.label.startsWith("%switch-expr")) return L("return-from", l.brk, value(t.getValue(), l.result));
                     return todoForm("yield");
                 }
                 case VARIABLE: return progn(block(List.of(s)));
@@ -986,12 +987,16 @@ class JSrc {
         // A switch statement: a tagbody whose cases are its tags, entered by dex-sparse-switch (an int, a char,
         // an enum's ordinal) or by String.equals tests, falling through as Java's does.
         Object switchStmt(SwitchTree t) {
-            return switchCommon(t.getExpression(), t.getCases(), false);
+            return switchCommon(t.getExpression(), t.getCases(), null);
         }
 
-        Object switchCommon(ExpressionTree sel, List<? extends CaseTree> cases, boolean isExpr) {
+        // RESULT is a switch expression's type, which each of its values is made [JLS21] 15.28.1; null for a statement
+        Object switchCommon(ExpressionTree sel, List<? extends CaseTree> cases, TypeMirror result) {
+            boolean isExpr = result != null;
             String brk = fresh(isExpr ? "switch" : "break");
-            loops.push(new Loop(isExpr ? "%switch-expr" : "%switch", brk, null));
+            Loop self = new Loop(isExpr ? "%switch-expr" : "%switch", brk, null);
+            self.result = result;
+            loops.push(self);
             TypeMirror st = trees.getTypeMirror(paths.get(sel));
             String sd = desc(st);
             boolean isString = sd.equals("Ljava/lang/String;");
@@ -1039,7 +1044,7 @@ class JSrc {
                     Tree b = c.getBody();
                     if (b instanceof BlockTree bt) body.addAll(block(bt.getStatements()));
                     else if (b instanceof ExpressionTree et) {
-                        body.add(isExpr ? L("return-from", brk, value(et, null)) : value(et, null));
+                        body.add(isExpr ? L("return-from", brk, value(et, result)) : value(et, null));
                     } else if (b instanceof StatementTree s) {
                         Object x = stmt(s);
                         if (x != null) body.add(x);
@@ -1311,7 +1316,7 @@ class JSrc {
                 case MEMBER_REFERENCE: return memberRef((MemberReferenceTree) e);
                 case SWITCH_EXPRESSION: {
                     SwitchExpressionTree s = (SwitchExpressionTree) e;
-                    return switchCommon(s.getExpression(), s.getCases(), true);
+                    return switchCommon(s.getExpression(), s.getCases(), type(e));
                 }
                 default:
                     if (e instanceof BinaryTree b) return binaryOp(b);
@@ -1380,7 +1385,10 @@ class JSrc {
             String td = desc(to), fd = desc(from);
             if (to.getKind().isPrimitive()) {
                 if (from.getKind().isPrimitive()) return narrow(value(c.getExpression(), null), fd, td);
-                return coerce(value(c.getExpression(), null), fd, td);
+                Object v = value(c.getExpression(), null);
+                if (primOf(fd) != null) return coerce(v, fd, td);
+                String box = desc(types.boxedClass((PrimitiveType) to).asType());
+                return coerce(L("dex-check-cast", q(box), v), box, td); // checked, then unboxed [JLS21] 5.5
             }
             if (from.getKind().isPrimitive()) return coerce(value(c.getExpression(), null), fd, td);
             if (types.isAssignable(types.erasure(from), types.erasure(to))) return value(c.getExpression(), null);

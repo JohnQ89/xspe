@@ -304,7 +304,7 @@
                              case-8
                              (return-from switch-1 (dex-aget-wide operands 5))
                              case-9
-                             (return-from switch-1 0)
+                             (return-from switch-1 (dex-int-to-double 0))
                              case-10
                              (dex-throw (java-new "Ljava/lang/IllegalArgumentException;" "(~String;)V"
                                           (java-string "snx: plural rule operand " ("~String;" left) " in "

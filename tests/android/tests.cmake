@@ -51,6 +51,11 @@ set_tests_properties(android_java_read PROPERTIES LABELS android)
 xspe_eval_test(android_java_short ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/os/android/package.lisp ${PROJECT_SOURCE_DIR}/src/os/android/defjava.lisp
     ${CMAKE_CURRENT_LIST_DIR}/java_short.lisp)
+# methods of those classes run, what they give against [JLS21]
+xspe_eval_test(android_java_run ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/os/android/package.lisp ${PROJECT_SOURCE_DIR}/src/os/android/defjava.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/java_dex.lisp ${PROJECT_SOURCE_DIR}/src/os/android/java/android-util.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/android/java/android-icu.lisp ${CMAKE_CURRENT_LIST_DIR}/java_run.lisp)
 
 set(XSPE_TEST_ANDROID_NDKS "" CACHE PATH "a folder holding ndk-r10e, ndk-r14b, ndk-r23c and ndk-r30, for the Android level tests")
 set(XSPE_TEST_ANDROID_LD_LIBRARY_PATH "" CACHE PATH "LD_LIBRARY_PATH for the old NDKs' clang (libncurses.so.5)")

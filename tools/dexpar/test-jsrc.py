@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """test-jsrc: jsrc.java on Java sources this test writes (a field, a constant, a constructor, a for-each with continue,
 a compound assignment, a switch, a lambda, an inner class, an enum, a widening and a native method; loops, a jump out of
-two of them, arrays, variable arguments, string concatenation, a pattern variable and an abstract method), its forms
-checked; then ctil reads every file it wrote.
+two of them, arrays, variable arguments, string concatenation, a pattern variable, an abstract method, casts of an Object
+to a primitive type and switch expressions whose values are of several types), its forms checked; then ctil reads every file it wrote.
 
 Usage: test-jsrc.py JAVA [CTIL]   (JAVA: a JDK 21 or later's java; CTIL: ctil, for the read)"""
 import pathlib
@@ -54,6 +54,10 @@ public class Shapes {
         for (Object o : l) t++;
         return t;
     }
+    static long unboxed(Object o) { return (long) o; }
+    static <T> int first(T x_) { return (int) x_; }
+    static double pick(int k) { return switch (k) { case 1 -> 5; case 2 -> { yield k; } default -> 6.5; }; }
+    static Integer box(int k) { return switch (k) { case 1 -> k; default -> null; }; }
 }
 """
 
@@ -97,6 +101,13 @@ EXPECT = [
     '(dex-invoke-interface %iterator-3 "Ljava/util/Iterator;" "next" "()Ljava/lang/Object;")) '
     '"Ljava/lang/Integer;" "intValue" "()I")))',
     '(java-for-each (o "Ljava/util/List;" l) (setq t%',
+    # a reference that is no box, cast to a primitive type: to its box, then unboxed
+    '(java-return (dex-invoke-virtual (dex-check-cast "Ljava/lang/Long;" o) "Ljava/lang/Long;" "longValue" "()J"))',
+    '(java-return (dex-invoke-virtual (dex-check-cast "Ljava/lang/Integer;" x_) "Ljava/lang/Integer;" "intValue" "()I"))',
+    # each value of a switch expression is made its type
+    'case-3 (return-from switch-1 (dex-int-to-double 5)) case-4 (return-from switch-1 (dex-int-to-double k))',
+    'case-3 (return-from switch-1 (dex-invoke-static "Ljava/lang/Integer;" "valueOf" "(I)Ljava/lang/Integer;" k)) '
+    'case-4 (return-from switch-1 0)',
     '(when (java-instance t% "Ljava/lang/String;" o) (java-return (dex-invoke-static "Ljava/lang/String;" "format"',
 ]
 

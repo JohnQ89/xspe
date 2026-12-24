@@ -1843,7 +1843,10 @@
       (java-return c)))
   (:method "get" "(I)Z" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(IZ)Z" key
-                   (dex-invoke-static "~Boolean;" "valueOf" "(Z)~Boolean;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Boolean;"
+                       (dex-invoke-static "~Boolean;" "valueOf" "(Z)~Boolean;" (java-static "defaultValue")))
+                     "~Boolean;" "booleanValue" "()Z"))))
   (:method "defaultValue" "()Z" () (:private :static)
     (java-return (dex-sget-boolean "Landroid/util/SparseBooleanArray$booleanDefault;" "VALUE" "Z")))
   (:method "get" "(IZ)Z" (key def) (:public)
@@ -1930,7 +1933,10 @@
       (java-return c)))
   (:method "get" "(I)I" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(II)I" key
-                   (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Integer;"
+                       (dex-invoke-static "~Integer;" "valueOf" "(I)~Integer;" (java-static "defaultValue")))
+                     "~Integer;" "intValue" "()I"))))
   (:method "defaultValue" "()I" () (:private :static)
     (java-return (dex-sget "Landroid/util/SparseIntArray$intDefault;" "VALUE" "I")))
   (:method "get" "(II)I" (key def) (:public)
@@ -2018,7 +2024,9 @@
       (java-return c)))
   (:method "get" "(I)J" (key) (:public)
     (java-return (dex-invoke-virtual this :self "get" "(IJ)J" key
-                   (dex-invoke-static "~Long;" "valueOf" "(J)~Long;" (java-static "defaultValue")))))
+                   (dex-invoke-virtual
+                     (dex-check-cast "~Long;" (dex-invoke-static "~Long;" "valueOf" "(J)~Long;"
+                                                (java-static "defaultValue"))) "~Long;" "longValue" "()J"))))
   (:method "defaultValue" "()J" () (:private :static)
     (java-return (dex-sget-wide "Landroid/util/SparseLongArray$longDefault;" "VALUE" "J")))
   (:method "get" "(IJ)J" (key def) (:public)

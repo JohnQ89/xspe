@@ -54,8 +54,8 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   `defjava-field`s, `defjava`s and `defjava-todo`s (`dex.lisp`); the last are stubs for the hooks:
   the native methods, and those the framework only calls (the JDK's). No kit loads these files yet:
   the test `android_java_read` reads them, `android_java_load` registers their classes,
-  `android_java_short` compares short forms with their long ones, and `android_jshort` tests
-  `short.py`. Written again by these two commands, never by hand:
+  `android_java_short` compares short forms with their long ones, `android_java_run` runs a few of
+  their methods, and `android_jshort` tests `short.py`. Written again by these two commands, never by hand:
   `java tools/dexpar/jsrc.java --out src/os/android/java --source TEXT SCARLETNX/src/android/framework`
   and then `python3 tools/dexpar/short.py src/os/android/java`.
 
