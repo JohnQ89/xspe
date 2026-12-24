@@ -249,7 +249,7 @@
     (dotimes (i n) (pf-w8 (+ p i) (logand (wrap 32 c) #xFF)))
     p))
 
-;; the kernel's copies backwards when the source is below the destination: a memmove
+;; ranges that overlap are copied right, as the 1993 kernel does ([3DOKIT]), so from the end when S is below D
 (defpf pf-memcpy (d s n)
   (pf-with-ram ((d n) (s n)) "memcpy"
     (if (< s d)

@@ -7993,14 +7993,13 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 No leaked Portfolio source is a source, and no 3DO header that is marked confidential.
 
 - **[3DOKIT]** 3dokit, https://github.com/vs-sr-dev/3dokit, commit `41b15a53f875659305374df66a9dc7a388b17b04`,
-  MIT (Copyright (c) 2026 Samuele Voltan). Read for: software interrupt numbers, folio vector slots and names,
-  structure offsets, error values, the kernel's behaviour, the big-endian ARM60, the 3DO AIF image (`aif.py`) and
-  the Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py` holds numbers
-  and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and libraries), and that the
-  system's behaviour is read from disassembly of its images. It does not say under what terms its author had the SDK.
-  Assumption (maintainer, 2026-12-24): treated as [SHADPS4] and [ANYPS5] are, as clean-room reverse engineering in
-  all parts of its process. This is an assumption, not a verified fact. If it fails, keep only what [3DOSWI] and
-  [3DOAIF] also support and refuse the rest.
+  MIT (Copyright (c) 2026 Samuele Voltan). Interface facts, names and numbers; its README says that they were
+  generated from the SDK's headers; none of its text is taken. Read for: software interrupt numbers, folio vector
+  slots and names, structure offsets, error values, the kernel's behaviour, the big-endian ARM60, the 3DO AIF image
+  (`aif.py`) and the Opera filesystem (`disc.py`). No code is copied. Provenance: its README says that `sdk_tables.py`
+  holds numbers and names "as the 3DO SDK declares them" (from the 1.2, 1.3 and 2.5 SDKs' headers and libraries), and
+  that the system's behaviour is read from disassembly of its images. It does not say under what terms its author had
+  the SDK. What rests on that behaviour alone: `src/os/portfolio/README.md`, "Sources".
 - **[3DOSWI]** 3DO Development Repo, "Software interrupts" of Portfolio,
   https://3dodev.com/documentation/software/opera/portfolio_os/software_interrupts, CC BY-SA 4.0, last changed
   2022-11-07, read 2026-12-24: software interrupt numbers and prototypes. The page names an SDK header for most
