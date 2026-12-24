@@ -11,7 +11,8 @@
 
 (in-package :isel)
 
-(let ((*guest-value-widths* nil) (*print-pretty* nil))
+(let ((*guest-value-widths* nil) (*print-pretty* nil)
+      (*auto-pair-budget* 1000000))             ; what guest-mips.lisp declares for this guest
   (multiple-value-bind (plans refusals) (guest-plans 'isa.mips::r3000a (c60-host 'isa.cdc60::cdc6600))
     (print-auto-pair "r3000a -> cdc6600, instruction by instruction" 'isa.mips::r3000a plans refusals)
     (dolist (p plans)

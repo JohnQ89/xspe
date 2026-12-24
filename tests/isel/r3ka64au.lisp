@@ -9,7 +9,7 @@
 
 (in-package :isel)
 
-(progn
+(let ((*auto-pair-budget* 1000000))             ; what guest-mips.lisp declares for this guest
   (multiple-value-bind (plans refusals) (guest-plans 'isa.mips::r3000a (isel-host :a64))
     (print-auto-pair "r3000a -> a64" 'isa.mips::r3000a plans refusals)
     (format t "with a plan:~{ ~(~A~)~}~%" (mapcar #'first plans))))
