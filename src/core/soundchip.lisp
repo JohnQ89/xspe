@@ -107,7 +107,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defsoundchip defvoice defvoices voices-level voice-facts voice-fact voice-now voice-sound sound-chip sound-words sound-number))
+  (export '(defsoundchip defvoice defvoices voices-sound voices-level voice-facts voice-fact voice-now voice-sound sound-chip sound-words sound-number))
 
   (defparameter *sound-chips* nil "(NAME . plist) of each DEFSOUNDCHIP")
   (defparameter *sound-voices* nil "(NAME (INDEX COUNT) or NIL, line ...) of each DEFVOICE")

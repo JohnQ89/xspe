@@ -32,6 +32,11 @@ and there is NO PASS. What a reader of the result has to believe instead is an o
                                range that the file relies on
     --never '(= p 0)'          the condition with this text never goes the other way here, for the reason that you give in
                                the pull request
+    --object 'd=(make-djis2)'  the parameter d, or the variable *d*, is this struct (or array, by MAKE-ARRAY), made once a
+                               side. All that it holds is compared after each call. A struct of another file is varied as
+                               that file's variables are, one of this file by --shake 'd.ctrl' or 'd.pos[0-3]=0,1'
+    --steps 'spu-sample'       this function advances, as those do that are called *-step, *-tick, *-advance ...: each call of
+                               the row ends in one of them
     --void 'msm-step'          this function's result is not compared: nobody reads it
 
 Exit code 0: pass. 1: a difference, the first ones shown with the calls before it; or NO PASS. 2: could not run.
@@ -74,7 +79,7 @@ GIVEN = {
     # the pitch is above 0 there, so twice the pitch is 2 or more
     'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
 }
-ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up', re.I)
+ADVANCES = re.compile(r'advance|step|tick|line|clock|catch-up|render|sample-event|(?:^|-)run$', re.I)
 RESETS = re.compile(r'reset|power-on', re.I)
 TOKEN = re.compile(r'\s*(#\\\S+|#\'|#\(|,@|[\'`,()]|"(?:[^"\\]|\\.)*"|[^\s()\'`,"]+)')
 
@@ -141,6 +146,52 @@ def atoms(form):
             yield from atoms(f)
     elif form is not None:
         yield form
+
+
+def structs_of(text: str, package, into):
+    """INTO {name: (package, accessors' prefix, [(slot, type)], the struct it includes)} for each struct that TEXT declares"""
+    for form, _ in top_forms(text):
+        head = bare(form[0]) if isinstance(form[0], str) else ''
+        if head == 'in-package':
+            package = form[1]
+        elif head == 'defaudbank':  # what every bank of voices has (src/core/audio), then its own
+            array = lambda t: ['simple-array', t, [form[2]]]
+            slots = [(n, array(t)) for n, t in (('addr', 'u32'), ('repeat', 'u32'), ('counter', 'u32'), ('envctr', 'u32'), ('env', 's32'),
+                                                ('out', 's32'), ('phase', 'u8'))]
+            slots += [(bare(e[0]), array(e[1])) if len(e) == 2 else (bare(e[0]), slot_type(e)) for e in form[4:]]
+            into[bare(form[1])] = (package, bare(form[3]), slots, None)
+        elif head == 'defstruct':
+            name, options = (form[1], []) if isinstance(form[1], str) else (form[1][0], form[1][1:])
+            options = {bare(o[0]): o[1] if len(o) > 1 else '' for o in options if isinstance(o, list) and o}
+            slots = [(bare(e[0]), slot_type(e)) for e in form[2:] if isinstance(e, list)]
+            into[bare(name)] = (package, bare(options.get('conc-name', name + '-')), slots, bare(options['include']) if 'include' in options else None)
+
+
+def slot_type(slot):
+    return next((v for k, v in zip(slot, slot[1:]) if isinstance(k, str) and k.lower() == ':type'), None)
+
+
+def places_in(name, at, kind, structs):
+    """what an object holds, structs in it gone into: (its name NAME.SLOT, the form that reads it, its type)"""
+    if isinstance(kind, str) and bare(kind) in structs:
+        package, conc, slots, include = structs[bare(kind)]
+        out = places_in(name, at, include, structs) if include in structs else []
+        for slot, t in slots:
+            out += places_in(f'{name}.{slot}', f'({package.lstrip("#").lstrip(":")}::{conc}{slot} {at})', t, structs)
+        return out
+    return [(name, at, kind)] if kind is not None else []
+
+
+def handed_only(name, into, forms):
+    """every place of FORMS that says NAME gives it to one of the functions INTO, which are made up"""
+    def look(form, head):
+        if isinstance(form, str):
+            return bare(form) != name or head in into
+        if not isinstance(form, list) or not form:
+            return True
+        h = bare(form[0]) if isinstance(form[0], str) else ''
+        return all(look(f, h) for f in form)
+    return all(look(f, '') for f in forms)
 
 
 def type_of(form):
@@ -229,6 +280,10 @@ LISP = r"""
   (setq h (sweep-stir h))
   (case (logand h 7)
     (0 0) (1 1) ((2 3) (aref *sweep-numbers* (mod (ash h -3) (length *sweep-numbers*)))) (t (logand (ash h -9) 255))))
+(defun sweep-part (h x)
+  "the elements of X mixed into H; of a long one every so manyth, others after each call"
+  (let ((by (+ 1 (ash (- (length x) 1) -12))))
+    (do ((i (mod *sweep-epoch* by) (+ i by))) ((>= i (length x)) h) (setq h (sweep-mix h (sweep-num (aref x i)))))))
 (defun sweep-args (h args) (dolist (a args) (setq h (sweep-mix h (sweep-num a)))) h)
 (dolist (n '(8 16 32 64))
   (let ((n n) (rd (find-symbol (format nil "HOST-MEM-READ~D" n) :core))
@@ -312,16 +367,17 @@ LISP = r"""
            (loop while (and body (or (stringp (car body)) (and (consp (car body)) (eq (caar body) 'declare))) (cdr body))
                  do (push (car body) kept) (setq body (cdr body)))
            (eval (list 'setf (list 'symbol-function (list 'quote (cadr form)))
-                       (append (list 'lambda (caddr form)) (reverse kept) (sweep-list body))))))
+                       (append (list 'lambda (caddr form)) (reverse kept) (list (cons 'block (cons (cadr form) (sweep-list body)))))))))
         ((and (symbolp (car form)) (macro-function (car form)) (not (member (car form) '(defmacro defconstant defparameter defvar declaim))))
          (sweep-define (macroexpand-1 form)))
         (t nil)))
 """
 
 
-def program(package, forms, stubs, setters, calls, rows, numbers, common, show, void=()):
+def program(package, forms, stubs, setters, calls, rows, numbers, common, show, void=(), objects=(), hands=()):
     out = [f'(in-package {package})', LISP, f'(setq *sweep-numbers* #({" ".join(map(str, numbers))}))']
     out += [f"(sweep-define '{f})" for f in forms]
+    out += [f'(setq {holds} {form})' if '::' in holds else f'(defparameter {holds} {form})' for _, holds, form in objects]
     for k, (name, kind, chip) in enumerate(stubs):
         count = f'(aref *sweep-chips* {chip})'
         body = {
@@ -333,9 +389,9 @@ def program(package, forms, stubs, setters, calls, rows, numbers, common, show, 
         }[kind]
         out.append(f"(when (fboundp '{name}) (setf (symbol-function '{name}) (lambda (&rest args) {body})))")
     out.append('(defparameter *sweep-set* (vector ' + ' '.join(f'(lambda (i v) {s})' for s in setters) + '))')
-    out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(lambda (&rest args) (apply '{c} args) nil)" if c in void else f"(symbol-function '{c})" for c in calls) + '))')
+    out.append('(defparameter *sweep-call* (vector ' + ' '.join(f"(lambda (&rest args) (apply '{c} args) nil)" if c in void else hands[c] if c in hands else f"(symbol-function '{c})" for c in calls) + '))')
     out.append('(defun sweep-state (&optional show) (let ((h 5)) ' + ' '.join(
-        f'(let ((x {v})) (if (arrayp x) (dotimes (i (min (length x) 4096)) (setq h (sweep-mix h (sweep-num (aref x i))))) '
+        f'(let ((x {v})) (if (arrayp x) (setq h (sweep-part h x)) '
         f'(setq h (sweep-mix h (sweep-num x)))) (when show (format t "at {v} ~S~%" (if (arrayp x) (list h) x))))' for v in common) + ' h))')
     out.append(f'(defparameter *sweep-only* {show})')
     out.append(r"""
@@ -374,10 +430,13 @@ def main() -> int:
     ap.add_argument('--never', action='append', default=[], metavar='TEXT', help='a condition that goes one way alone')
     ap.add_argument('--not', dest='skip', action='append', default=[], metavar='FN', help='a function not called by the row (others call it)')
     ap.add_argument('--real', action='append', default=[], metavar='CHIP', help='a chip, or a file by its name, that runs as written')
+    ap.add_argument('--steps', action='append', default=[], metavar='FN', help='a function that takes a clock on, if its name does not say so')
     ap.add_argument('--void', action='append', default=[], metavar='FN', help='a function whose result nobody reads')
+    ap.add_argument('--object', action='append', default=[], metavar='NAME=FORM', help='the struct or array that a parameter or variable is')
     ap.add_argument('--keep', type=Path, help='a folder for the two programs')
     ap.add_argument('--timeout', type=int, default=600)
     ap.add_argument('--lisp', type=Path, nargs='+', help="these files, in the order they load, in place of MACHINE's")
+    ap.add_argument('--also', type=Path, nargs='+', default=[], help="files loaded after MACHINE's: a chip that no machine has")
     ap.add_argument('--was', type=Path, help='the old version of --file, in place of the one at --base')
     argv = sys.argv[1:]
     first = ap.parse_known_args(argv)[0]
@@ -391,10 +450,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix='step-sweep-') as tmp:
         work = args.keep.resolve() if args.keep else Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
-        files = [Path(f).resolve() for f in args.lisp or machine_files(root, args.machine, work)]
+        files = [Path(f).resolve() for f in [*(args.lisp or machine_files(root, args.machine, work)), *args.also]]
         base = (git('merge-base', args.base, 'HEAD', cwd=root) or args.base).strip()
         changed = set((git('diff', '--name-only', base, '--', 'src', cwd=root) or '').split())
-        new_side, old_side, texts = [], [], {}
+        new_side, old_side, texts, structs = [], [], {}, {}
         old = None
         for f in files:
             rel = str(f.relative_to(root)) if f.is_relative_to(root) else str(f)
@@ -402,6 +461,7 @@ def main() -> int:
             now = f.read_text(encoding='utf-8')
             was = args.was.read_text(encoding='utf-8') if here and args.was else git('show', f'{base}:{rel}', cwd=root) if rel in changed or here else now
             new_side.append(str(f))
+            structs_of(now, None, structs)
             if was is not None and was != now:
                 p = work / 'old' / rel.lstrip('/')
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -411,12 +471,15 @@ def main() -> int:
                 old_side.append(str(f))
             if here:
                 old, new = Text(was or ''), Text(now)
+                own_structs = {}
+                structs_of(now, None, own_structs)
             elif not rel.startswith(('src/core/', 'src/lib/')):
                 texts[rel] = Text(now)
         if old is None:
             print(f'step-sweep: {args.machine} does not load {file}', file=sys.stderr)
             return 2
 
+        steps = {bare(x) for x in args.steps}
         ours = [f for f in old.functions if f not in [bare(x) for x in args.skip]]
         made = {bare(a) for form, _ in new.forms for a in atoms(form)}  # a declaration names, or begins, the functions it makes
         makes = lambda f: f in new.functions or f in made or any(re.sub(r'-(advance|power-on|reset|step)$', '', f) == m for m in made)
@@ -465,15 +528,35 @@ def main() -> int:
             declared |= t.declared
         home = {v: t.package for t in [*texts.values(), old, new] for v in t.declared}
         variables = sorted(v for v in named if re.fullmatch(r'\*.+\*', v) and v in declared)
-        inputs = [v for v in variables if v not in old.declared and v not in new.declared]
+        objects, inside = [], []  # (name, the variable that holds it, FORM); (NAME.SLOT, the form that reads it, its type, whether it is another file's)
+        for name, form in (x.split('=', 1) for x in args.object):
+            name = bare(name)
+            holds = f'{home[name].lstrip("#").lstrip(":")}::{name}' if name in home else f'*sweep-object-{name}*'
+            made_by = read_form(form, 0)[0]
+            kind = bare(made_by[0])
+            what = kind.removeprefix('make-')
+            if kind == 'make-array':
+                element = dict(zip([k.lower() for k in made_by[2::2]], made_by[3::2])).get(':element-type')
+                what = ['simple-array', element[1] if isinstance(element, list) and element[0] == 'quote' else element, []]
+            elif what not in structs:
+                print(f'step-sweep: --object {name}: {form} makes no struct that {args.machine} declares, and no array', file=sys.stderr)
+                return 2
+            objects.append((name, holds, form))
+            foreign = kind != 'make-array' and what not in own_structs
+            inside += [(*p, foreign) for p in places_in(name, holds, what, structs)]
+        types.update((n, t) for n, _, t, _ in inside)
+        reads = {n: at for n, at, _, _ in inside}
+        inputs = [v for v in variables if v not in old.declared and v not in new.declared and not any(v == o for o, _, _ in objects)]
         shake = [(bare(v), part, only) for v, part, only in
                  (re.fullmatch(r'([^=[]+)(?:\[(\w+-\w+)\])?(?:=(.*))?', x).groups() for x in args.shake)]
         if '*audio-on*' in variables and not any(v == '*audio-on*' for v, _, _ in shake):  # a test's switch
             shake.append(('*audio-on*', None, '0,1'))
         among = {bare(v): [int(x, 16) for x in m.split(',')] for v, m in (x.split('=') for x in args.among)}
-        own = [v for v in inputs if v not in ran]
+        given = [v for v in inputs if v not in ran and type_of(types.get(v)) is None and not isinstance(types.get(v), list)
+                 and handed_only(v, {bare(s[0]) for s in stubs}, used)]  # its readers are made up, so it has nothing to vary
+        own = [v for v in inputs if v not in ran and v not in given] + [n for n, _, _, foreign in inside if foreign]
         inputs = own + [v for v in dict.fromkeys(v for v, _, _ in shake) if v not in own]
-        full = lambda v: f'{home[v].lstrip("#").lstrip(":")}::{v}'
+        full = lambda v: reads[v] if v in reads else f'{home[v].lstrip("#").lstrip(":")}::{v}'
         numbers = set()
         for f in used:
             compared(f, numbers)
@@ -498,7 +581,7 @@ def main() -> int:
                 continue
             only = among.get(v) or [int(x, 16) for x in (only or '').split(',') if x]
             low, high = (int(x, 16) for x in part.split('-')) if part else (0, 0)
-            setters.append(f'(setq {full(v)} v)' if scalar else f'(dotimes (k {high - low + 1}) (setf (aref {full(v)} (+ k {low})) v))' if part
+            setters.append(f'(setf {full(v)} v)' if scalar else f'(dotimes (k {high - low + 1}) (setf (aref {full(v)} (+ k {low})) v))' if part
                            else f'(setf (aref {full(v)} (mod i (length {full(v)}))) v)')
             how.append((*(scalar or element), only))
 
@@ -514,7 +597,7 @@ def main() -> int:
             parameters[f] = [(bare(p if isinstance(p, str) else p[0]), kinds.get(bare(p if isinstance(p, str) else p[0]))) for p in ps if p != '&optional']
 
         for v in [*(v for v, _, _ in shake), *among]:
-            if v not in variables and not (v in among and any(v == p for ps in parameters.values() for p, _ in ps)):
+            if v not in variables and v not in reads and not (v in among and any(v == p for ps in parameters.values() for p, _ in ps)):
                 print(f'step-sweep: {v} is no variable or parameter that {file} names', file=sys.stderr)
                 return 2
 
@@ -528,8 +611,15 @@ def main() -> int:
         calls = [f for f in ours if there.get(f)]
         gone = [f for f in ours if not there.get(f)]
         common = [full(v) for v in variables if v in inputs or v in old.declared and there.get(v)]
+        common += [at for _, at, _, _ in inside]
         lost = [v for v in old.declared if not there.get(v)]
-        advances = [f for f in calls if ADVANCES.search(f) and not RESETS.search(f)]
+        hands = {}  # a function that takes an object: a number stands for it in the rows
+        for f in calls:
+            if any(p == o for p, _ in parameters[f] for o, _, _ in objects):
+                places = {o: h for o, h, _ in objects}
+                hands[f] = (f"(lambda ({' '.join(f'a{k}' for k in range(len(parameters[f])))}) ({f} "
+                            + ' '.join(places.get(p, f'a{k}') for k, (p, _) in enumerate(parameters[f])) + '))')
+        advances = [f for f in calls if bare(f) in steps or ADVANCES.search(f) and not RESETS.search(f)]
         resets = [f for f in calls if RESETS.search(f)]
         others = [f for f in calls if f not in advances and f not in resets]
         if not advances:
@@ -543,8 +633,11 @@ def main() -> int:
             if f in advances and not parameters[f]:
                 times = clocks
             for p, t in parameters[f]:
+                if any(p == o for o, _, _ in objects):
+                    row.append(0)
+                    continue
                 bits, signed = t or (8, False)
-                row.append(clocks if f in advances else value(bits, signed, among.get(p)))
+                row.append(clocks if f in advances and p not in among else value(bits, signed, among.get(p)))
             return f'({times} {calls.index(f)}{"".join(f" {a}" for a in row)})'
 
         rows = ['(' + call(f) + ')' for f in resets]
@@ -568,7 +661,7 @@ def main() -> int:
         def both(show, tag):
             sides = ((old_side, old_forms), (new_side, new_forms))
             with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show, args.void),
+                futs = [pool.submit(run, args.ctil, root, s, program(old.package, forms, stubs, setters, calls, rows, near, common, show, args.void, objects, hands),
                                     work / f'{tag}-{name}.lisp', args.timeout) for (s, forms), name in zip(sides, ('old', 'new'))]
                 return [f.result() for f in futs]
 
@@ -580,6 +673,8 @@ def main() -> int:
         a, b = ([x for x in o.splitlines() if x.startswith('r ')] for o, _, _ in results)
         print(f'step-sweep: {file} of {args.machine}: {len(rows)} calls of {" ".join(calls)}')
         print(f'  varied: {" ".join(v for v in inputs if v not in fixed) or "nothing"}; made up: {" ".join(bare(s[0]) for s in stubs) or "nothing"}')
+        if given:
+            print(f'  only handed to those: {" ".join(given)}')
         for label, what in (('gone, see that nobody calls them', gone), ('no more there, not compared', sorted(lost)),
                             ('given', [f'{v} {" ".join(map(hex, x))}' for v, x in among.items()]), ('believed', args.never), ('real', args.real), ('result not compared', args.void)):
             if what:
