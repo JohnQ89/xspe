@@ -1,0 +1,52 @@
+== pf.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+hello 42
+argc 1 argv0 LaunchMe
+alloc 106A0 fill 5A5A5A5A set 33333333
+vram 200000
+list 80 40
+sem 7 found 7 lock 1 1
+unlock D57B9012 delete 0 found D57B9005
+folio 3 type 4
+signal 40000000 got 40000000
+portfolio: exit, status 7
+[exit 7]
+== swi.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+portfolio: refused: SWI 010018 SendIO is not implemented
+[exit 3]
+== vector.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+portfolio: refused: Graphics vector -172 DrawCels is not implemented
+[exit 3]
+== wait.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+portfolio: refused: WaitSignal 40000000 would wait for ever: threads, timers and IO are not implemented
+[exit 3]
+== gap.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+portfolio: refused: Kernel vector -124 unknown is not implemented
+[exit 3]
+== folio.aif
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+portfolio: refused: folio "Compression" is not implemented
+[exit 3]
+== pf.iso
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+open 7 missing D556F101 close 0
+portfolio: exit, status 3
+[exit 3]
+== pf.bin
+portfolio: program at 00010000, 1632 bytes, stack 4096, KernelBase 000011E4
+open 7 missing D556F101 close 0
+portfolio: exit, status 3
+[exit 3]
+== nolaunch.iso
+portfolio: the disc has no LaunchMe
+[exit 1]
+== cut.iso
+portfolio: refused: the disc image has no block 3
+[exit 1]
+== flat.bin
+portfolio: no AIF image (no SWI #x11 at +#x10)
+[exit 1]

@@ -23,7 +23,8 @@
   (declare (type u8 clear-ram))
   (setq *cycles* 0 *insns* 0 *frames* 0 *td-stop* 0 *frame-done* 0
         *scanline* 0 *line-cycle* 0 *unmapped* 0
-        *rom-overlay* (if (> *rom-size* 0) 1 0))
+        *rom-overlay* (if (> *rom-size* 0) 1 0)
+        *td-portfolio* 0)
   (when (= clear-ram 1)
     (dotimes (i +dram-size+) (mem-write 8 (+ +dram+ i) 0))
     (dotimes (i +vram-size+) (mem-write 8 (+ +vram+ i) 0)))
@@ -58,9 +59,14 @@
   (declare (type arm cpu))
   (arm-step cpu)
   (setq *insns* (wrap 64 (+ *insns* 1)))
-  (arm-handle-exception cpu ()
-    (say 0 "run: ARM60 stopped at $" (hex (arm-pc cpu) 8) ": exception " (udec (arm-exc cpu)))
-    (setq *td-stop* 2))
+  (if (= *td-portfolio* 1)
+      ;; a program under Portfolio has no vectors of its own: any other exception stops it
+      (arm-handle-exception cpu (:swi td-portfolio-swi :vectors nil)
+        (say 0 "run: ARM60 stopped at $" (hex (arm-pc cpu) 8) ": exception " (udec (arm-exc cpu)))
+        (setq *td-stop* 3))
+      (arm-handle-exception cpu ()
+        (say 0 "run: ARM60 stopped at $" (hex (arm-pc cpu) 8) ": exception " (udec (arm-exc cpu)))
+        (setq *td-stop* 3)))
   (when (= (arm-halted cpu) 1)
     (let ((rem (if (< *line-cycle* +cycles-per-line+)
                    (- +cycles-per-line+ *line-cycle*)

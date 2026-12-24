@@ -1,0 +1,75 @@
+portfolio: program at 00010000, 260 bytes, stack 65536, KernelBase 000011E4
+zi 00000000 r5 1 pc 00010000 sp 001FFFF0 sl 001EFFF0 lr EF000011 mode 10
+portfolio: program at 00010000, 260 bytes, stack 65536, KernelBase 000011E4
+own zero-init 22222222
+portfolio: program at 00010000, 260 bytes, stack 8192, KernelBase 000011E4
+3do stack sl 001FDFF0
+portfolio: no AIF image (no SWI #x11 at +#x10)
+load 1
+portfolio: a non-executable AIF image is not implemented
+load 1
+portfolio: a 26-bit AIF image is not implemented
+load 1
+portfolio: the image does not relocate itself and is linked at 00008000
+load 1
+portfolio: a self-relocating image with a zero-init area and no zero-init code is not implemented
+load 1
+portfolio: the image needs more than the 1966064 bytes of DRAM for it
+load 1
+portfolio: 64 bytes are no AIF image
+short 1
+portfolio: program at 00010000, 260 bytes, stack 65536, KernelBase 000011E4
+kb type 4 item 2 task 5 vector EFF10001 E1A0F00E
+folios 3 5
+semaphore not yet D57B9005
+create 7 find 7 check 000024C0 wrong 0 lookup 000024C0 none 0
+opened D57B9005 open 7 opened 0 close 0 opened D57B9005 bad task D57B9001
+open bad D57B9001 close bad D57B9001
+lock bad item D57B9001 flags D57B9117 1 again 1 unlock 0 0 free D57B9012 bad D57B9001
+delete 0 again D57B9001 gone D57B9005
+portfolio: refused: CreateSizedItem of node type 00000109 is not implemented
+portfolio: refused: item tag 7 is not implemented
+portfolio: refused: FindItem of node type 00000105 is not implemented
+portfolio: refused: folio "nothing" is not implemented
+portfolio: refused: FindItem with no TAG_ITEM_NAME is not implemented
+portfolio: refused: a tag list at 00F00000 is not in memory or does not end
+portfolio: refused: OpenItem with arguments is not implemented
+signals 40000000 20000000 again 0 system D57B9116 named 00000100
+send bad task D57B9001 bit31 D57B9116 unallocated 0 send 0
+wait bad D57B9116 got 40000000
+portfolio: refused: WaitSignal 40000000 would wait for ever: threads, timers and IO are not implemented
+portfolio: refused: SendSignal of the system's signals is not implemented
+free 0 again D57B9116 system D57B9116 realloc 40000000
+alloc 00010120 00200000
+reuse 00010120 none 0 huge 0 pages 32768 2048 16384
+portfolio: refused: FreeMem: 00200000 of 4096 bytes is no block that AllocMem gave
+portfolio: refused: FreeMem to memory lists at 00000000 that are not the task's
+portfolio: refused: AllocMem from memory lists at 00000000 that are not the task's
+portfolio: refused: AllocMem: memory flags 01000000 (alignment and bank flags are not implemented)
+up ABABCDEFGH
+down ABCDEFGHGH
+set A**DEFGHGH
+portfolio: refused: memset: the 4 bytes at 03400000 are not in DRAM or VRAM
+portfolio: refused: memcpy: the 4 bytes at 001FFFFE are not in DRAM or VRAM
+empty 0 0
+order 00080660 00080640 00080680
+tail 00080680 00080660 0
+d=-5 u=4294967295 x=1AF 21 c=d %
+[str] -1
+a
+portfolio: refused: kprintf: a format other than %d %u %x %c %s %% is not implemented
+startup halted 0
+portfolio: refused: a command line for the program's startup is not implemented
+portfolio: refused: OpenDiskFile: the program was not booted from a disc
+close D57B9001
+portfolio: refused: SWI 010018 SendIO is not implemented
+portfolio: refused: SWI 01FFFF unknown is not implemented
+portfolio: refused: Kernel vector -172 IsMemWritable is not implemented
+portfolio: refused: Graphics vector -4 MapCel is not implemented
+portfolio: refused: Kernel vector -40 FindNamedNode is not implemented
+portfolio: refused: folio "international" is not implemented
+implemented 1 0
+portfolio: exit, status 5
+halted 1 status 5 stop 2
+portfolio: exit, status 6
+exit() status 6

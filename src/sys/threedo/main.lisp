@@ -7,17 +7,20 @@
 (in-package :sys.threedo.main)
 
 (declaim (type u64 *opt-hash* *opt-entry*)
-         (type u32 *opt-bios*))
+         (type u32 *opt-bios*)
+         (type u8 *opt-portfolio*))
 (defparameter *opt-hash* 0)
 (defparameter *opt-entry* 0)
 (defparameter *opt-bios* arg-none)
+(defparameter *opt-portfolio* 0)
 
 (define-machine-options "IMAGE: a 3DO AIF executable, Opera disc image, or flat ARM60 binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)")
   (:number "--entry" *opt-entry* "ADDR" "override start address in decimal (default 0: from AIF or $010000)")
-  (:path "--bios" *opt-bios* "FILE" "optional 1 MiB 3DO BIOS ROM image"))
+  (:path "--bios" *opt-bios* "FILE" "optional 1 MiB 3DO BIOS ROM image")
+  (:flag "--portfolio" *opt-portfolio* "answer the program's calls as Portfolio does (src/os/portfolio)"))
 
-(define-state :packages (:sys.threedo))
+(define-state :packages (:sys.threedo :os.portfolio))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
@@ -42,19 +45,24 @@
     (declare (type s32 r))
     (when (/= *opt-bios* arg-none)
       (setq r (bios-load *opt-bios*)))
-    (when (and (= r 0) (/= *opt-image* arg-none))
+    (when (and (= r 0) (= *opt-portfolio* 1) (or (/= *opt-bios* arg-none) (= *opt-image* arg-none)))
+      (say 0 "threedo: --portfolio takes a program or a disc image, and no --bios")
+      (setq r fmt-e-format))
+    (when (and (= r 0) (/= *opt-image* arg-none) (= *opt-portfolio* 0))
       (setq r (image-load *opt-image*)))
     (when (= r 0)
       (when (and (/= *opt-entry* 0) (< *opt-entry* +dram-size+))
         (setq *entry* (logand *opt-entry* #xFFFFFFFC)))
-      (td-power-on 0))
+      (td-power-on 0)
+      (when (= *opt-portfolio* 1)
+        (setq r (td-portfolio-load *opt-image*))))
     r))
 
 (defun machine-open ()
   (present:present-video-mode 320 240 4 3)
   0)
 
-(define-machine-frame td-run *td-stop* *frame-limit* *insn-limit*)
+(define-machine-frame td-run *td-stop* *frame-limit* *insn-limit* :exit-code os.portfolio:*pf-status*)
 
 (defun machine-status ()
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)

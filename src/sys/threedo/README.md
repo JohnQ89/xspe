@@ -5,7 +5,8 @@ ARM60 at 12.5 MHz (`src/isa/a32`, model `arm7di` with `XSPE_A32_BUS`), 2 MiB DRA
 32 KiB word-strided NVRAM, optional 1 MiB BIOS ROM (`$03000000`, overlaid at `$00000000`),
 MADAM ASIC (with SPORT 2 KiB page fill/copy), CLIO ASIC (16 hardware timers, INT0/INT1 IRQ and FIQ
 routing, scanline counter `VCNT`), VDL RGB555 display scan-out (linear and `LRFORM`, with CLUT
-overrides), and an AIF / Opera / raw ARM60 binary loader.
+overrides), and an AIF / Opera / raw ARM60 binary loader. The ARM60 and the bus are big-endian ([3DOKIT]). With `--portfolio`,
+[src/os/portfolio](../../os/portfolio/README.md) answers the program's calls.
 
 ## Layout
 
@@ -20,6 +21,7 @@ overrides), and an AIF / Opera / raw ARM60 binary loader.
 | `vdl.lisp` | Video Display List (VDL) chain parser, 32-entry CLUT, and 320x240 linear/`LRFORM` RGB555 renderer |
 | `mem.lisp` | 32-bit 3DO memory map, cycle clock, and `arm-bus` callbacks |
 | `loader.lisp` | ARM Image Format (AIF), Opera volume header detector, raw ARM60 binary, and `--bios` loader |
+| `portfolio.lisp` | Portfolio's hooks on this machine, and the boot of a program or a disc under it |
 | `present.lisp`, `show.lisp` | 320x240 picture hashing and presenter hook |
 | `loop.lisp`, `main.lisp` | Power-on reset, frame loop, and CLI options |
 
@@ -44,7 +46,8 @@ the machine's own.
 
 <!-- modes -->
 Modes: `hle` (the default; `-DXSPE_MODE`). Programs run directly from a loaded AIF or raw ARM60
-binary, or from an optional local BIOS ROM via `--bios`.
+binary, or from an optional local BIOS ROM via `--bios`. With `--portfolio` the input is an AIF program or an Opera
+disc image, whose `LaunchMe` is started. A refused call gives exit status 3; a program's exit gives its status.
 
 <!-- options -->
 | Option | Default | |
@@ -52,11 +55,14 @@ binary, or from an optional local BIOS ROM via `--bios`.
 | `--frame-hash N` | 0: never | print a hash of the screen every N frames |
 | `--entry ADDR` | 0: from AIF or `$010000` | override start address in decimal |
 | `--bios FILE` | none | optional 1 MiB 3DO BIOS ROM image |
+| `--portfolio` | off | answer the program's calls as Portfolio does; not with `--bios` |
 
 ## Gaps
 
 - MADAM CEL quad rasteriser, hardware matrix/divider co-processor, CLIO audio DSP, CD-ROM drive
-  protocol, and Portfolio OS HLE folios are not described yet.
+  protocol, and most of Portfolio ([src/os/portfolio](../../os/portfolio/README.md), "Refused") are not described yet.
+- Without `--portfolio` and without a BIOS, an Opera image is not booted: the loader copies its first sector and
+  enters it.
 
 ## Inputs
 
@@ -74,5 +80,7 @@ In a `threedo` build (`tests/sys/threedo/tests.cmake`):
   regions via SPORT, constructs a 2-node VDL split screen in DRAM, enables CLIO VBlank (`V0`) and
   Timer 1 IRQs with a custom ARM IRQ handler at `$00000018`, and checks deterministic pixels,
   sentinel/counters, and frame hash over 2 frames.
+- `threedo_pf` / `lower_threedo_pf`: Portfolio's calls, each behaviour and refusal (`pf.lisp`).
+- `threedo_pfkit`: `--portfolio` on our own programs and Opera volumes (`pfprog.s`, `pfgen.py`).
 - `threedo_kit`: runs a generated `.aif` binary through the `threedo` kit binary and checks `--peek`
   and `--frame-hash 1`.
