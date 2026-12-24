@@ -62,6 +62,7 @@
   ;; the bytes that the last text-read kept, the 0 after them not counted
   (nread)
   (nfiles) (f-start +files-cap+) (f-len +files-cap+) (f-stream +files-cap+ (unsigned-byte 8))
+  (f-builtin +files-cap+ (unsigned-byte 8))
   ;; sliding read window for a streamed top-level input file (unlimited file size, zero +text-cap+ use)
   (sopen) (sfd) (ssize) (spos) (slen) (seof)
   (sbuf +sbuf-cap+ (unsigned-byte 8))
@@ -95,6 +96,10 @@
 (defconstant +full-types+ 12 "the types of ctype.lisp, or ct-str's text")
 (defconstant +full-ast+ 13 "the nodes or the lists of ast.lisp")
 (defconstant +full-syms+ 14 "the symbols, the scopes or the units of ast.lisp")
+(defconstant +full-pack-stk+ 15 "#pragma pack(push) nesting stack")
+(defconstant +full-packh+ 16 "#pragma pack transition table")
+(defconstant +full-msav+ 17 "#pragma push_macro stack")
+(defconstant +full-once+ 18 "#pragma once file table")
 
 (defun xcc-full (which)
   "a capacity is full: the first one is kept, and the run stops where it next looks (TX FULL)"
@@ -243,6 +248,7 @@
     (declare (type (unsigned-byte 32) f) (type (unsigned-byte 8) is-stream))
     (cond ((>= f +files-cap+) (xcc-full +full-files+) 0)
           (t (setf (tx f-start f) (if (= is-stream 1) 0 start) (tx f-len f) len (tx f-stream f) is-stream
+                   (tx f-builtin f) 0
                    (tx f-nstart f) nstart (tx f-nlen f) nlen (tx nfiles) (+ f 1))
              f))))
 
@@ -298,11 +304,11 @@
                        at))))))))
 
 (defun text-find-cached (off len)
-  "find an already-read non-streamed file whose stored name equals the scratch's LEN bytes at OFF -> its
+  "find an already-read non-streamed disk file whose stored name equals the scratch's LEN bytes at OFF -> its
    start in the text pool (setting (TX NREAD) to its length), or #xFFFFFFFF"
   (declare (type (unsigned-byte 32) off len))
   (dotimes (k (tx nfiles))
-    (when (and (= (tx f-stream k) 0) (= (tx f-nlen k) len))
+    (when (and (= (tx f-stream k) 0) (= (tx f-builtin k) 0) (= (tx f-nlen k) len))
       (let ((ns (tx f-nstart k)) (eq 1))
         (declare (type (unsigned-byte 32) ns) (type (unsigned-byte 8) eq))
         (dotimes (j len)

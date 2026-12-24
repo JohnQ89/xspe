@@ -71,7 +71,7 @@
   v)
 
 (defstore sy *sy*
-  (n) (name +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
+  (n) (name +syms-cap+) (cname +syms-cap+) (ty +syms-cap+) (scope +syms-cap+) (kind +syms-cap+ (unsigned-byte 8))
   (stclass +syms-cap+ (unsigned-byte 8)) (addr-taken +syms-cap+ (unsigned-byte 8))
   (assigned +syms-cap+ (unsigned-byte 8)) (used +syms-cap+ (unsigned-byte 8)) (attr +syms-cap+ (unsigned-byte 8))
   (val +syms-cap+ (signed-byte 64)) (decl +syms-cap+) (ntok +syms-cap+) (tls +syms-cap+ (unsigned-byte 8))
@@ -116,7 +116,7 @@
       (progn (xcc-full +full-syms+) 0)
       (let ((i (sy n)))
         (declare (type (unsigned-byte 32) i))
-        (setf (sy n) (+ i 1) (sy name i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
+        (setf (sy n) (+ i 1) (sy name i) name (sy cname i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
               (sy addr-taken i) 0 (sy assigned i) 0 (sy used i) 0 (sy attr i) 0 (sy tls i) 0 (sy ctor i) 0
               (sy inl i) 0 (sy align i) 0 (sy val i) 0 (sy decl i) 0 (sy ntok i) 0)
         i)))

@@ -120,7 +120,7 @@
 
 (defstore pp *pp*
   ;; the unit: its first file in the text pool's files, its first token in region T
-  (fbase) (tbase) (synfile)
+  (fbase) (tbase) (synfile) (pragfile)
   ;; the first message (PP.err), already with its place
   (err) (nperr) (perr +perr-cap+ (unsigned-byte 8))
   ;; the message being made: (PM-START) where it starts in the scratch
@@ -161,7 +161,7 @@
   ;; the directories of #include "..." and non-builtin #include <...>: names, in order (cf_pp_incdirs)
   ;; incdir-sys: 0 for -I, 1 for -isystem, 2 for -iquote ("..." only); mmd: 1 for -MMD/-MM (omit -isystem deps)
   (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+) (incdir-sys +incdirs-cap+ (unsigned-byte 8))
-  (mmd) (inc-sys) (inc-dir nil (signed-byte 32)) (win-p nil (unsigned-byte 8))
+  (mmd) (inc-sys) (inc-dir nil (signed-byte 32)) (win-p nil (unsigned-byte 8)) (x86-p nil (unsigned-byte 8))
   ;; per-file include-directory index (-1 main/user, 0..nincdirs-1 searched dir, 1000000 built-in prelude)
   (f-incdir +files-cap+ (signed-byte 32))
   ;; #pragma pack state and per-unit token-indexed transition history

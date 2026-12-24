@@ -8,9 +8,9 @@
 (in-package :xcc)
 
 (defstore ds *ds*
-  ;; parse.c's struct dspec: the type, the storage class (116 typedef, 115 static, 101 extern), thread-local,
-  ;; inline, _Noreturn, constexpr, alignas (0 none)
-  (ty) (stc) (tls) (inl) (noret) (cexpr) (align)
+  ;; parse.c's struct dspec: the type, the storage class (116 typedef, 115 static, 101 extern), register,
+  ;; thread-local, inline, _Noreturn, constexpr, alignas (0 none)
+  (ty) (stc) (reg) (tls) (inl) (noret) (cexpr) (align)
   ;; declarator's name and its token
   (name) (ntok))
 (defaccess ds *ds*)
@@ -22,8 +22,8 @@
 (defun decl-spec ()
   "the declaration specifiers, into the ds store (parse.c's decl_spec)"
   (let ((nlong 0) (nsigned 0) (nunsigned 0) (ncomplex 0) (base -1) (q 0) (any 0) (bitn 0) (ty 0)
-        (stc 0) (tls 0) (inl 0) (noret 0) (cexpr 0) (align 0))
-    (declare (type (unsigned-byte 32) nlong nsigned nunsigned ncomplex q any ty stc tls inl noret cexpr align)
+        (stc 0) (reg 0) (tls 0) (inl 0) (noret 0) (cexpr 0) (align 0))
+    (declare (type (unsigned-byte 32) nlong nsigned nunsigned ncomplex q any ty stc reg tls inl noret cexpr align)
              (type (signed-byte 32) base) (type (signed-byte 64) bitn))
     (setf (ps dtls) 0 (ps dalign) 0)
     (loop
@@ -40,14 +40,15 @@
         ((accept "typedef") (setq stc 116 any 1))
         ((accept "extern") (setq stc 101 any 1))
         ((accept "static") (setq stc 115 any 1))
-        ((or (accept "auto") (accept "register")) (setq any 1))
+        ((accept "auto") (setq any 1))
+        ((accept "register") (setq reg 1 any 1))
         ((or (accept "inline") (accept "__inline") (accept "__inline__") (accept "__forceinline")) (setq inl 1 any 1))
         ((accept "_Noreturn") (setq noret 1 any 1))
         ((accept "const") (setq q (logior q +cq-const+) any 1))
         ((accept "volatile") (setq q (logior q +cq-volatile+) any 1))
         ((or (accept "restrict") (accept "__restrict") (accept "__restrict__")) (setq q (logior q +cq-restrict+) any 1))
         ((accept "long") (setq nlong (+ nlong 1) any 1))
-        ((accept "__int64") (setq nlong 2 any 1))
+        ((and (tg-win-p (ct tg)) (accept "__int64")) (setq nlong 2 any 1))
         ((or (accept "signed") (accept "__signed") (accept "__signed__")) (setq nsigned 1 any 1))
         ((accept "unsigned") (setq nunsigned 1 any 1))
         ((accept "_Complex") (setq ncomplex 1 any 1))
@@ -56,9 +57,9 @@
            ((accept23 "bool") (setq base 6 any 1))
            ((accept "_BitInt") (setq bitn (bitint-width) any 1))
            ((accept "__int128") (setq bitn 128 any 1))
-           ((accept "__int32") (setq base 3 any 1))
-           ((accept "__int16") (setq base 2 any 1))
-           ((accept "__int8") (setq base 1 any 1))
+           ((and (tg-win-p (ct tg)) (accept "__int32")) (setq base 3 any 1))
+           ((and (tg-win-p (ct tg)) (accept "__int16")) (setq base 2 any 1))
+           ((and (tg-win-p (ct tg)) (accept "__int8")) (setq base 1 any 1))
            ((or (accept "__typeof__") (accept "__typeof") (accept23 "typeof")) (setq ty (typeof-spec 0) any 1))
            ((accept23 "typeof_unqual") (setq ty (typeof-spec 1) any 1))
            ((accept "void") (setq base 0 any 1))
@@ -98,7 +99,7 @@
         (declare (type (unsigned-byte 32) k))
         (when (and (/= k +ct-float+) (/= k +ct-double+) (/= k +ct-ldouble+)) (setq ty (ct-basic +ct-double+)))
         (setq ty (ct-complex ty))))
-    (setf (ds ty) (if (/= q 0) (ct-qualified ty q) ty) (ds stc) stc (ds tls) tls (ds inl) inl (ds noret) noret
+    (setf (ds ty) (if (/= q 0) (ct-qualified ty q) ty) (ds stc) stc (ds reg) reg (ds tls) tls (ds inl) inl (ds noret) noret
           (ds cexpr) cexpr (ds align) align)))
 
 (defun need-const-msg (what)
@@ -209,10 +210,10 @@
                  (let ((dty (ds ty)) (dal (max (ds align) (ps align))) (dpk (ps packed)))
                    (declare (type (unsigned-byte 32) dty dal) (type (unsigned-byte 8) dpk))
                    (if (accept ";")
-                       ;; C11 6.7.2.1p13: an anonymous struct or union member
-                       (let ((uk (ct kind (ct uq dty))))
-                         (declare (type (unsigned-byte 32) uk))
-                         (when (or (= uk +ct-struct+) (= uk +ct-union+))
+                       ;; C11 6.7.2.1p13: an anonymous struct or union member (must have no tag)
+                       (let* ((uq (ct uq dty)) (uk (ct kind uq)))
+                         (declare (type (unsigned-byte 32) uq uk))
+                         (when (and (or (= uk +ct-struct+) (= uk +ct-union+)) (= (ct tag uq) 0))
                            (spush 0) (spush dty) (spush dal) (spush 0) (spush dpk)
                            (setq nf (+ nf 1))))
                        (progn
@@ -243,37 +244,71 @@
       (when (> (ps align) salign) (setq salign (ps align)))
       (when (/= (ps packed) 0) (setq spacked 1))
       (setf (ps align) save-al (ps packed) save-pk)
-      ;; the System V x86-64 layout (as GCC and clang), with packed (alignment 1 unless explicit aligned/alignas)
-      ;; and #pragma pack(N) (caps natural field alignment at N unless overridden by explicit aligned/alignas):
-      ;; a bit-field goes in the unit of its type's alignment holding the current bit unless it would cross that
-      ;; unit's end (packed bit-fields pack directly at bitpos); :0 ends the unit; named bit-fields align the
-      ;; struct, unnamed ones do not
-      (let ((fst (ct nfl)) (bitpos 0) (nreal 0))
-        (declare (type (unsigned-byte 32) fst nreal) (type (unsigned-byte 64) bitpos))
+      ;; Struct/union layout:
+      ;; - #pragma pack(N) caps member alignment (including aligned/_Alignas) to N, matching GCC, clang, and MinGW.
+      ;; - System V bit-fields pack into the storage unit of their type unless packed or under #pragma pack(N)
+      ;;   (which packs directly at bitpos with no gap); :0 aligns bitpos to the natural type alignment; named
+      ;;   bit-fields raise struct alignment, unnamed ones do not.
+      ;; - Windows (Microsoft / MinGW) bit-fields allocate whole storage units of sizeof(T) bytes, sharing a unit
+      ;;   only with an immediately preceding bit-field of the same sizeof(T) that has room; both named and
+      ;;   unnamed non-zero bit-fields raise struct alignment; :0 closes an active bit-field unit and aligns to
+      ;;   natural type alignment (raising struct alignment), and is a no-op outside a bit-field run.
+      (let ((fst (ct nfl)) (bitpos 0) (nreal 0) (win-bf (if (tg-win-p (ct tg)) 1 0))
+            (bf-usz 0) (bf-uoff 0) (bf-ubits 0))
+        (declare (type (unsigned-byte 32) fst nreal bf-usz bf-uoff bf-ubits)
+                 (type (unsigned-byte 64) bitpos) (type (unsigned-byte 8) win-bf))
         (dotimes (k nf)
           (let* ((at (+ mk (* 5 k))) (fname (ps stk at)) (fty (ps stk (+ at 1))) (fa (ps stk (+ at 2)))
                  (fw1 (ps stk (+ at 3))) (fpk (if (or (= spacked 1) (/= (ps stk (+ at 4)) 0)) 1 0))
-                 (sz (ct size fty)) (al (ct align fty)))
-            (declare (type (unsigned-byte 32) at fname fty fa fw1 sz al) (type (unsigned-byte 8) fpk))
+                 (sz (ct size fty)) (nat-al (if (= (ct align fty) 0) 1 (ct align fty))) (al nat-al))
+            (declare (type (unsigned-byte 32) at fname fty fa fw1 sz nat-al al) (type (unsigned-byte 8) fpk))
             (if (= fpk 1)
                 (setq al (if (> fa 0) fa 1))
-                (progn (when (= al 0) (setq al 1))
-                       (when (and (> spack 0) (> al spack)) (setq al spack))
-                       (when (> fa al) (setq al fa))))
+                (when (> fa al) (setq al fa)))
+            (when (and (> spack 0) (> al spack)) (setq al spack))
             (cond
+              ((and (= kind +ct-struct+) (> fw1 0) (= win-bf 1))
+               (let ((w (- fw1 1)))
+                 (declare (type (unsigned-byte 32) w))
+                 (cond
+                   ((= w 0)
+                    (when (> bf-usz 0)
+                      (setq bf-usz 0 bf-ubits 0
+                            off (* (floor (+ off nat-al -1) nat-al) nat-al)
+                            bitpos (* off 8))
+                      (when (> nat-al align) (setq align nat-al))))
+                   ((and (= bf-usz sz) (<= (+ bf-ubits w) (* 8 sz)))
+                    (when (/= fname 0)
+                      (let ((f (ct-field fname fty bf-uoff)))
+                        (declare (type (unsigned-byte 32) f))
+                        (setf (ct fbits f) w (ct fbit f) (ldb (byte 8 0) bf-ubits))
+                        (setq nreal (+ nreal 1))))
+                    (setq bf-ubits (+ bf-ubits w)))
+                   (t
+                    (setq off (* (floor (+ off al -1) al) al)
+                          bf-uoff off bf-usz sz bf-ubits w)
+                    (when (/= fname 0)
+                      (let ((f (ct-field fname fty bf-uoff)))
+                        (declare (type (unsigned-byte 32) f))
+                        (setf (ct fbits f) w (ct fbit f) 0)
+                        (setq nreal (+ nreal 1))))
+                    (setq off (+ off sz) bitpos (* off 8))
+                    (when (> al align) (setq align al))))))
               ((and (= kind +ct-struct+) (> fw1 0))
                (let ((w (- fw1 1)) (u 0))
                  (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) u))
                  (cond
                    ((= w 0)
-                    (setq bitpos (* (floor (+ bitpos (* 8 al) -1) (* 8 al)) (* 8 al))))
-                   ((and (or (= fpk 1) (= spack 1)) (= fa 0))
+                    (setq bitpos (* (floor (+ bitpos (* 8 nat-al) -1) (* 8 nat-al)) (* 8 nat-al))
+                          off (ldb (byte 32 0) (floor (+ bitpos 7) 8))))
+                   ((and (or (= fpk 1) (> spack 0)) (= fa 0))
                     (setq u (floor bitpos 8))
                     (when (/= fname 0)
                       (let ((f (ct-field fname fty (ldb (byte 32 0) u))))
                         (declare (type (unsigned-byte 32) f))
                         (setf (ct fbits f) w (ct fbit f) (ldb (byte 8 0) (- bitpos (* 8 u))))
-                        (setq nreal (+ nreal 1))))
+                        (setq nreal (+ nreal 1))
+                        (when (> al align) (setq align al))))
                     (setq bitpos (+ bitpos w) off (ldb (byte 32 0) (floor (+ bitpos 7) 8))))
                    (t
                     (setq u (* (floor bitpos (* 8 al)) al))
@@ -287,6 +322,7 @@
                         (when (> al align) (setq align al))))
                     (setq bitpos (+ bitpos w) off (ldb (byte 32 0) (floor (+ bitpos 7) 8)))))))
               ((= kind +ct-struct+)
+               (setq bf-usz 0 bf-ubits 0)
                (setq off (ldb (byte 32 0) (floor (+ bitpos 7) 8)))
                (setq off (* (floor (+ off al -1) al) al))
                (if (= fname 0)
@@ -608,9 +644,9 @@
     (when (static-assert-decl) (return-from c-declaration (node +ca-empty+ t0)))
     (setf (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps align) 0 (ps packed) 0)
     (decl-spec)
-    (let ((dty (ds ty)) (stc (ds stc)) (tls (ds tls)) (dinl (ds inl)) (noret (ds noret)) (cexpr (ds cexpr))
+    (let ((dty (ds ty)) (stc (ds stc)) (dreg (ds reg)) (tls (ds tls)) (dinl (ds inl)) (noret (ds noret)) (cexpr (ds cexpr))
           (spec-attr (ps attr)) (spec-align (max (ds align) (ps align))))
-      (declare (type (unsigned-byte 32) dty stc tls dinl noret cexpr spec-attr spec-align))
+      (declare (type (unsigned-byte 32) dty stc dreg tls dinl noret cexpr spec-attr spec-align))
       (when (accept ";") (return-from c-declaration (node +ca-empty+ t0)))
       (loop
         (unless (ps-ok) (return))
@@ -633,7 +669,8 @@
                         (perr "an asm label needs a plain string literal"))
                     (setf (tx nscr) sc))))
             (expect ")")
-            (skip-attribute))
+            (skip-attribute)
+            (when (= dreg 1) (perr "a register variable with an asm label is not kept")))
           (when (= name 0) (perr "a declaration without a name"))
           (block one
             (when (= stc 116)
@@ -649,8 +686,9 @@
               (if (and (/= prev 0) (= (sy kind prev) +cs-func+))
                   (setq s prev)
                   (progn (setq s (psym-new (if (/= asm-name 0) asm-name name) ty +cs-func+))
+                         (setf (sy cname s) name)
                          (sc-bind name s 0)))
-              (when (/= asm-name 0) (setf (sy name s) asm-name))
+              (when (/= asm-name 0) (setf (sy name s) asm-name (sy cname s) name))
               (setf (sy stclass s) (linkage (= s prev) (sy stclass s) stc)
                     (sy inl s) (logior (sy inl s) (ps inl) (if (= dinl 1) +cs-inl-keyword+ 0))
                     (sy attr s) (logior (sy attr s) (ps attr) (if (= noret 1) +cs-attr-noreturn+ 0)))
@@ -699,10 +737,11 @@
                 (setq s prev)
                 (progn
                   (setq s (psym-new (if (/= asm-name 0) asm-name name) ty (if (= top 1) +cs-global+ +cs-local+)))
+                  (setf (sy cname s) name)
                   ;; static storage
                   (when (and (= top 0) (or (= stc 115) (= stc 101))) (setf (sy kind s) +cs-global+))
                   (sc-bind name s 0)))
-            (when (/= asm-name 0) (setf (sy name s) asm-name))
+            (when (/= asm-name 0) (setf (sy name s) asm-name (sy cname s) name))
             (setf (sy stclass s) (linkage (= s prev) (sy stclass s) stc)
                   (sy attr s) (logior (sy attr s) (ps attr)))
             (when (/= nt 0) (setf (sy ntok s) nt))

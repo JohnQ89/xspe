@@ -149,6 +149,11 @@
       (1 (msg-lit ", xcc-words")) (2 (msg-lit ", xcc-labels")) (3 (msg-lit ", xcc-data"))
       (4 (msg-lit ", xcc-syms")) (5 (msg-lit ", xcc-ranges")) (6 (msg-lit ", xcc-funcs"))
       (7 (msg-lit ", xcc-gotos")) (8 (msg-lit ", xcc-calls")) (9 (msg-lit ", xcc-inits"))))
+  (case (tx full)
+    (15 (msg-lit ", #pragma pack(push) stack (64)"))
+    (16 (msg-lit ", xcc-packh"))
+    (17 (msg-lit ", xcc-msav"))
+    (18 (msg-lit ", #pragma once table (4096)")))
   (say "): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)")
   1)
 

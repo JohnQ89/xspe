@@ -16,6 +16,7 @@
 (defconstant +tg-x86-64-win64+ #.(target-index-by-name "x86_64-win64"))
 (defconstant +tg-x86-64-darwin+ #.(target-index-by-name "x86_64-darwin"))
 (defconstant +tg-aarch64+ #.(target-index-by-name "aarch64-aapcs"))
+(defconstant +tg-arm+ #.(target-index-by-name "arm-aapcs"))
 (defconstant +tg-aarch64-darwin+ #.(target-index-by-name "aarch64-darwin"))
 (defconstant +tg-i386+ #.(target-index-by-name "i386-sysv"))
 
@@ -38,6 +39,11 @@
   "bytes of wchar_t (2 on Windows, 4 elsewhere)"
   (declare (type (unsigned-byte 32) tg))
   (if (tg-win-p tg) 2 4))
+
+(defun tg-wchar-unsigned-p (tg)
+  "T when wchar_t is unsigned (Windows unsigned short, ARM/AArch64 AAPCS Linux unsigned int)"
+  (declare (type (unsigned-byte 32) tg))
+  (or (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+) (= tg +tg-arm+)))
 
 (macrolet ((field (fn k doc)
              `(defun ,fn (tg)
