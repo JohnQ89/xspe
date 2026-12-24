@@ -179,6 +179,7 @@ check: xmbtools wavetest pathtest
 	./xmbtools -P tests/proc.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/proc.txt && echo 'proc: execute_process the same as cmake'
 	./xmbtools -P tests/cmakepath.cmake 2>&1 | diff - tests/cmakepath.txt && echo 'cmake_path: the same as cmake'
 	./xmbtools -P tests/cmakeprop.cmake 2>&1 | diff - tests/cmakeprop.txt && echo 'get_cmake_property: the same as cmake'
+	./xmbtools -P tests/truth.cmake 2>&1 | diff - tests/truth.txt && echo 'if(): true and false the same as cmake'
 	./xmbtools -P tests/srccheck.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/srccheck.txt && \
 		echo 'check_c_source_compiles, cmake_push_check_state: the same answers as cmake'
 	sh tests/mopts.sh ./xmbtools 2>&1 | diff - tests/mopts.txt && echo 'machine options: read from the description as wanted'

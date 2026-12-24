@@ -832,18 +832,19 @@ static int ieq(const char *a, const char *b)
 	return *a == *b;
 }
 
-static int false_const(const char *v)
+static int false_word(const char *v)
 {
 	size_t n = strlen(v);
-	double d;
 	if (!*v || ieq(v, "0") || ieq(v, "OFF") || ieq(v, "NO") || ieq(v, "FALSE") || ieq(v, "N") || ieq(v, "IGNORE") ||
 	    ieq(v, "NOTFOUND"))
 		return 1;
-	if (n >= 9 && ieq(v + n - 9, "-NOTFOUND"))
-		return 1;
-	if (is_number(v, &d))
-		return d == 0;
-	return 0;
+	return n >= 9 && !strcmp(v + n - 9, "-NOTFOUND");
+}
+
+static int false_const(const char *v)
+{
+	double d;
+	return false_word(v) || (is_number(v, &d) && d == 0);
 }
 
 static int true_const(const char *v)
@@ -888,7 +889,7 @@ static int c_truth(Cond *c, int i)
 	if (c->q[i])
 		return 0;
 	const char *v = lookup(c->m, s);
-	return v && !false_const(v);
+	return v && !false_word(v); /* a variable with 00 or a commit 0e4714807 is true */
 }
 
 /* versions as CMake compares them: numbers separated by dots, a missing one 0 */

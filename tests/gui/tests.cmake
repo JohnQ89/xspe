@@ -7,7 +7,7 @@ add_test(NAME gui_ctil0_sources
 if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
     include(${PROJECT_SOURCE_DIR}/tools/gui/src/builder.cmake)
     xspe_gui_builder(gui_test_builder)
-    foreach(s cmakeprop cmakepath regex relpath)
+    foreach(s cmakeprop cmakepath regex relpath truth)
         add_test(NAME gui_builder_${s}
             COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
                 -DSCRIPT=${PROJECT_SOURCE_DIR}/tools/gui/tests/${s}.cmake -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
