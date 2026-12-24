@@ -69,7 +69,8 @@ GIVEN = {
         '--never', '(max 1 (- 32 (logand nreg 31)))', '--shake', '*opm-eg-state*=0,1,2,3,4', '--shake', '*opm-regs*',
         '--shake', '*opm-regs*[20-27]', '--shake', '*opm-regs*[60-7f]=0', '--shake', '*opm-eg*[0-1f]=0',
         '--shake', '*opm-regs*[7f-7f]', '--shake', '*opm-eg*[1f-1f]=0,200,3e8,3ff'],
-    'src/dev/audio/msm6295/msm6295.lisp': ['--among', 'ch=0,1,2,3', '--clocks', '600', '--void', 'msm-step', '--shake', '*msm-end*'],
+    'src/dev/audio/msm6295/msm6295.lisp': ['--among', 'ch=0,1,2,3', '--clocks', '600', '--void', 'msm-step', '--shake', '*msm-end*=10,11,12,13,3ffff',
+        '--shake', '*msm-addr*=10,11,12,13'],
     # the pitch is above 0 there, so twice the pitch is 2 or more
     'src/sys/arcadia/audio.lisp': ['--never', '(max 2 (* p1 2))', '--never', '(max 2 (* p2 2))'],
 }
@@ -251,6 +252,9 @@ LISP = r"""
 (defun sweep-saw (n v)
   (setf (aref *sweep-seen* n) (logior (aref *sweep-seen* n) (if v 1 2)))
   v)
+(defun sweep-edge (n op a b)
+  (when (= a b) (setf (aref *sweep-seen* n) (logior (aref *sweep-seen* n) 8)))
+  (sweep-saw n (funcall op a b)))
 (defun sweep-took (n) (setf (aref *sweep-seen* n) 3) nil)
 (defun sweep-most (n a b) (sweep-saw n (> a b)) (max a b))
 (defun sweep-least (n a b) (sweep-saw n (< a b)) (min a b))
@@ -258,6 +262,9 @@ LISP = r"""
 (defun sweep-see (form)
   (cond ((or (eq form t) (null form)) form)
         ((and (consp form) (member (car form) '(and or not))) (sweep-walk form))
+        ((and (consp form) (member (car form) '(< > <= >=)) (= (length form) 3))
+         (setf (aref *sweep-seen* *sweep-count*) 4)
+         (list 'sweep-edge (sweep-text form) (list 'quote (car form)) (sweep-walk (cadr form)) (sweep-walk (caddr form))))
         (t (list 'sweep-saw (sweep-text form) (sweep-walk form)))))
 (defun sweep-binding (b) (if (and (consp b) (consp (cdr b))) (list (car b) (sweep-walk (cadr b))) b))
 (defun sweep-list (forms) (mapcar #'sweep-walk forms))
@@ -596,9 +603,12 @@ def main() -> int:
                 if x.startswith('c '):
                     _, s, text = x.split(' ', 2)
                     seen_all[text.strip()] = seen_all.get(text.strip(), 0) | int(s)
-            missed = {t: s for t, s in seen_all.items() if s != 3 and t.lower() not in never}
+            missed = {t: s & 3 for t, s in seen_all.items() if s & 3 != 3 and t.lower() not in never}
             for t, s in missed.items():
                 print(f'  NO PASS, {name}: {("never seen", "never false", "never true")[s]}: {t}')
+            for t, s in seen_all.items():
+                if s & 12 == 4 and t not in missed and t.lower() not in never:
+                    print(f'  {name}, never at its edge (< and <= would look the same): {t}')
             bad += len(missed)
             print(f'  {name}: {len(seen_all) - len(missed)} of {len(seen_all)} conditions seen both ways')
         for v in fixed:
