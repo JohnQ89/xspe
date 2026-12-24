@@ -598,7 +598,7 @@ endforeach()
 set(core_unit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/unittoy.lisp)
 xspe_eval_test(core_unit ${core_unit} ${xspe_tests}/core/unit.lisp)
 list(JOIN core_unit "|" core_unit_files)
-add_test(NAME core_unitslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME core_unitslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${core_unit_files}" -DSLIPS=${xspe_tests}/core/unitslips.lisp
     -DGOLDEN=${xspe_tests}/golden/core_unitslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/unitslips
     -P ${xspe_tests}/core/devregslips.cmake)
