@@ -1,0 +1,125 @@
+== --dump 0 stop
+cdc3600: 4 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+words 7600000076000000 0000000000000001 0000000000000022 0000000000000333 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 2
+== --insns 3 spin
+cdc3600: 1 words loaded
+run: instructions 3
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 3 us 6
+== --insns 100001 spin
+cdc3600: 1 words loaded
+run: instructions 100001
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 2 insns 100001 us 200002
+== --org 64 --dump 64 stop5
+cdc3600: 1 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00005 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+words 7600000576000005 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 2
+== --start 2 --insns 1 --keys 9 stop
+cdc3600: 4 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00002 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+== --dump 16 --insns 1 origins
+cdc3600: 3 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+words 0000000000000005 0000000000000006 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 2
+== --dump 262142 --insns 1 origins
+cdc3600: 3 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+words 0000000000000000 0000000000000007
+-- 0 slices 1 insns 1 us 2
+== --insns 1 long
+cdc3600: word exceeds 48 bits or 262144-word core storage
+run: long did not boot: -6, the staging area or a table is full
+-- 1 slices 1 insns 1 us 2
+== --insns 1 past
+cdc3600: word exceeds 48 bits or 262144-word core storage
+run: past did not boot: -6, the staging area or a table is full
+-- 1 slices 1 insns 1 us 2
+== --insns 1 past-alone
+cdc3600: word exceeds 48 bits or 262144-word core storage
+run: past-alone did not boot: -6, the staging area or a table is full
+-- 1 slices 1 insns 1 us 2
+== --insns 1 none
+cdc3600: 0 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+== --insns 1 no-such
+cdc3600: the image does not open
+run: no-such did not boot: -1, a host file is missing or unreadable
+-- 1 slices 1 insns 1 us 2
+== --input tape --insns 1 spin
+cdc3600: 1 words loaded
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+tape 2
+== --input none --insns 1 spin
+cdc3600: 1 words loaded
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+tape 0
+== --input tape1025 --insns 1 spin
+cdc3600: --input does not read (max 1024 bytes)
+run: spin did not boot: -1, a host file is missing or unreadable
+-- 1 slices 1 insns 1 us 2
+tape 0
+== --input no-such --insns 1 spin
+cdc3600: --input does not open
+run: spin did not boot: -1, a host file is missing or unreadable
+-- 1 slices 1 insns 1 us 2
+tape 0
+== --cards tape --insns 1 spin
+cdc3600: 1 words loaded
+run: instructions 1
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+cards 2
+== --cards tape1025 --insns 1 spin
+cdc3600: --cards does not read (max 1024 bytes)
+run: spin did not boot: -1, a host file is missing or unreadable
+-- 1 slices 1 insns 1 us 2
+cards 2
+== --cards no-such --insns 1 spin
+cdc3600: --cards does not open
+run: spin did not boot: -1, a host file is missing or unreadable
+-- 1 slices 1 insns 1 us 2
+cards 2
+== --bank 5 --insns 1 spin
+cdc3600: 1 words loaded
+run: the program ended
+run: instructions 1
+cdc3600: IB 5 OB 5 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 1 us 2
+== --insns 2 spin
+cdc3600: 1 words loaded
+run: instructions 2
+cdc3600: IB 0 OB 0 P 00000 A 0000000000000000 Q 0000000000000000 B1 00000 B2 00000
+-- 0 slices 1 insns 2 us 4
+exc 0 stop 0: go insns 5
+exc 0 stop 1: exit insns 5
+cdc3600: instruction refused at P 2C68 (refusal 2)
+exc 1 stop 0: fault insns 5
+cdc3600: instruction refused at P 2C68 (refusal 2)
+exc 1 stop 1: fault insns 5
+ok slice 5 insns 5
+cdc3600: IB 6 OB 5 P 26150 A 1234567076543210 Q 7654321001234567 B1 12341 B2 12342
+peek F40000 0
+[exit 0]

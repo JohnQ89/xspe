@@ -4,6 +4,7 @@
 #   protection fault in job mode, unmapped page fault, and Station Processor Channel MMIO;
 # - cy205_low / lower_cy205_low: executes a Cyber 205 scalar + control-vector memory-to-memory
 #   vector program (VCMP, masked VADD, VCOMP, VSUM) and station console output;
+# - cy205_program: the program with its options, files, ends and report, in the evaluator;
 # - cy205_kit / cy205_dump: runs a hex image through the cy205 binary.
 if(XSPE_MACHINE STREQUAL "cy205")
     set(cy205_t ${CMAKE_CURRENT_LIST_DIR})
@@ -11,6 +12,8 @@ if(XSPE_MACHINE STREQUAL "cy205")
     xspe_eval_test(cy205_dev ${cy205_lisp} ${cy205_t}/dev.lisp)
     xspe_eval_test(cy205_low ${cy205_lisp} ${cy205_t}/low.lisp ${cy205_t}/run.lisp)
     xspe_lower_test(cy205_low ${cy205_lisp} ${cy205_t}/low.lisp)
+    xspe_eval_test(cy205_program ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
+        ${XSPE_CY200} ${XSPE_CY205} ${XSPE_RUN} ${XSPE_MACHINE_MAIN} ${xspe_tests}/run/program.lisp ${cy205_t}/program.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "cy205" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     set(cy205_kit $<TARGET_FILE:${XSPE_PREFIX}> --no-gpu --deterministic --log 1)

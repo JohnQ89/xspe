@@ -49,6 +49,7 @@ Modes: `hle` (the shared area: each machine on it sets its own in `machine.cmake
 
 ## Tests
 
-`tests/sys/cdc48` (in a build of any of the three): `cdc48_sys_dev`, the equipment and the channels from the row's facts;
-`cdc48_sys_frame`, the program: files, ends, report. Each machine's own programs are in `tests/sys/cdc1604`,
+`tests/sys/cdc48`, in a build of any of the three, a golden each: `<machine>_equip`, the equipment, the channels and the
+protection by the processor's hooks; `<machine>_program`, the program with its options, files, ends and report. The forms
+of `src/run` alone are `run_frame` (`tests/run/frame.lisp`). Each machine's own programs are in `tests/sys/cdc1604`,
 `tests/sys/cdc3300` and `tests/sys/cdc3600`.

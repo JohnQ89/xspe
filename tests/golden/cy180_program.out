@@ -1,0 +1,58 @@
+== --dump 0 halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 100000000000 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+words 0100000011223344 5566778800000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --start 2 halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 100000000002 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+-- 0 slices 1 insns 1 us 1
+== --seg 1 --ring 3 --mon 0 halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 300100000000 MON 0 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+-- 0 slices 1 insns 1 us 1
+== --dump 262112 halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 100000000000 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+words 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --insns 1 halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 100000000000 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+-- 0 slices 1 insns 1 us 1
+== --input tape halt
+cy180: 12 bytes loaded
+run: the program ended
+run: instructions 1
+cy180: P 100000000000 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+-- 0 slices 1 insns 1 us 1
+== --input tape1025 halt
+cy180: --input does not read (max 1024 bytes)
+run: halt did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+== --input no-such halt
+cy180: --input does not open
+run: halt did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+== no-such
+cy180: the image does not open
+run: no-such did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+== fault
+cy180: 2 bytes loaded
+cy180: exception 6 at P 100000010000 tpva 100000010000
+run: instructions 32769
+cy180: P 100000010000 MON 1 X1 0000000000000000 X2 0000000000000000 A1 000000000000
+-- 3 slices 1 insns 32769 us 32769
+peek 0 0
+[exit 0]

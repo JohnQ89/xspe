@@ -1,0 +1,29 @@
+bcd out 1 "0123456789 =|   +ABCDEFGHI .)   -JKLMNOPQR!$*    /STUVWXYZ ,(   "
+bcd table same T
+ascii out 1 "A" ready 1
+punch 1: CD typed 0
+full: punch 1024 typed 1024
+tape: ready 1, 5 words 0: 1 200 255 7, ready 0
+tape empty: 0 0
+tape out 1 typed 0
+typewriter in 0
+cards: ready 1, 5 words 0: 1 200 255 7, ready 0
+cards empty: 0 0
+cards out 1 typed 0
+typewriter in 0
+in: 1 then 0, done 1 0: 5 6 0
+tape ends: 1 then 0, done 1, 7
+empty: 0 done 1
+out 2: active 0 punch 2 typed ""
+out 4: active 0 punch 0 typed "00II00I "
+out 6: active 0 punch 0 typed "YZ"
+no channel: 0 0, no transfer 0 0
+interrupt mask 5
+reset: mask 0 equipment 1 done 0
+ob 3 ib 5
+bounds 1000 2000 on 1
+fault 1 0, then 0 1 EF, on 0
+page 1FF reloc 1 0
+in 0: 1 0, out 0 punch 1 fault 10
+paged control word: "H"
+[exit 0]

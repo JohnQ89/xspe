@@ -1,0 +1,59 @@
+== --dump 0 halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000000 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+words 0100000000000000 1122334455667788 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --org 64 --dump 8 halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000200 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+words 0100000000000000 1122334455667788 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --start 4 halt
+cy205: 16 bytes loaded
+cy205: exception 1 at P 000000000060 faddr 000000000000
+run: instructions 3
+cy205: P 000000000060 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+-- 3 slices 1 insns 3 us 3
+== --mon 0 halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000000 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --dump 32764 halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000000 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+words 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --insns 1 halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000000 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --input tape halt
+cy205: 16 bytes loaded
+run: the program ended
+run: instructions 1
+cy205: P 000000000000 R1 0000000000000000 R2 0000000000000000 R20 0000000000000000
+-- 0 slices 1 insns 1 us 1
+== --input tape1025 halt
+cy205: --input does not read (max 1024 bytes)
+run: halt did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+== --input no-such halt
+cy205: --input does not open
+run: halt did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+== no-such
+cy205: the image does not open
+run: no-such did not boot: -1, a host file is missing or unreadable
+-- 1 slices 0 insns 0 us 0
+peek 0 0
+[exit 0]

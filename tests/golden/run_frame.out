@@ -1,0 +1,41 @@
+toy: 0 words loaded
+boot "eight" NIL NIL: 0 ((BEFORE) (IMAGE (65 66 67 68 69 70 71 72) 5) (AFTER)), open 0
+toy: 0 words loaded
+boot "empty" "four" "two": 0 ((BEFORE) (IMAGE NIL 5) (TAPE (65 66 67 68)) (DECK (65 66)) (AFTER)), open 0
+toy: 0 words loaded
+boot "two" "empty" NIL: 0 ((BEFORE) (IMAGE (65 66) 5) (TAPE NIL) (AFTER)), open 0
+toy: the image does not read whole
+boot "nine" "four" NIL: -1 ((BEFORE)), open 0
+toy: the image does not open
+boot "gone" "four" NIL: -1 ((BEFORE)), open 0
+boot "two" "four" NIL: -6 ((BEFORE) (IMAGE (65 66) 5)), open 0
+toy: --tape does not read (max 4 bytes)
+boot "two" "five" "two": -1 ((BEFORE) (IMAGE (65 66) 5)), open 0
+toy: --tape does not open
+boot "two" "gone" "two": -1 ((BEFORE) (IMAGE (65 66) 5)), open 0
+toy: --deck does not read (max 2 bytes)
+boot "two" NIL "three": -1 ((BEFORE) (IMAGE (65 66) 5)), open 0
+toy: the image does not open
+boot "" NIL NIL: -1 ((BEFORE)), open 0
+run 0 0: go ((RUN 100 0)) slices 1
+run 0 0: go ((RUN 100 50)) slices 2
+toy: exception 9 at 012C
+run 0 9: fault ((RUN 100 0)) slices 3
+run 1 9: exit ((RUN 100 0)) slices 4
+toy: exception 9 at 01F4
+run 2 9: fault ((RUN 100 0)) slices 5
+run 2 0: exit ((RUN 100 0)) slices 6
+ok slice 6 insns 600
+toy: N 1130 2
+run: instructions 600
+toy: N 1130 2
+run: instructions 600
+toy: N 1130 2
+words 021501 022301 023111
+run: instructions 600
+toy: N 1130 2
+words 000000 000004 000020 000044
+toy: N 1130 2
+words 000000 000004 000020 000044
+17777777777777777777770
+[exit 0]
