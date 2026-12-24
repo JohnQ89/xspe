@@ -432,6 +432,10 @@ add_test(NAME core_partstop
 set_tests_properties(core_partstop PROPERTIES
     PASS_REGULAR_EXPRESSION "vc gone: unsourced: .KEY.: its address alone" FAIL_REGULAR_EXPRESSION "past it")
 xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
+# a package cache named with backslashes, as Windows names it, gives a path with slashes (cmake/cpmfile.cmake)
+add_test(NAME cmake_cpmfile_path
+    COMMAND ${CMAKE_COMMAND} -DPROJECT_SOURCE_DIR=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cpmfile_path
+        -P ${xspe_tests}/cmake/cpmfile_path.cmake)
 xspe_eval_test(core_sigmatch ${XSPE_CORE} ${xspe_tests}/core/sigmatch.lisp)
 # what a guest's barriers order and the host barriers that cover it (src/core/order.lisp), the PowerPC's own barriers
 # stepped in a build whose guest threads run at once (orderbuild.lisp)

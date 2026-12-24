@@ -22,6 +22,8 @@ function(xspe_cpm_file json key out consequence)
         set(cache "${PROJECT_SOURCE_DIR}/.cache/cpm")
     endif()
     get_filename_component(name "${url}" NAME)
+    # a Windows CPM_SOURCE_CACHE has backslashes, which a Lisp or C string that takes the path would read as escapes
+    file(TO_CMAKE_PATH "${cache}" cache)
     set(path "${cache}/${package}/${version}/${name}")
     set(got "")
     if(EXISTS "${path}")
