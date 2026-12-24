@@ -2,6 +2,8 @@
 # Lower Lisp with ctil --emit ... -R win32,dx12, compile as C99 against dx12.c
 # and present.c, run live on the RTX 4090 with D3D12 Debug Layer active, and
 # compare stdout (plus optional golden file).
+# With -DEMIT_ONLY=ON the C is written and nothing more: that needs no Windows, so every machine sees
+# what ctil refuses in a program for DX12.
 cmake_minimum_required(VERSION 3.28)
 # ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
 if(CTIL_OPTS)
@@ -18,6 +20,10 @@ execute_process(COMMAND ${CTIL} --emit "${OUT}/dx12_gpu.c" ${ctil_cache_args} -R
 file(REMOVE "${OUT}/dx12_gpu.rsp")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed (${rc}): ${err}")
+endif()
+if(EMIT_ONLY)
+    file(REMOVE "${OUT}/dx12_gpu.c")
+    return()
 endif()
 
 xspe_cc_build("${OUT}/dx12_gpu.exe"

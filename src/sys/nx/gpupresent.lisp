@@ -66,7 +66,7 @@
          (type (simple-array (unsigned-byte 32) (2)) *mx-dx12-entry*)
          (type (simple-array (unsigned-byte 32) (20)) *mx-dx12-sph-a* *mx-dx12-sph-b* *mx-dx12-sph*)
          (type (simple-array (unsigned-byte 32) (32)) *mx-dx12-sph4-a* *mx-dx12-sph4-b*)
-         (type (unsigned-byte 32) *mx-dx12-last-image*) (type gfx *mx-dx12-gfx*))
+         (type (unsigned-byte 32) *mx-dx12-last-image*))
 
 (defparameter *mx-dx12-root-sig* 0) (defparameter *mx-dx12-last-image* 0)
 (defparameter *mx-dx12-unshaded* 0) (defparameter *mx-dx12-drawn* 0)
@@ -80,7 +80,9 @@
 (defvar *mx-dx12-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-dx12-sph4-a* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-dx12-sph4-b* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *mx-dx12-gfx* (present:dgx-gfx present:*dx12gfx*))
+(defmacro mx-dx12-gfx ()
+  "the state that the DX12 replay draws from: the replay's own, by its place, as two names of one structure are two in the C"
+  '(present:dgx-gfx present:*dx12gfx*))
 
 (defun mx-dx12-unshaded (why)
   (declare (type (unsigned-byte 8) why))
@@ -832,7 +834,7 @@
       (when (= vs 0) (return-from mx-dx12-draw nil))
       (setq ps (resolve-stage (gfx-code shade-stage fragment) (mxgfx-bound-rt-types gfx) 1 0 origin-bottom 0))
       (when (= ps 0) (return-from mx-dx12-draw nil))
-      (let ((pg *mx-dx12-gfx*))
+      (let ((pg (mx-dx12-gfx)))
         (core:gfx-copy-draw-state pg gfx)
         (dotimes (c (min 8 (gs color-target count)))
           (unless (or (= (gfx-ref gfx attachment c address) 0) (= (gs color-target c format) 0)
