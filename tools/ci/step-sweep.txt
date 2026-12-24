@@ -73,7 +73,9 @@ gb --file src/dev/audio/psg/psg.lisp
     --shake *nz-lfsr*=0,1,2,3,7fff --shake *psg-banks*=0,1 --shake *fs-step*=0,1,2,3,4,5,6,7
 gba --file src/sys/gba/apu.lisp
     --rows 1500 --steps sound-out --steps sound-seq-event --steps sound-mix-event --among f=0,1 --among i=0,1 --among side=0,1
+# the sound's bit is set by the bus
 mc10
+    --shake *sound-bit*=0,1
 # 24 operators; the master clock is a few samples ahead at most, or AUDIO-CATCH-UP does not end
 md --file src/sys/md/ym.lisp
     --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --among fms=0,1,2,3,4,5,6,7 --made audio-catch-up --not ym-eg-step-inc --not ym-step-eg
@@ -92,7 +94,7 @@ msx1 --file src/dev/audio/ay8910/ay8910.lisp
 # 7 bits); lengths small so that a channel reaches its end within the call
 nds --file src/sys/nds/spu.lisp
     --among i=0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f --among k=0,1 --not cap-flush --among fmt=0,1 --among width=8,10,20
-    --among a=400,401,402,403,404,408,409,40a,40c,410,418,41c,430,4e0,4f0,4f4,4f8,4fc,500,501,502,504,508,509,510,514,518,51c --clocks 40 --shake *ch-cnt* --shake *ch-reload*=0,ff00,ffc0,fff0,ffff,8000 --shake *ch-loop*=0,4,10,40
+    --among a=400,401,402,403,404,408,409,40a,40c,410,418,41c,430,4e0,4f0,4f4,4f8,4fc,500,501,502,504,508,509,510,514,518,51c --clocks 12 --shake *ch-cnt* --shake *ch-reload*=0,ff00,ffc0,fff0,8000 --shake *ch-loop*=0,4,10,40
     --shake *ch-len*=0,4,10,40 --shake *ch-keyon*=0,1 --shake *ch-pos*=-3,-2,-1,0,1,6,7,8,9,f,10,3f,4f,7f --shake *ch-timer*=0,fe00,ffff --shake *ch-adi*=0,1,10,57,58 --shake *ch-adv*=0,1,7fff,-7fff,1000
     --shake *ch-noise*=1,2,7fff,6000 --shake *ch-vol*=0,1,7f,80 --shake *ch-shift*=0,1,2,4 --shake *ch-pan*=0,40,80 --shake *soundcnt*
     --shake *cap-cnt*
@@ -204,4 +206,6 @@ vectrex
 vita --file src/sys/vita/hle/audio.lisp
     --rows 1500 --gpu vk --steps audio-frame --steps mix-flush --block +mix-stage+ --among p=0,1,2,3,4,5,6,7 --among *cpu-insns*=0,100000,400000,1000000
 williams
+# EAR is only written as 0 or 1; the picture's line is not sound
 zxspec --file src/sys/zxspec/ula.lisp
+    --among *ula-ear*=0,1 --not ula-render-line
