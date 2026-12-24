@@ -48,15 +48,23 @@
 (defparameter *fmt-verbose* 1
   "0 quiet, 1 a summary of each step, 2 every import too")
 
+(defun write-oct (x digits)
+  "the low DIGITS octal digits of X"
+  (declare (type u64 x) (type u8 digits))
+  (dotimes (k digits)
+    (host-write-char (+ 48 (logand (ash x (- (* 3 (- digits 1 k)))) 7))))
+  nil)
+
 ;; (say level item...): print ITEMs and a newline when *fmt-verbose* >= LEVEL.
-;; An item is a string literal, (hex x digits), (dec x), (udec x) or
-;; (text ea len), LEN guest bytes as text. (say-on level item...): the same
+;; An item is a string literal, (hex x digits), (oct x digits), (dec x), (udec x)
+;; or (text ea len), LEN guest bytes as text. (say-on level item...): the same
 ;; without the newline, a part of a line another SAY ends.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun say-item (i)
     ;; items by name: SAY is used from other packages
     (cond ((stringp i) `(host-write-string ,i))
           ((string= (car i) "HEX") `(host-write-hex ,(second i) ,(third i)))
+          ((string= (car i) "OCT") `(write-oct ,(second i) ,(third i)))
           ((string= (car i) "DEC") `(host-write-dec ,(second i)))
           ((string= (car i) "UDEC") `(host-write-udec ,(second i)))
           ((string= (car i) "TEXT") `(host-write-bytes ,(second i) ,(third i)))

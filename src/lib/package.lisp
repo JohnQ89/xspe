@@ -6,7 +6,7 @@
   (:export
     ;; status codes, the log, staging, guest bytes (util.lisp)
     #:fmt-ok #:fmt-e-io #:fmt-e-format #:fmt-e-nokey #:fmt-e-decrypt #:fmt-e-inflate #:fmt-e-space
-    #:fmt-e-unsupported #:fmt-e-notfound #:fmt-error-known-p #:say-fmt-error #:*fmt-verbose* #:say #:say-on
+    #:fmt-e-unsupported #:fmt-e-notfound #:fmt-error-known-p #:say-fmt-error #:*fmt-verbose* #:say #:say-on #:write-oct
     #:stage-base #:stage-size #:*stage-top* #:stage-reset #:stage-alloc #:stage-alloc-page
     #:path-name-start #:path-ends-ci #:path-has-suffix #:cstr-len #:guest-zero #:guest-move #:le16
     #:le32 #:bytes= #:put-literal #:upcase8 #:define-slot-cards #:bytes-ci=
